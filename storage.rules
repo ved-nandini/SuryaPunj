@@ -1,0 +1,41 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isMasterAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true &&
+         request.auth.token.email in ['suryapunj.official@gmail.com', 'riturajtomarorchha@gmail.com']) ||
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'master_admin'
+      );
+    }
+
+    function isAdmin() {
+      return isMasterAdmin() || (
+        isSignedIn() &&
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
+    // Feed images & official config QR codes
+    match /karma/feed/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /config/{allPaths=**} {
+      allow read: if true;
+      allow write: if isMasterAdmin();
+    }
+
+    // User-submitted videos, biodata photos, marksheets, payment screenshots
+    match /karma/uploads/{uid}/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == uid
+                   && request.resource.size < 50 * 1024 * 1024;
+    }
+  }
+}

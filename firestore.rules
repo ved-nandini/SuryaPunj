@@ -1,0 +1,664 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, must equal {uid})
+//   - email: string (required, immutable, valid email, <= 254 chars)
+//   - displayName: string (required, 1..100 chars)
+//   - photoURL: string | null (optional, <= 1000 chars, valid http/https URL or empty)
+//   - role: string (required, 'user' | 'admin' | 'master_admin')
+//   - assignedSegments: list<string> (required, <= 20 items)
+//   - karmaDirectoryPaid: bool (required)
+//   - language: string (required, 'hi' | 'en')
+//   - createdAt: string (required, immutable, ISO 8601 date string, <= 40 chars)
+//
+// Collection: roleAssignments
+// Document ID: {email} (lowercased email address)
+// Fields:
+//   - email: string (required, valid email, must equal {email}, <= 254 chars)
+//   - role: string (required, 'user' | 'admin' | 'master_admin')
+//   - assignedSegments: list<string> (required, <= 20 items)
+//   - updatedAt: string (required, ISO 8601 date string, <= 40 chars)
+//
+// Collection: appConfig
+// Document ID: {docId} (e.g., 'karma')
+// Fields:
+//   - upiId: string (required, 1..120 chars)
+//   - upiName: string (required, 1..150 chars)
+//   - qrImageUrl: string (required, 1..10000 chars, https/http or data:image/*)
+//   - directoryFeeInr: number (required, > 0 && <= 1000000)
+//   - eventDateIso: string (required, ISO 8601 date string, <= 40 chars)
+//   - venueHi: string (required, 1..300 chars)
+//   - venueEn: string (required, 1..300 chars)
+//   - helplineNumbers: list<string> (required, <= 10 items)
+//
+// Collection: karmaFeed
+// Document ID: {postId}
+// Fields:
+//   - titleHi: string (required, 1..200 chars)
+//   - titleEn: string (required, 1..200 chars)
+//   - bodyHi: string (required, 1..5000 chars)
+//   - bodyEn: string (required, 1..5000 chars)
+//   - imageUrl: string | null (optional, <= 2000 chars, valid http/https URL)
+//   - tag: string (required, 'meeting' | 'event' | 'announcement' | 'discussion')
+//   - location: string | null (optional, <= 200 chars)
+//   - pinned: bool (optional)
+//   - authorName: string (required, 1..100 chars)
+//   - createdAt: string (required, immutable, ISO 8601 date string, <= 40 chars)
+//
+// Collection: karmaVideos
+// Document ID: {videoId}
+// Fields:
+//   - title: string (required, 1..200 chars)
+//   - description: string (required, 0..2000 chars)
+//   - videoUrl: string (required, immutable, 1..2000 chars, valid http/https URL)
+//   - sourceType: string (required, immutable, 'youtube' | 'upload')
+//   - withEventFrame: bool (required)
+//   - uploadedByUid: string (required, immutable, must equal creator UID)
+//   - uploadedByName: string (required, immutable, 1..100 chars)
+//   - uploaderRole: string (required, immutable, 'user' | 'admin' | 'master_admin')
+//   - status: string (required, 'pending' | 'approved' | 'rejected')
+//   - createdAt: string (required, immutable, ISO 8601 date string, <= 40 chars)
+//
+// Collection: karmaSubmissions
+// Document ID: {submissionId}
+// Fields:
+//   - refCode: string (required, immutable, 1..30 chars)
+//   - formType: string (required, immutable, 'matrimonial' | 'meritorious_student' | 'samaj_gaurav' | 'enquiry')
+//   - submittedByUid: string (required, immutable, must equal creator UID)
+//   - submittedByEmail: string (required, immutable, valid email, <= 254 chars)
+//   - submittedByName: string (required, immutable, 1..100 chars)
+//   - status: string (required, 'pending' | 'approved' | 'rejected')
+//   - adminNote: string | null (optional, <= 1000 chars)
+//   - createdAt: string (required, immutable, ISO 8601 date string, <= 40 chars)
+//   - matrimonial / studentAward / samajGaurav / enquiry: map (exactly one matching formType)
+//
+// Collection: karmaPayments
+// Document ID: {paymentId}
+// Fields:
+//   - uid: string (required, immutable, must equal creator UID)
+//   - userEmail: string (required, immutable, valid email, <= 254 chars)
+//   - userName: string (required, immutable, 1..100 chars)
+//   - amount: number (required, immutable, > 0 && <= 1000000)
+//   - utrNumber: string (required, immutable, 1..100 chars)
+//   - screenshotUrl: string (required, immutable, 1..2000 chars, valid http/https URL)
+//   - status: string (required, 'pending' | 'approved' | 'rejected')
+//   - adminNote: string | null (optional, <= 1000 chars)
+//   - createdAt: string (required, immutable, ISO 8601 date string, <= 40 chars)
+//   - reviewedAt: string | null (optional, ISO 8601 date string, <= 40 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny all reads and writes unless explicitly matched
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isDesignatedMasterAdminEmail() {
+      return hasVerifiedEmail() &&
+        request.auth.token.email.lower() in [
+          'suryapunj.official@gmail.com',
+          'riturajtomarorchha@gmail.com'
+        ];
+    }
+
+    function userExists() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isMasterAdmin() {
+      return isSignedIn() && (
+        isDesignatedMasterAdminEmail() ||
+        ('role' in request.auth.token && request.auth.token.role == 'master_admin') ||
+        (userExists() && currentUserData().role == 'master_admin')
+      );
+    }
+
+    function isAnyAdmin() {
+      return isMasterAdmin() || (
+        userExists() &&
+        currentUserData().role == 'admin'
+      );
+    }
+
+    function isKarmaAdmin() {
+      return isMasterAdmin() || (
+        userExists() &&
+        currentUserData().role == 'admin' &&
+        currentUserData().assignedSegments is list &&
+        'karma' in currentUserData().assignedSegments
+      );
+    }
+
+    function hasPaidKarmaDirectory() {
+      return userExists() && currentUserData().karmaDirectoryPaid == true;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() >= 8 &&
+        url.size() <= 2000 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidQrUrl(url) {
+      return url is string &&
+        url.size() >= 8 &&
+        url.size() <= 10000 &&
+        (url.matches("^https://.*") || url.matches("^http://.*") || url.matches("^data:image/.*"));
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() <= 40 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?$");
+    }
+
+    function isValidOptionalStringInMap(mapData, field, maxLen) {
+      return !(field in mapData) ||
+        mapData[field] == null ||
+        (mapData[field] is string && mapData[field].size() <= maxLen);
+    }
+
+    function isValidOptionalUrlInMap(mapData, field) {
+      return !(field in mapData) ||
+        mapData[field] == null ||
+        isValidUrl(mapData[field]);
+    }
+
+    function isValidRole(role) {
+      return role in ['user', 'admin', 'master_admin'];
+    }
+
+    function isValidStatus(status) {
+      return status in ['pending', 'approved', 'rejected'];
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data, uid) {
+      let allowed = [
+        'uid', 'email', 'displayName', 'photoURL', 'role',
+        'assignedSegments', 'karmaDirectoryPaid', 'language', 'createdAt'
+      ];
+      let required = [
+        'uid', 'email', 'displayName', 'role',
+        'assignedSegments', 'karmaDirectoryPaid', 'language', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        data.uid is string && data.uid == uid &&
+        isValidEmail(data.email) &&
+        isNonEmptyString(data.displayName, 100) &&
+        (
+          !('photoURL' in data) ||
+          data.photoURL == null ||
+          data.photoURL == '' ||
+          (isValidUrl(data.photoURL) && data.photoURL.size() <= 1000)
+        ) &&
+        isValidRole(data.role) &&
+        data.assignedSegments is list && data.assignedSegments.size() <= 20 &&
+        data.karmaDirectoryPaid is bool &&
+        data.language in ['hi', 'en'] &&
+        isValidDateString(data.createdAt);
+    }
+
+    function hasMatchingRoleAssignmentOnCreate() {
+      return hasVerifiedEmail() &&
+        exists(/databases/$(database)/documents/roleAssignments/$(request.auth.token.email.lower())) &&
+        request.resource.data.role == get(/databases/$(database)/documents/roleAssignments/$(request.auth.token.email.lower())).data.role &&
+        request.resource.data.assignedSegments == get(/databases/$(database)/documents/roleAssignments/$(request.auth.token.email.lower())).data.assignedSegments;
+    }
+
+    function isValidRoleAssignment(data, emailId) {
+      let fields = ['email', 'role', 'assignedSegments', 'updatedAt'];
+      return hasOnlyAllowedFields(data, fields) &&
+        hasRequiredFields(data, fields) &&
+        isValidEmail(data.email) &&
+        data.email == emailId &&
+        data.email == emailId.lower() &&
+        isValidRole(data.role) &&
+        data.assignedSegments is list && data.assignedSegments.size() <= 20 &&
+        isValidDateString(data.updatedAt);
+    }
+
+    function isValidAppConfig(data) {
+      let fields = [
+        'upiId', 'upiName', 'qrImageUrl', 'directoryFeeInr',
+        'eventDateIso', 'venueHi', 'venueEn', 'helplineNumbers'
+      ];
+      return hasOnlyAllowedFields(data, fields) &&
+        hasRequiredFields(data, fields) &&
+        isNonEmptyString(data.upiId, 120) &&
+        isNonEmptyString(data.upiName, 150) &&
+        isValidQrUrl(data.qrImageUrl) &&
+        data.directoryFeeInr is number &&
+        data.directoryFeeInr > 0 &&
+        data.directoryFeeInr <= 1000000 &&
+        isValidDateString(data.eventDateIso) &&
+        isNonEmptyString(data.venueHi, 300) &&
+        isNonEmptyString(data.venueEn, 300) &&
+        data.helplineNumbers is list && data.helplineNumbers.size() <= 10;
+    }
+
+    function isValidKarmaFeedPost(data) {
+      let allowed = [
+        'titleHi', 'titleEn', 'bodyHi', 'bodyEn', 'imageUrl',
+        'tag', 'location', 'pinned', 'authorName', 'createdAt'
+      ];
+      let required = [
+        'titleHi', 'titleEn', 'bodyHi', 'bodyEn',
+        'tag', 'authorName', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isNonEmptyString(data.titleHi, 200) &&
+        isNonEmptyString(data.titleEn, 200) &&
+        isNonEmptyString(data.bodyHi, 5000) &&
+        isNonEmptyString(data.bodyEn, 5000) &&
+        isValidOptionalUrlInMap(data, 'imageUrl') &&
+        data.tag in ['meeting', 'event', 'announcement', 'discussion'] &&
+        isValidOptionalStringInMap(data, 'location', 200) &&
+        (!('pinned' in data) || data.pinned == null || data.pinned is bool) &&
+        isNonEmptyString(data.authorName, 100) &&
+        isValidDateString(data.createdAt);
+    }
+
+    function isValidKarmaVideo(data) {
+      let fields = [
+        'title', 'description', 'videoUrl', 'sourceType', 'withEventFrame',
+        'uploadedByUid', 'uploadedByName', 'uploaderRole', 'status', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(data, fields) &&
+        hasRequiredFields(data, fields) &&
+        isNonEmptyString(data.title, 200) &&
+        isBoundedString(data.description, 0, 2000) &&
+        isValidUrl(data.videoUrl) &&
+        data.sourceType in ['youtube', 'upload'] &&
+        data.withEventFrame is bool &&
+        isNonEmptyString(data.uploadedByUid, 128) &&
+        isNonEmptyString(data.uploadedByName, 100) &&
+        isValidRole(data.uploaderRole) &&
+        isValidStatus(data.status) &&
+        isValidDateString(data.createdAt);
+    }
+
+    function isValidMatrimonialDetails(m) {
+      let allowed = [
+        'submittedByRelation', 'gender', 'candidateName', 'dobOrAge', 'height',
+        'education', 'occupation', 'gotraOrKul', 'fatherName', 'motherName',
+        'cityState', 'contactPhone', 'about', 'photoUrl'
+      ];
+      let required = [
+        'submittedByRelation', 'gender', 'candidateName', 'dobOrAge', 'height',
+        'education', 'occupation', 'gotraOrKul', 'fatherName', 'motherName',
+        'cityState', 'contactPhone'
+      ];
+      return m is map &&
+        hasOnlyAllowedFields(m, allowed) &&
+        hasRequiredFields(m, required) &&
+        m.submittedByRelation in ['self', 'father', 'mother', 'relative'] &&
+        m.gender in ['groom', 'bride'] &&
+        isNonEmptyString(m.candidateName, 120) &&
+        isNonEmptyString(m.dobOrAge, 80) &&
+        isBoundedString(m.height, 0, 40) &&
+        isNonEmptyString(m.education, 200) &&
+        isNonEmptyString(m.occupation, 200) &&
+        isNonEmptyString(m.gotraOrKul, 120) &&
+        isNonEmptyString(m.fatherName, 120) &&
+        isNonEmptyString(m.motherName, 120) &&
+        isNonEmptyString(m.cityState, 150) &&
+        isNonEmptyString(m.contactPhone, 30) &&
+        isValidOptionalStringInMap(m, 'about', 2000) &&
+        isValidOptionalUrlInMap(m, 'photoUrl');
+    }
+
+    function isValidStudentAwardDetails(s) {
+      let allowed = [
+        'studentName', 'className', 'percentage', 'schoolName',
+        'district', 'parentName', 'contactPhone', 'marksheetUrl'
+      ];
+      let required = [
+        'studentName', 'className', 'percentage', 'schoolName',
+        'district', 'parentName', 'contactPhone'
+      ];
+      return s is map &&
+        hasOnlyAllowedFields(s, allowed) &&
+        hasRequiredFields(s, required) &&
+        isNonEmptyString(s.studentName, 120) &&
+        s.className in ['10th', '12th'] &&
+        s.percentage is number && s.percentage >= 0 && s.percentage <= 100 &&
+        isNonEmptyString(s.schoolName, 200) &&
+        isNonEmptyString(s.district, 120) &&
+        isNonEmptyString(s.parentName, 120) &&
+        isNonEmptyString(s.contactPhone, 30) &&
+        isValidOptionalUrlInMap(s, 'marksheetUrl');
+    }
+
+    function isValidSamajGauravDetails(g) {
+      let fields = ['nomineeName', 'field', 'district', 'achievements', 'contactPhone'];
+      return g is map &&
+        hasOnlyAllowedFields(g, fields) &&
+        hasRequiredFields(g, fields) &&
+        isNonEmptyString(g.nomineeName, 120) &&
+        isNonEmptyString(g.field, 150) &&
+        isNonEmptyString(g.district, 120) &&
+        isNonEmptyString(g.achievements, 3000) &&
+        isNonEmptyString(g.contactPhone, 30);
+    }
+
+    function isValidEnquiryDetails(e) {
+      let fields = ['fullName', 'phone', 'city', 'interest', 'message'];
+      return e is map &&
+        hasOnlyAllowedFields(e, fields) &&
+        hasRequiredFields(e, fields) &&
+        isNonEmptyString(e.fullName, 120) &&
+        isNonEmptyString(e.phone, 30) &&
+        isNonEmptyString(e.city, 120) &&
+        isBoundedString(e.interest, 0, 200) &&
+        isNonEmptyString(e.message, 3000);
+    }
+
+    function isValidSubmissionPayload(data) {
+      return (
+        data.formType == 'matrimonial' &&
+        'matrimonial' in data && isValidMatrimonialDetails(data.matrimonial) &&
+        !('studentAward' in data) && !('samajGaurav' in data) && !('enquiry' in data)
+      ) || (
+        data.formType == 'meritorious_student' &&
+        'studentAward' in data && isValidStudentAwardDetails(data.studentAward) &&
+        !('matrimonial' in data) && !('samajGaurav' in data) && !('enquiry' in data)
+      ) || (
+        data.formType == 'samaj_gaurav' &&
+        'samajGaurav' in data && isValidSamajGauravDetails(data.samajGaurav) &&
+        !('matrimonial' in data) && !('studentAward' in data) && !('enquiry' in data)
+      ) || (
+        data.formType == 'enquiry' &&
+        'enquiry' in data && isValidEnquiryDetails(data.enquiry) &&
+        !('matrimonial' in data) && !('studentAward' in data) && !('samajGaurav' in data)
+      );
+    }
+
+    function isValidKarmaSubmission(data) {
+      let allowed = [
+        'refCode', 'formType', 'submittedByUid', 'submittedByEmail',
+        'submittedByName', 'status', 'adminNote', 'createdAt',
+        'matrimonial', 'studentAward', 'samajGaurav', 'enquiry'
+      ];
+      let required = [
+        'refCode', 'formType', 'submittedByUid', 'submittedByEmail',
+        'submittedByName', 'status', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isNonEmptyString(data.refCode, 30) &&
+        data.formType in ['matrimonial', 'meritorious_student', 'samaj_gaurav', 'enquiry'] &&
+        isNonEmptyString(data.submittedByUid, 128) &&
+        isValidEmail(data.submittedByEmail) &&
+        isNonEmptyString(data.submittedByName, 100) &&
+        isValidStatus(data.status) &&
+        isValidOptionalStringInMap(data, 'adminNote', 1000) &&
+        isValidDateString(data.createdAt) &&
+        isValidSubmissionPayload(data);
+    }
+
+    function isValidKarmaPayment(data) {
+      let allowed = [
+        'uid', 'userEmail', 'userName', 'amount', 'utrNumber',
+        'screenshotUrl', 'status', 'adminNote', 'createdAt', 'reviewedAt'
+      ];
+      let required = [
+        'uid', 'userEmail', 'userName', 'amount', 'utrNumber',
+        'screenshotUrl', 'status', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isNonEmptyString(data.uid, 128) &&
+        isValidEmail(data.userEmail) &&
+        isNonEmptyString(data.userName, 100) &&
+        data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
+        isNonEmptyString(data.utrNumber, 100) &&
+        isValidUrl(data.screenshotUrl) &&
+        isValidStatus(data.status) &&
+        isValidOptionalStringInMap(data, 'adminNote', 1000) &&
+        isValidDateString(data.createdAt) &&
+        (!('reviewedAt' in data) || data.reviewedAt == null || isValidDateString(data.reviewedAt));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Users Collection
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAnyAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidUser(request.resource.data, uid) &&
+        (
+          (
+            isOwner(uid) &&
+            request.resource.data.karmaDirectoryPaid == false &&
+            (!('email' in request.auth.token) || request.auth.token.email == null || request.resource.data.email == request.auth.token.email.lower()) &&
+            (
+              (
+                isDesignatedMasterAdminEmail() &&
+                request.resource.data.role == 'master_admin' &&
+                request.resource.data.assignedSegments == ['all']
+              ) ||
+              (request.resource.data.role == 'user' && request.resource.data.assignedSegments.size() == 0) ||
+              hasMatchingRoleAssignmentOnCreate()
+            )
+          ) ||
+          isMasterAdmin()
+        );
+
+      allow update: if isSignedIn() &&
+        isValidUser(request.resource.data, uid) &&
+        areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) &&
+        (
+          (
+            isOwner(uid) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'language'])
+          ) ||
+          (
+            isKarmaAdmin() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['karmaDirectoryPaid']) &&
+            request.resource.data.karmaDirectoryPaid == true
+          ) ||
+          (
+            isMasterAdmin() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'assignedSegments', 'karmaDirectoryPaid'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 2. Role Assignments Collection (keyed by lowercase email)
+    match /roleAssignments/{email} {
+      allow read: if isMasterAdmin() ||
+        (hasVerifiedEmail() && request.auth.token.email.lower() == email.lower());
+
+      allow create: if isMasterAdmin() &&
+        isValidRoleAssignment(request.resource.data, email);
+
+      allow update: if isMasterAdmin() &&
+        isValidRoleAssignment(request.resource.data, email) &&
+        areImmutableFieldsUnchanged(['email']);
+
+      allow delete: if isMasterAdmin();
+    }
+
+    // 3. App Configuration Collection (e.g., appConfig/karma)
+    match /appConfig/{docId} {
+      allow read: if isSignedIn();
+
+      allow create: if isMasterAdmin() && isValidAppConfig(request.resource.data);
+
+      allow update: if isMasterAdmin() && isValidAppConfig(request.resource.data);
+
+      allow delete: if isMasterAdmin();
+    }
+
+    // 4. Karma Feed Collection
+    match /karmaFeed/{postId} {
+      allow read: if isSignedIn();
+
+      allow create: if isKarmaAdmin() && isValidKarmaFeedPost(request.resource.data);
+
+      allow update: if isKarmaAdmin() &&
+        isValidKarmaFeedPost(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+
+      allow delete: if isKarmaAdmin();
+    }
+
+    // 5. Karma Videos Collection
+    match /karmaVideos/{videoId} {
+      allow read: if isSignedIn() && (
+        resource.data.status == 'approved' ||
+        resource.data.uploadedByUid == request.auth.uid ||
+        isKarmaAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidKarmaVideo(request.resource.data) &&
+        request.resource.data.uploadedByUid == request.auth.uid &&
+        (
+          isKarmaAdmin() ||
+          (request.resource.data.status == 'pending' && request.resource.data.uploaderRole == 'user')
+        );
+
+      allow update: if isKarmaAdmin() &&
+        isValidKarmaVideo(request.resource.data) &&
+        areImmutableFieldsUnchanged([
+          'title', 'description', 'videoUrl', 'sourceType', 'withEventFrame',
+          'uploadedByUid', 'uploadedByName', 'uploaderRole', 'createdAt'
+        ]) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+        request.resource.data.status in ['pending', 'approved', 'rejected'];
+
+      allow delete: if isKarmaAdmin();
+    }
+
+    // 6. Karma Submissions Collection
+    match /karmaSubmissions/{submissionId} {
+      allow read: if isSignedIn() && (
+        resource.data.submittedByUid == request.auth.uid ||
+        isKarmaAdmin() ||
+        (
+          resource.data.formType == 'matrimonial' &&
+          resource.data.status == 'approved' &&
+          hasPaidKarmaDirectory()
+        )
+      );
+
+      allow create: if isSignedIn() &&
+        isValidKarmaSubmission(request.resource.data) &&
+        request.resource.data.submittedByUid == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        !('adminNote' in request.resource.data);
+
+      allow update: if isKarmaAdmin() &&
+        isValidKarmaSubmission(request.resource.data) &&
+        areImmutableFieldsUnchanged([
+          'refCode', 'formType', 'submittedByUid', 'submittedByEmail',
+          'submittedByName', 'createdAt',
+          'matrimonial', 'studentAward', 'samajGaurav', 'enquiry'
+        ]) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote']) &&
+        request.resource.data.status in ['approved', 'rejected'];
+
+      allow delete: if isMasterAdmin();
+    }
+
+    // 7. Karma Directory Payments Collection
+    match /karmaPayments/{paymentId} {
+      allow read: if isSignedIn() && (
+        resource.data.uid == request.auth.uid ||
+        isKarmaAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidKarmaPayment(request.resource.data) &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        !('adminNote' in request.resource.data) &&
+        !('reviewedAt' in request.resource.data);
+
+      allow update: if isKarmaAdmin() &&
+        isValidKarmaPayment(request.resource.data) &&
+        areImmutableFieldsUnchanged([
+          'uid', 'userEmail', 'userName', 'amount',
+          'utrNumber', 'screenshotUrl', 'createdAt'
+        ]) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedAt']) &&
+        resource.data.status == 'pending' &&
+        request.resource.data.status in ['approved', 'rejected'];
+
+      allow delete: if false;
+    }
+  }
+}
