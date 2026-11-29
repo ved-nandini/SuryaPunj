@@ -1,0 +1,201 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated member or staff profile storing role, multi-segment assignments, per-segment roles/designations, staff permissions, language preference, and matrimonial directory payment unlock state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID (immutable, matches document ID)" },
+        "email": { "type": "string", "format": "email", "description": "Lowercased Google account email (immutable)" },
+        "displayName": { "type": "string", "description": "Member display name" },
+        "photoURL": { "type": "string", "format": "uri", "description": "Optional Google profile photo URL" },
+        "role": { "type": "string", "enum": ["user", "staff", "admin", "master_admin"] },
+        "assignedSegments": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Assigned organizational segments (e.g., sea, mothers-lap, karma, all)"
+        },
+        "segmentRoles": {
+          "type": "object",
+          "description": "Map of segmentId to staff designation/role title in that segment"
+        },
+        "staffPermissions": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Granted staff capability keys (attendance, academics_classes, admissions_forms, notices_feed, reports_records)"
+        },
+        "karmaDirectoryPaid": { "type": "boolean", "description": "Whether the matrimonial directory fee payment has been verified" },
+        "language": { "type": "string", "enum": ["hi", "en"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of account creation (Firestore Timestamp)" }
+      },
+      "required": ["uid", "email", "displayName", "role", "assignedSegments", "karmaDirectoryPaid", "language", "createdAt"]
+    },
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Admin and Master-Admin managed role and multi-segment staff mapping keyed by lowercase email address.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "description": "Lowercased target email matching document ID" },
+        "role": { "type": "string", "enum": ["user", "staff", "admin", "master_admin"] },
+        "assignedSegments": { "type": "array", "items": { "type": "string" } },
+        "segmentRoles": { "type": "object", "description": "Optional map of segmentId -> role/designation title" },
+        "staffPermissions": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update (Firestore Timestamp)" }
+      },
+      "required": ["email", "role", "assignedSegments", "updatedAt"]
+    },
+    "StaffAttendanceRecord": {
+      "title": "StaffAttendanceRecord",
+      "description": "Real-time GPS and live camera photo attendance record submitted by Staff, Admin, or Master Admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID of the staff member" },
+        "userEmail": { "type": "string", "format": "email", "description": "Verified lowercase email of the staff member" },
+        "userName": { "type": "string", "description": "Display name of the staff member" },
+        "userRole": { "type": "string", "enum": ["staff", "admin", "master_admin"] },
+        "segmentId": { "type": "string", "description": "Organizational segment ID (e.g., sea, mothers-lap, karma)" },
+        "segmentName": { "type": "string", "description": "Human-readable segment name" },
+        "designation": { "type": "string", "description": "Staff role/designation in that segment" },
+        "attendanceType": { "type": "string", "enum": ["check_in", "check_out"] },
+        "latitude": { "type": "number", "description": "Real-time GPS latitude (-90 to 90)" },
+        "longitude": { "type": "number", "description": "Real-time GPS longitude (-180 to 180)" },
+        "accuracyMeters": { "type": "number", "description": "GPS horizontal accuracy in meters" },
+        "locationAddress": { "type": "string", "description": "Reverse-geocoded or formatted GPS location string" },
+        "photoUrl": { "type": "string", "description": "Real-time captured camera photo as base64 data:image URI" },
+        "notes": { "type": "string", "description": "Optional shift or duty note" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of attendance check-in/out (Firestore Timestamp)" }
+      },
+      "required": [
+        "uid", "userEmail", "userName", "userRole", "segmentId", "segmentName",
+        "designation", "attendanceType", "latitude", "longitude", "accuracyMeters",
+        "locationAddress", "photoUrl", "notes", "createdAt"
+      ]
+    },
+    "AppKarmaConfig": {
+      "title": "AppKarmaConfig",
+      "description": "Portal configuration for Karma Sammelan venue, UPI ID, QR code, directory fee, and helplines.",
+      "type": "object",
+      "properties": {
+        "upiId": { "type": "string" },
+        "upiName": { "type": "string" },
+        "qrImageUrl": { "type": "string", "description": "Optional HTTPS or base64 data:image URI for UPI QR" },
+        "directoryFeeInr": { "type": "integer", "description": "Matrimonial directory fee in INR" },
+        "eventDateIso": { "type": "string" },
+        "venueHi": { "type": "string" },
+        "venueEn": { "type": "string" },
+        "helplineNumbers": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last config update (Firestore Timestamp)" }
+      },
+      "required": ["upiId", "upiName", "directoryFeeInr", "eventDateIso", "venueHi", "venueEn", "helplineNumbers", "updatedAt"]
+    },
+    "KarmaFeedPost": {
+      "title": "KarmaFeedPost",
+      "description": "Bilingual community feed post published by Karma Admins.",
+      "type": "object",
+      "properties": {
+        "titleHi": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyHi": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "imageUrl": { "type": "string", "description": "Optional HTTPS or base64 data:image URI" },
+        "drawableKey": { "type": "string", "description": "Optional bundled drawable key for official posters" },
+        "tag": { "type": "string", "enum": ["meeting", "event", "announcement", "discussion"] },
+        "location": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "authorName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (Firestore Timestamp)" }
+      },
+      "required": ["titleHi", "titleEn", "bodyHi", "bodyEn", "tag", "pinned", "authorName", "createdAt"]
+    },
+    "KarmaVideo": {
+      "title": "KarmaVideo",
+      "description": "Community or official YouTube/MP4 video entry subject to Karma Admin approval.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "videoUrl": { "type": "string", "format": "uri" },
+        "sourceType": { "type": "string", "enum": ["youtube", "upload"] },
+        "withEventFrame": { "type": "boolean" },
+        "uploadedByUid": { "type": "string" },
+        "uploadedByName": { "type": "string" },
+        "uploaderRole": { "type": "string", "enum": ["user", "staff", "admin", "master_admin"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (Firestore Timestamp)" }
+      },
+      "required": ["title", "description", "videoUrl", "sourceType", "withEventFrame", "uploadedByUid", "uploadedByName", "uploaderRole", "status", "createdAt"]
+    },
+    "KarmaSubmission": {
+      "title": "KarmaSubmission",
+      "description": "Registration form submission (matrimonial biodata, meritorious student award, samaj gaurav, or general enquiry).",
+      "type": "object",
+      "properties": {
+        "refCode": { "type": "string" },
+        "formType": { "type": "string", "enum": ["matrimonial", "meritorious_student", "samaj_gaurav", "enquiry"] },
+        "submittedByUid": { "type": "string" },
+        "submittedByEmail": { "type": "string", "format": "email" },
+        "submittedByName": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (Firestore Timestamp)" },
+        "matrimonial": { "type": "object" },
+        "studentAward": { "type": "object" },
+        "samajGaurav": { "type": "object" },
+        "enquiry": { "type": "object" }
+      },
+      "required": ["refCode", "formType", "submittedByUid", "submittedByEmail", "submittedByName", "status", "createdAt"]
+    },
+    "KarmaPayment": {
+      "title": "KarmaPayment",
+      "description": "UPI payment proof submitted by a member to unlock the verified matrimonial directory.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "userEmail": { "type": "string", "format": "email" },
+        "userName": { "type": "string" },
+        "amount": { "type": "integer" },
+        "utrNumber": { "type": "string" },
+        "screenshotUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (Firestore Timestamp)" },
+        "reviewedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of admin review (Firestore Timestamp)" }
+      },
+      "required": ["uid", "userEmail", "userName", "amount", "utrNumber", "screenshotUrl", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "UserProfile",
+      "description": "Private member or staff profile documents readable by the owner or admins; writable under strict privilege boundaries."
+    },
+    "/roleAssignments/{email}": {
+      "schema": "RoleAssignment",
+      "description": "Staff and Admin role grants keyed by lowercased email; readable by Admins/Master Admins or the matching verified email owner."
+    },
+    "/staffAttendance/{attendanceId}": {
+      "schema": "StaffAttendanceRecord",
+      "description": "GPS and live camera photo attendance records created by Staff/Admins and readable by the staff member or Admins/Master Admins."
+    },
+    "/appConfig/{docId}": {
+      "schema": "AppKarmaConfig",
+      "description": "Global Karma portal settings (docId = karma); readable by authenticated users, writable only by Master Admin."
+    },
+    "/karmaFeed/{postId}": {
+      "schema": "KarmaFeedPost",
+      "description": "Community feed announcements; readable by authenticated users, writable by Karma Admins or authorized Staff."
+    },
+    "/karmaVideos/{videoId}": {
+      "schema": "KarmaVideo",
+      "description": "Community video gallery; approved videos readable by authenticated users, pending videos readable by uploader or Karma Admins."
+    },
+    "/karmaSubmissions/{submissionId}": {
+      "schema": "KarmaSubmission",
+      "description": "Form submissions; readable by submitter, Karma Admins, or (for approved matrimonial profiles) paid directory members."
+    },
+    "/karmaPayments/{paymentId}": {
+      "schema": "KarmaPayment",
+      "description": "Directory UPI payment proofs; readable by payer or Karma Admins, moderated exclusively by Karma Admins."
+    }
+  }
+}

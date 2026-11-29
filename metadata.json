@@ -1,0 +1,8 @@
+{
+  "name": "सूर्यपुंज",
+  "description": "जयतु सूर्य पुंज जन-कल्याण बहुआयामी संस्था, शाहपुर — सूर्यपुंज डिजिटल पोर्टल एवं कर्मा प्रकल्प (क्षत्रिय राजपूत एकता सम्मेलन 2026)",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

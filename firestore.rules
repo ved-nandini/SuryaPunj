@@ -1,97 +1,23 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model
+// SuryaPunj Android App — Zero-Trust Firestore Security Rules
 // ===============================================================
 //
-// Collection: users
-// Document ID: {uid} (Firebase Auth UID)
-// Fields:
-//   - uid: string (required, immutable, must equal {uid})
-//   - email: string (required, immutable, valid email, <= 254 chars)
-//   - displayName: string (required, 1..100 chars)
-//   - photoURL: string | null (optional, <= 1000 chars, valid http/https URL or empty)
-//   - role: string (required, 'user' | 'admin' | 'master_admin')
-//   - assignedSegments: list<string> (required, <= 20 items)
-//   - karmaDirectoryPaid: bool (required)
-//   - language: string (required, 'hi' | 'en')
-//   - createdAt: string (required, immutable, ISO 8601 date string, <= 40 chars)
+// Bootstrapped Master Admins (verified Google email required):
+//   - breakingnewswala.com@gmail.com
+//   - suryapunj.official@gmail.com
+//   - riturajtomarorchha@gmail.com
 //
-// Collection: roleAssignments
-// Document ID: {email} (lowercased email address)
-// Fields:
-//   - email: string (required, valid email, must equal {email}, <= 254 chars)
-//   - role: string (required, 'user' | 'admin' | 'master_admin')
-//   - assignedSegments: list<string> (required, <= 20 items)
-//   - updatedAt: string (required, ISO 8601 date string, <= 40 chars)
-//
-// Collection: appConfig
-// Document ID: {docId} (e.g., 'karma')
-// Fields:
-//   - upiId: string (required, 1..120 chars)
-//   - upiName: string (required, 1..150 chars)
-//   - qrImageUrl: string (required, 1..10000 chars, https/http or data:image/*)
-//   - directoryFeeInr: number (required, > 0 && <= 1000000)
-//   - eventDateIso: string (required, ISO 8601 date string, <= 40 chars)
-//   - venueHi: string (required, 1..300 chars)
-//   - venueEn: string (required, 1..300 chars)
-//   - helplineNumbers: list<string> (required, <= 10 items)
-//
-// Collection: karmaFeed
-// Document ID: {postId}
-// Fields:
-//   - titleHi: string (required, 1..200 chars)
-//   - titleEn: string (required, 1..200 chars)
-//   - bodyHi: string (required, 1..5000 chars)
-//   - bodyEn: string (required, 1..5000 chars)
-//   - imageUrl: string | null (optional, <= 2000 chars, valid http/https URL)
-//   - tag: string (required, 'meeting' | 'event' | 'announcement' | 'discussion')
-//   - location: string | null (optional, <= 200 chars)
-//   - pinned: bool (optional)
-//   - authorName: string (required, 1..100 chars)
-//   - createdAt: string (required, immutable, ISO 8601 date string, <= 40 chars)
-//
-// Collection: karmaVideos
-// Document ID: {videoId}
-// Fields:
-//   - title: string (required, 1..200 chars)
-//   - description: string (required, 0..2000 chars)
-//   - videoUrl: string (required, immutable, 1..2000 chars, valid http/https URL)
-//   - sourceType: string (required, immutable, 'youtube' | 'upload')
-//   - withEventFrame: bool (required)
-//   - uploadedByUid: string (required, immutable, must equal creator UID)
-//   - uploadedByName: string (required, immutable, 1..100 chars)
-//   - uploaderRole: string (required, immutable, 'user' | 'admin' | 'master_admin')
-//   - status: string (required, 'pending' | 'approved' | 'rejected')
-//   - createdAt: string (required, immutable, ISO 8601 date string, <= 40 chars)
-//
-// Collection: karmaSubmissions
-// Document ID: {submissionId}
-// Fields:
-//   - refCode: string (required, immutable, 1..30 chars)
-//   - formType: string (required, immutable, 'matrimonial' | 'meritorious_student' | 'samaj_gaurav' | 'enquiry')
-//   - submittedByUid: string (required, immutable, must equal creator UID)
-//   - submittedByEmail: string (required, immutable, valid email, <= 254 chars)
-//   - submittedByName: string (required, immutable, 1..100 chars)
-//   - status: string (required, 'pending' | 'approved' | 'rejected')
-//   - adminNote: string | null (optional, <= 1000 chars)
-//   - createdAt: string (required, immutable, ISO 8601 date string, <= 40 chars)
-//   - matrimonial / studentAward / samajGaurav / enquiry: map (exactly one matching formType)
-//
-// Collection: karmaPayments
-// Document ID: {paymentId}
-// Fields:
-//   - uid: string (required, immutable, must equal creator UID)
-//   - userEmail: string (required, immutable, valid email, <= 254 chars)
-//   - userName: string (required, immutable, 1..100 chars)
-//   - amount: number (required, immutable, > 0 && <= 1000000)
-//   - utrNumber: string (required, immutable, 1..100 chars)
-//   - screenshotUrl: string (required, immutable, 1..2000 chars, valid http/https URL)
-//   - status: string (required, 'pending' | 'approved' | 'rejected')
-//   - adminNote: string | null (optional, <= 1000 chars)
-//   - createdAt: string (required, immutable, ISO 8601 date string, <= 40 chars)
-//   - reviewedAt: string | null (optional, ISO 8601 date string, <= 40 chars)
-//
+// Collections:
+//   - /users/{uid}
+//   - /roleAssignments/{email}
+//   - /staffAttendance/{attendanceId}
+//   - /appConfig/{docId}
+//   - /karmaFeed/{postId}
+//   - /karmaVideos/{videoId}
+//   - /karmaSubmissions/{submissionId}
+//   - /karmaPayments/{paymentId}
 // ===============================================================
 
 service cloud.firestore {
@@ -114,6 +40,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        !id.matches('.*[/\\\\].*') &&
+        id != '.' &&
+        id != '..';
+    }
+
     function hasVerifiedEmail() {
       return isSignedIn() &&
         'email' in request.auth.token &&
@@ -125,6 +60,7 @@ service cloud.firestore {
     function isDesignatedMasterAdminEmail() {
       return hasVerifiedEmail() &&
         request.auth.token.email.lower() in [
+          'breakingnewswala.com@gmail.com',
           'suryapunj.official@gmail.com',
           'riturajtomarorchha@gmail.com'
         ];
@@ -154,12 +90,19 @@ service cloud.firestore {
       );
     }
 
+    function isStaffOrAdmin() {
+      return isAnyAdmin() || (
+        userExists() &&
+        currentUserData().role == 'staff'
+      );
+    }
+
     function isKarmaAdmin() {
       return isMasterAdmin() || (
         userExists() &&
         currentUserData().role == 'admin' &&
         currentUserData().assignedSegments is list &&
-        'karma' in currentUserData().assignedSegments
+        ('karma' in currentUserData().assignedSegments || 'all' in currentUserData().assignedSegments)
       );
     }
 
@@ -193,40 +136,38 @@ service cloud.firestore {
         email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
     }
 
-    function isValidUrl(url) {
+    function isValidHttpUrl(url) {
       return url is string &&
         url.size() >= 8 &&
         url.size() <= 2000 &&
         (url.matches("^https://.*") || url.matches("^http://.*"));
     }
 
-    function isValidQrUrl(url) {
+    function isValidMediaUrl(url) {
       return url is string &&
         url.size() >= 8 &&
-        url.size() <= 10000 &&
-        (url.matches("^https://.*") || url.matches("^http://.*") || url.matches("^data:image/.*"));
+        url.size() <= 350000 &&
+        (
+          (url.size() <= 2000 && (url.matches("^https://.*") || url.matches("^http://.*"))) ||
+          url.matches("^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$")
+        );
     }
 
-    function isValidDateString(dateStr) {
-      return dateStr is string &&
-        dateStr.size() <= 40 &&
-        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?$");
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
     }
 
     function isValidOptionalStringInMap(mapData, field, maxLen) {
       return !(field in mapData) ||
-        mapData[field] == null ||
         (mapData[field] is string && mapData[field].size() <= maxLen);
     }
 
-    function isValidOptionalUrlInMap(mapData, field) {
-      return !(field in mapData) ||
-        mapData[field] == null ||
-        isValidUrl(mapData[field]);
+    function isValidOptionalMediaUrlInMap(mapData, field) {
+      return !(field in mapData) || isValidMediaUrl(mapData[field]);
     }
 
     function isValidRole(role) {
-      return role in ['user', 'admin', 'master_admin'];
+      return role in ['user', 'staff', 'admin', 'master_admin'];
     }
 
     function isValidStatus(status) {
@@ -240,7 +181,8 @@ service cloud.firestore {
     function isValidUser(data, uid) {
       let allowed = [
         'uid', 'email', 'displayName', 'photoURL', 'role',
-        'assignedSegments', 'karmaDirectoryPaid', 'language', 'createdAt'
+        'assignedSegments', 'segmentRoles', 'staffPermissions',
+        'karmaDirectoryPaid', 'language', 'createdAt'
       ];
       let required = [
         'uid', 'email', 'displayName', 'role',
@@ -253,18 +195,18 @@ service cloud.firestore {
         isNonEmptyString(data.displayName, 100) &&
         (
           !('photoURL' in data) ||
-          data.photoURL == null ||
-          data.photoURL == '' ||
-          (isValidUrl(data.photoURL) && data.photoURL.size() <= 1000)
+          (isValidHttpUrl(data.photoURL) && data.photoURL.size() <= 1000)
         ) &&
         isValidRole(data.role) &&
         data.assignedSegments is list && data.assignedSegments.size() <= 20 &&
+        (!('segmentRoles' in data) || (data.segmentRoles is map && data.segmentRoles.size() <= 20)) &&
+        (!('staffPermissions' in data) || (data.staffPermissions is list && data.staffPermissions.size() <= 20)) &&
         data.karmaDirectoryPaid is bool &&
         data.language in ['hi', 'en'] &&
-        isValidDateString(data.createdAt);
+        isValidTimestamp(data.createdAt);
     }
 
-    function hasMatchingRoleAssignmentOnCreate() {
+    function hasMatchingRoleAssignment() {
       return hasVerifiedEmail() &&
         exists(/databases/$(database)/documents/roleAssignments/$(request.auth.token.email.lower())) &&
         request.resource.data.role == get(/databases/$(database)/documents/roleAssignments/$(request.auth.token.email.lower())).data.role &&
@@ -272,44 +214,77 @@ service cloud.firestore {
     }
 
     function isValidRoleAssignment(data, emailId) {
-      let fields = ['email', 'role', 'assignedSegments', 'updatedAt'];
-      return hasOnlyAllowedFields(data, fields) &&
-        hasRequiredFields(data, fields) &&
+      let allowed = ['email', 'role', 'assignedSegments', 'segmentRoles', 'staffPermissions', 'updatedAt'];
+      let required = ['email', 'role', 'assignedSegments', 'updatedAt'];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
         isValidEmail(data.email) &&
         data.email == emailId &&
         data.email == emailId.lower() &&
         isValidRole(data.role) &&
         data.assignedSegments is list && data.assignedSegments.size() <= 20 &&
-        isValidDateString(data.updatedAt);
+        (!('segmentRoles' in data) || (data.segmentRoles is map && data.segmentRoles.size() <= 20)) &&
+        (!('staffPermissions' in data) || (data.staffPermissions is list && data.staffPermissions.size() <= 20)) &&
+        isValidTimestamp(data.updatedAt);
     }
 
-    function isValidAppConfig(data) {
+    function isValidStaffAttendance(data) {
       let fields = [
-        'upiId', 'upiName', 'qrImageUrl', 'directoryFeeInr',
-        'eventDateIso', 'venueHi', 'venueEn', 'helplineNumbers'
+        'uid', 'userEmail', 'userName', 'userRole', 'segmentId', 'segmentName',
+        'designation', 'attendanceType', 'latitude', 'longitude', 'accuracyMeters',
+        'locationAddress', 'photoUrl', 'notes', 'createdAt'
       ];
       return hasOnlyAllowedFields(data, fields) &&
         hasRequiredFields(data, fields) &&
+        isNonEmptyString(data.uid, 128) &&
+        isValidEmail(data.userEmail) &&
+        isNonEmptyString(data.userName, 100) &&
+        data.userRole in ['staff', 'admin', 'master_admin'] &&
+        isNonEmptyString(data.segmentId, 60) &&
+        isNonEmptyString(data.segmentName, 150) &&
+        isNonEmptyString(data.designation, 120) &&
+        data.attendanceType in ['check_in', 'check_out'] &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        data.accuracyMeters is number && data.accuracyMeters >= 0 && data.accuracyMeters <= 100000 &&
+        isNonEmptyString(data.locationAddress, 300) &&
+        isValidMediaUrl(data.photoUrl) &&
+        isBoundedString(data.notes, 0, 500) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAppConfig(data) {
+      let allowed = [
+        'upiId', 'upiName', 'qrImageUrl', 'directoryFeeInr',
+        'eventDateIso', 'venueHi', 'venueEn', 'helplineNumbers', 'updatedAt'
+      ];
+      let required = [
+        'upiId', 'upiName', 'directoryFeeInr',
+        'eventDateIso', 'venueHi', 'venueEn', 'helplineNumbers', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
         isNonEmptyString(data.upiId, 120) &&
         isNonEmptyString(data.upiName, 150) &&
-        isValidQrUrl(data.qrImageUrl) &&
+        isValidOptionalMediaUrlInMap(data, 'qrImageUrl') &&
         data.directoryFeeInr is number &&
         data.directoryFeeInr > 0 &&
         data.directoryFeeInr <= 1000000 &&
-        isValidDateString(data.eventDateIso) &&
+        isNonEmptyString(data.eventDateIso, 40) &&
         isNonEmptyString(data.venueHi, 300) &&
         isNonEmptyString(data.venueEn, 300) &&
-        data.helplineNumbers is list && data.helplineNumbers.size() <= 10;
+        data.helplineNumbers is list && data.helplineNumbers.size() <= 10 &&
+        isValidTimestamp(data.updatedAt);
     }
 
     function isValidKarmaFeedPost(data) {
       let allowed = [
-        'titleHi', 'titleEn', 'bodyHi', 'bodyEn', 'imageUrl',
+        'titleHi', 'titleEn', 'bodyHi', 'bodyEn', 'imageUrl', 'drawableKey',
         'tag', 'location', 'pinned', 'authorName', 'createdAt'
       ];
       let required = [
         'titleHi', 'titleEn', 'bodyHi', 'bodyEn',
-        'tag', 'authorName', 'createdAt'
+        'tag', 'pinned', 'authorName', 'createdAt'
       ];
       return hasOnlyAllowedFields(data, allowed) &&
         hasRequiredFields(data, required) &&
@@ -317,12 +292,13 @@ service cloud.firestore {
         isNonEmptyString(data.titleEn, 200) &&
         isNonEmptyString(data.bodyHi, 5000) &&
         isNonEmptyString(data.bodyEn, 5000) &&
-        isValidOptionalUrlInMap(data, 'imageUrl') &&
+        isValidOptionalMediaUrlInMap(data, 'imageUrl') &&
+        isValidOptionalStringInMap(data, 'drawableKey', 60) &&
         data.tag in ['meeting', 'event', 'announcement', 'discussion'] &&
         isValidOptionalStringInMap(data, 'location', 200) &&
-        (!('pinned' in data) || data.pinned == null || data.pinned is bool) &&
+        data.pinned is bool &&
         isNonEmptyString(data.authorName, 100) &&
-        isValidDateString(data.createdAt);
+        isValidTimestamp(data.createdAt);
     }
 
     function isValidKarmaVideo(data) {
@@ -334,14 +310,14 @@ service cloud.firestore {
         hasRequiredFields(data, fields) &&
         isNonEmptyString(data.title, 200) &&
         isBoundedString(data.description, 0, 2000) &&
-        isValidUrl(data.videoUrl) &&
+        isValidHttpUrl(data.videoUrl) &&
         data.sourceType in ['youtube', 'upload'] &&
         data.withEventFrame is bool &&
         isNonEmptyString(data.uploadedByUid, 128) &&
         isNonEmptyString(data.uploadedByName, 100) &&
         isValidRole(data.uploaderRole) &&
         isValidStatus(data.status) &&
-        isValidDateString(data.createdAt);
+        isValidTimestamp(data.createdAt);
     }
 
     function isValidMatrimonialDetails(m) {
@@ -371,7 +347,7 @@ service cloud.firestore {
         isNonEmptyString(m.cityState, 150) &&
         isNonEmptyString(m.contactPhone, 30) &&
         isValidOptionalStringInMap(m, 'about', 2000) &&
-        isValidOptionalUrlInMap(m, 'photoUrl');
+        isValidOptionalMediaUrlInMap(m, 'photoUrl');
     }
 
     function isValidStudentAwardDetails(s) {
@@ -393,7 +369,7 @@ service cloud.firestore {
         isNonEmptyString(s.district, 120) &&
         isNonEmptyString(s.parentName, 120) &&
         isNonEmptyString(s.contactPhone, 30) &&
-        isValidOptionalUrlInMap(s, 'marksheetUrl');
+        isValidOptionalMediaUrlInMap(s, 'marksheetUrl');
     }
 
     function isValidSamajGauravDetails(g) {
@@ -459,7 +435,7 @@ service cloud.firestore {
         isNonEmptyString(data.submittedByName, 100) &&
         isValidStatus(data.status) &&
         isValidOptionalStringInMap(data, 'adminNote', 1000) &&
-        isValidDateString(data.createdAt) &&
+        isValidTimestamp(data.createdAt) &&
         isValidSubmissionPayload(data);
     }
 
@@ -479,28 +455,30 @@ service cloud.firestore {
         isNonEmptyString(data.userName, 100) &&
         data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
         isNonEmptyString(data.utrNumber, 100) &&
-        isValidUrl(data.screenshotUrl) &&
+        isValidMediaUrl(data.screenshotUrl) &&
         isValidStatus(data.status) &&
         isValidOptionalStringInMap(data, 'adminNote', 1000) &&
-        isValidDateString(data.createdAt) &&
-        (!('reviewedAt' in data) || data.reviewedAt == null || isValidDateString(data.reviewedAt));
+        isValidTimestamp(data.createdAt) &&
+        (!('reviewedAt' in data) || isValidTimestamp(data.reviewedAt));
     }
 
     // ===============================================================
     // Collection Rules
     // ===============================================================
 
-    // 1. Users Collection
+    // 1. Users Collection (PII-isolated)
     match /users/{uid} {
-      allow read: if isOwner(uid) || isAnyAdmin();
+      allow get: if isValidId(uid) && (isOwner(uid) || isAnyAdmin());
+      allow list: if isAnyAdmin();
 
-      allow create: if isSignedIn() &&
+      allow create: if isValidId(uid) && isSignedIn() &&
         isValidUser(request.resource.data, uid) &&
         (
           (
             isOwner(uid) &&
+            hasVerifiedEmail() &&
+            request.resource.data.email == request.auth.token.email.lower() &&
             request.resource.data.karmaDirectoryPaid == false &&
-            (!('email' in request.auth.token) || request.auth.token.email == null || request.resource.data.email == request.auth.token.email.lower()) &&
             (
               (
                 isDesignatedMasterAdminEmail() &&
@@ -508,13 +486,13 @@ service cloud.firestore {
                 request.resource.data.assignedSegments == ['all']
               ) ||
               (request.resource.data.role == 'user' && request.resource.data.assignedSegments.size() == 0) ||
-              hasMatchingRoleAssignmentOnCreate()
+              hasMatchingRoleAssignment()
             )
           ) ||
           isMasterAdmin()
         );
 
-      allow update: if isSignedIn() &&
+      allow update: if isValidId(uid) && isSignedIn() &&
         isValidUser(request.resource.data, uid) &&
         areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) &&
         (
@@ -523,13 +501,25 @@ service cloud.firestore {
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'language'])
           ) ||
           (
+            isOwner(uid) &&
+            hasMatchingRoleAssignment() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'assignedSegments', 'segmentRoles', 'staffPermissions'])
+          ) ||
+          (
             isKarmaAdmin() &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['karmaDirectoryPaid']) &&
             request.resource.data.karmaDirectoryPaid == true
           ) ||
           (
+            isAnyAdmin() &&
+            !isMasterAdmin() &&
+            resource.data.role in ['user', 'staff'] &&
+            request.resource.data.role in ['user', 'staff'] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'assignedSegments', 'segmentRoles', 'staffPermissions'])
+          ) ||
+          (
             isMasterAdmin() &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'assignedSegments', 'karmaDirectoryPaid'])
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'assignedSegments', 'segmentRoles', 'staffPermissions', 'karmaDirectoryPaid'])
           )
         );
 
@@ -537,61 +527,115 @@ service cloud.firestore {
     }
 
     // 2. Role Assignments Collection (keyed by lowercase email)
+    // Master Admin can assign any role; Admin can assign/manage 'staff' and 'user' roles.
     match /roleAssignments/{email} {
-      allow read: if isMasterAdmin() ||
-        (hasVerifiedEmail() && request.auth.token.email.lower() == email.lower());
+      allow get: if isValidId(email) && (
+        isAnyAdmin() ||
+        (hasVerifiedEmail() && request.auth.token.email.lower() == email.lower())
+      );
+      allow list: if isAnyAdmin();
 
-      allow create: if isMasterAdmin() &&
-        isValidRoleAssignment(request.resource.data, email);
-
-      allow update: if isMasterAdmin() &&
+      allow create: if isValidId(email) &&
         isValidRoleAssignment(request.resource.data, email) &&
-        areImmutableFieldsUnchanged(['email']);
+        (
+          isMasterAdmin() ||
+          (isAnyAdmin() && request.resource.data.role in ['staff', 'user'])
+        );
 
-      allow delete: if isMasterAdmin();
+      allow update: if isValidId(email) &&
+        isValidRoleAssignment(request.resource.data, email) &&
+        areImmutableFieldsUnchanged(['email']) &&
+        (
+          isMasterAdmin() ||
+          (
+            isAnyAdmin() &&
+            resource.data.role in ['staff', 'user'] &&
+            request.resource.data.role in ['staff', 'user']
+          )
+        );
+
+      allow delete: if isValidId(email) && (
+        isMasterAdmin() ||
+        (isAnyAdmin() && resource.data.role in ['staff', 'user'])
+      );
     }
 
-    // 3. App Configuration Collection (e.g., appConfig/karma)
+    // 3. Staff Attendance Collection (GPS + Live Photo Attendance)
+    match /staffAttendance/{attendanceId} {
+      allow get: if isValidId(attendanceId) && isSignedIn() && (
+        resource.data.uid == request.auth.uid ||
+        isAnyAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.uid == request.auth.uid ||
+        isAnyAdmin()
+      );
+
+      allow create: if isValidId(attendanceId) && isSignedIn() &&
+        hasVerifiedEmail() &&
+        isStaffOrAdmin() &&
+        isValidStaffAttendance(request.resource.data) &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.userEmail == request.auth.token.email.lower();
+
+      allow update: if false;
+      allow delete: if isValidId(attendanceId) && isMasterAdmin();
+    }
+
+    // 4. App Configuration Collection (e.g., appConfig/karma)
     match /appConfig/{docId} {
-      allow read: if isSignedIn();
+      allow get: if isValidId(docId) && isSignedIn();
+      allow list: if isSignedIn();
 
-      allow create: if isMasterAdmin() && isValidAppConfig(request.resource.data);
+      allow create: if isValidId(docId) && isMasterAdmin() &&
+        isValidAppConfig(request.resource.data);
 
-      allow update: if isMasterAdmin() && isValidAppConfig(request.resource.data);
+      allow update: if isValidId(docId) && isMasterAdmin() &&
+        isValidAppConfig(request.resource.data);
 
-      allow delete: if isMasterAdmin();
+      allow delete: if isValidId(docId) && isMasterAdmin();
     }
 
-    // 4. Karma Feed Collection
+    // 5. Karma Feed Collection
     match /karmaFeed/{postId} {
-      allow read: if isSignedIn();
+      allow get: if isValidId(postId) && isSignedIn();
+      allow list: if isSignedIn();
 
-      allow create: if isKarmaAdmin() && isValidKarmaFeedPost(request.resource.data);
+      allow create: if isValidId(postId) && isStaffOrAdmin() &&
+        isValidKarmaFeedPost(request.resource.data);
 
-      allow update: if isKarmaAdmin() &&
+      allow update: if isValidId(postId) && isKarmaAdmin() &&
         isValidKarmaFeedPost(request.resource.data) &&
         areImmutableFieldsUnchanged(['createdAt']);
 
-      allow delete: if isKarmaAdmin();
+      allow delete: if isValidId(postId) && isKarmaAdmin();
     }
 
-    // 5. Karma Videos Collection
+    // 6. Karma Videos Collection
     match /karmaVideos/{videoId} {
-      allow read: if isSignedIn() && (
+      allow get: if isValidId(videoId) && isSignedIn() && (
+        resource.data.status == 'approved' ||
+        resource.data.uploadedByUid == request.auth.uid ||
+        isKarmaAdmin()
+      );
+      allow list: if isSignedIn() && (
         resource.data.status == 'approved' ||
         resource.data.uploadedByUid == request.auth.uid ||
         isKarmaAdmin()
       );
 
-      allow create: if isSignedIn() &&
+      allow create: if isValidId(videoId) && isSignedIn() &&
         isValidKarmaVideo(request.resource.data) &&
         request.resource.data.uploadedByUid == request.auth.uid &&
         (
           isKarmaAdmin() ||
-          (request.resource.data.status == 'pending' && request.resource.data.uploaderRole == 'user')
+          (
+            request.resource.data.status == 'pending' &&
+            request.resource.data.uploaderRole in ['user', 'staff']
+          )
         );
 
-      allow update: if isKarmaAdmin() &&
+      allow update: if isValidId(videoId) && isKarmaAdmin() &&
         isValidKarmaVideo(request.resource.data) &&
         areImmutableFieldsUnchanged([
           'title', 'description', 'videoUrl', 'sourceType', 'withEventFrame',
@@ -600,12 +644,21 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
         request.resource.data.status in ['pending', 'approved', 'rejected'];
 
-      allow delete: if isKarmaAdmin();
+      allow delete: if isValidId(videoId) && isKarmaAdmin();
     }
 
-    // 6. Karma Submissions Collection
+    // 7. Karma Submissions Collection
     match /karmaSubmissions/{submissionId} {
-      allow read: if isSignedIn() && (
+      allow get: if isValidId(submissionId) && isSignedIn() && (
+        resource.data.submittedByUid == request.auth.uid ||
+        isKarmaAdmin() ||
+        (
+          resource.data.formType == 'matrimonial' &&
+          resource.data.status == 'approved' &&
+          hasPaidKarmaDirectory()
+        )
+      );
+      allow list: if isSignedIn() && (
         resource.data.submittedByUid == request.auth.uid ||
         isKarmaAdmin() ||
         (
@@ -615,13 +668,15 @@ service cloud.firestore {
         )
       );
 
-      allow create: if isSignedIn() &&
+      allow create: if isValidId(submissionId) && isSignedIn() &&
+        hasVerifiedEmail() &&
         isValidKarmaSubmission(request.resource.data) &&
         request.resource.data.submittedByUid == request.auth.uid &&
+        request.resource.data.submittedByEmail == request.auth.token.email.lower() &&
         request.resource.data.status == 'pending' &&
         !('adminNote' in request.resource.data);
 
-      allow update: if isKarmaAdmin() &&
+      allow update: if isValidId(submissionId) && isKarmaAdmin() &&
         isValidKarmaSubmission(request.resource.data) &&
         areImmutableFieldsUnchanged([
           'refCode', 'formType', 'submittedByUid', 'submittedByEmail',
@@ -631,24 +686,30 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote']) &&
         request.resource.data.status in ['approved', 'rejected'];
 
-      allow delete: if isMasterAdmin();
+      allow delete: if isValidId(submissionId) && isMasterAdmin();
     }
 
-    // 7. Karma Directory Payments Collection
+    // 8. Karma Directory Payments Collection
     match /karmaPayments/{paymentId} {
-      allow read: if isSignedIn() && (
+      allow get: if isValidId(paymentId) && isSignedIn() && (
+        resource.data.uid == request.auth.uid ||
+        isKarmaAdmin()
+      );
+      allow list: if isSignedIn() && (
         resource.data.uid == request.auth.uid ||
         isKarmaAdmin()
       );
 
-      allow create: if isSignedIn() &&
+      allow create: if isValidId(paymentId) && isSignedIn() &&
+        hasVerifiedEmail() &&
         isValidKarmaPayment(request.resource.data) &&
         request.resource.data.uid == request.auth.uid &&
+        request.resource.data.userEmail == request.auth.token.email.lower() &&
         request.resource.data.status == 'pending' &&
         !('adminNote' in request.resource.data) &&
         !('reviewedAt' in request.resource.data);
 
-      allow update: if isKarmaAdmin() &&
+      allow update: if isValidId(paymentId) && isKarmaAdmin() &&
         isValidKarmaPayment(request.resource.data) &&
         areImmutableFieldsUnchanged([
           'uid', 'userEmail', 'userName', 'amount',

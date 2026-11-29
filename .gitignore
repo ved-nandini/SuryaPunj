@@ -9,3 +9,5 @@ dist-ssr
 android
 ios
 .DS_Store
+*-debug.log
+

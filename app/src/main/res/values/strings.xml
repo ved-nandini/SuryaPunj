@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">सूर्यपुंज</string>
+    <string name="cd_sanstha_logo">Jayatu Surya Punj Sanstha logo</string>
+    <string name="cd_karma_emblem">Karma Sammelan emblem</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_toggle_language">Toggle Hindi or English language</string>
+    <string name="cd_close_dialog">Close dialog</string>
+    <string name="cd_upi_qr">UPI QR code</string>
+    <string name="cd_payment_proof">Payment screenshot preview</string>
+    <string name="cd_candidate_photo">Candidate photo</string>
+    <string name="cd_feed_post_image">Feed post image</string>
+    <string name="cd_admin_panel">Open Admin Panel</string>
+    <string name="cd_play_video">Play video</string>
+    <string name="cd_open_ai_assistant">Open SuryaPunj AI Assistant</string>
+    <string name="cd_send_message">Send message</string>
+    <string name="cd_clear_chat">Clear conversation</string>
+    <string name="cd_copy_response">Copy response</string>
+    <string name="cd_attendance_photo">Staff attendance captured photo</string>
+    <string name="cd_gps_location">Captured GPS location</string>
+</resources>
