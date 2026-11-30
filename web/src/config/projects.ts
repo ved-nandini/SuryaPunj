@@ -38,8 +38,8 @@ export interface ProjectSettingsFoundation {
 
 export const KARMA_PROJECT_FOUNDATION: ProjectSettingsFoundation = {
   projectId: PROJECT_IDS.KARMA,
-  projectNameHi: 'कर्मा — क्षत्रिय राजपूत एकता सम्मेलन',
-  projectNameEn: 'Karma — Kshatriya Rajput Ekta Sammelan',
+  projectNameHi: 'कर्म — क्षत्रिय राजपूत एकता सम्मेलन',
+  projectNameEn: 'Karm — Kshatriya Rajput Ekta Sammelan',
   collectionNamespacePrefix: 'karma',
   enabledModules: {
     feed: true,
@@ -59,8 +59,8 @@ export const KARMA_PROJECT_FOUNDATION: ProjectSettingsFoundation = {
 
 export const SEA_PROJECT_FOUNDATION: ProjectSettingsFoundation = {
   projectId: PROJECT_IDS.SEA,
-  projectNameHi: 'सूर्यापुंज एजुकेशनल एकेडमी',
-  projectNameEn: 'Surya Punj Educational Academy',
+  projectNameHi: 'सूर्यपुंज एजुकेशनल एकेडमी',
+  projectNameEn: 'Suryapunj Educational Academy',
   collectionNamespacePrefix: 'sea',
   educationBoard: 'MP Board',
   academicConfig: {

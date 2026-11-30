@@ -206,14 +206,23 @@ export function HomePage() {
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => navigate(getStaffAdminLandingRoute(user))}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-sky-800 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-sky-900"
-                  >
-                    <span>{lang === 'hi' ? 'मेरा फीड खोलें' : 'Open My Feed'}</span>
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => navigate(getStaffAdminLandingRoute(user))}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-sky-800 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-sky-900"
+                    >
+                      <span>{lang === 'hi' ? 'मेरा कार्यक्षेत्र खोलें' : 'Open My Workspace'}</span>
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/karma/profile')}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs font-bold text-sky-900 shadow-sm transition hover:bg-sky-100"
+                    >
+                      <span>{lang === 'hi' ? 'प्रोफ़ाइल व प्रकल्प स्विचर' : 'Profile & Switcher'}</span>
+                    </button>
+                  </div>
                 </div>
               </section>
             )}

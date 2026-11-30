@@ -685,7 +685,7 @@ export function InlineAdminPanel() {
                     disabled={roleType === 'master_admin' || roleType === 'user'}
                     className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500 disabled:opacity-50"
                   >
-                    <option value="karma">कर्मा (Karma)</option>
+                    <option value="karma">कर्म (Karm)</option>
                     {OTHER_SEGMENTS.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.nameHi}

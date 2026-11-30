@@ -64,7 +64,7 @@ export function TopBar({ title, showBack = false, backTo = '/' }: TopBarProps) {
             }
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>{lang === 'hi' ? 'कर्मा' : 'Karma'}</span>
+            <span>{lang === 'hi' ? 'कर्म' : 'Karm'}</span>
           </NavLink>
           <NavLink
             to="/segment/sea"

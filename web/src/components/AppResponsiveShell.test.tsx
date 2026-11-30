@@ -1,14 +1,25 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../lib/firebase', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/firebase')>();
+  return {
+    ...actual,
+    isExplicitDemoMode: true,
+    firebaseConfigError: null,
+  };
+});
+
 import { AuthProvider } from '../context/AuthContext';
 import { LanguageProvider } from '../context/LanguageContext';
+import { KarmaLayout } from '../layouts/KarmaLayout';
+import { HomePage } from '../pages/HomePage';
+import { ProfilePage } from '../pages/ProfilePage';
 import { AppResponsiveShell } from './AppResponsiveShell';
 import { BottomNav } from './BottomNav';
 import { TopBar } from './TopBar';
-import { HomePage } from '../pages/HomePage';
-import { KarmaLayout } from '../layouts/KarmaLayout';
 
 afterEach(() => {
   cleanup();
@@ -22,13 +33,21 @@ function renderWithProviders(initialPath = '/') {
         <MemoryRouter initialEntries={[initialPath]}>
           <Routes>
             <Route path="/" element={<HomePage />} />
-            <Route
-              path="/karma"
-              element={<KarmaLayout />}
-            >
-              <Route path="feed" element={<div>Karma Feed Content</div>} />
-              <Route path="videos" element={<div>Karma Videos Content</div>} />
+            <Route path="/karma" element={<KarmaLayout />}>
+              <Route path="feed" element={<div>Karm Feed Content</div>} />
+              <Route path="videos" element={<div>Karm Videos Content</div>} />
+              <Route path="forms" element={<div>Karm Forms Content</div>} />
+              <Route path="directory" element={<div>Karm Directory Content</div>} />
+              <Route path="profile" element={<ProfilePage />} />
             </Route>
+            <Route
+              path="/segment/:segmentId"
+              element={
+                <AppResponsiveShell showBack backTo="/" title="Segment Test">
+                  <main>Segment Content</main>
+                </AppResponsiveShell>
+              }
+            />
             <Route
               path="/shell-test"
               element={
@@ -44,8 +63,8 @@ function renderWithProviders(initialPath = '/') {
   );
 }
 
-describe('Global Responsive Navigation (AppResponsiveShell, TopBar, BottomNav)', () => {
-  it('renders desktop horizontal primary nav in header (hidden on mobile) and mobile bottom nav (hidden on desktop)', () => {
+describe('Systematic Responsive Navigation & Role Profile Boundaries', () => {
+  it('renders single-layer desktop top header (hidden on mobile) and single mobile bottom footer (hidden on desktop)', () => {
     renderWithProviders('/shell-test');
 
     const desktopNav = screen.getByTestId('desktop-primary-nav');
@@ -56,46 +75,82 @@ describe('Global Responsive Navigation (AppResponsiveShell, TopBar, BottomNav)',
     const mobileNav = screen.getByTestId('mobile-bottom-nav');
     expect(mobileNav).toBeInTheDocument();
     expect(mobileNav.className).toContain('md:hidden');
+
+    // Ensure no legacy dropdown triggers or duplicate More drawer remain
+    expect(screen.queryByRole('button', { name: /कर्मा पोर्टल|प्रकल्प/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /अधिक|More/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('supports Karma and Projects dropdown menus in desktop top header and More drawer on mobile', () => {
-    renderWithProviders('/shell-test');
-
-    const karmaTrigger = screen.getByRole('button', { name: /कर्मा पोर्टल|Karma/i });
-    expect(karmaTrigger).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(karmaTrigger);
-    expect(karmaTrigger).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText(/होम फीड|Home Feed/i)).toBeInTheDocument();
-
-    const projectsTrigger = screen.getByRole('button', { name: /प्रकल्प|Projects/i });
-    fireEvent.click(projectsTrigger);
-    expect(projectsTrigger).toHaveAttribute('aria-expanded', 'true');
-    expect(
-      screen.getByText(/Surya Punj Educational Academy|सूर्यापुंज एजुकेशनल एकेडमी/i)
-    ).toBeInTheDocument();
-
-    const moreButton = screen.getByRole('button', { name: /अधिक|More/i });
-    fireEvent.click(moreButton);
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-  });
-
-  it('preserves HomePage Sanstha intro and View All Prakalp flow inside responsive shell', () => {
+  it('standardizes Karm & Suryapunj Educational Academy names and renders zero duplicate nav labels on HomePage', () => {
     renderWithProviders('/');
 
-    expect(screen.getByTestId('desktop-primary-nav')).toBeInTheDocument();
-    expect(screen.getByTestId('mobile-bottom-nav')).toBeInTheDocument();
+    const desktopLinks = within(screen.getByTestId('desktop-primary-nav'))
+      .getAllByRole('link')
+      .map((el) => el.textContent?.trim());
+    expect(new Set(desktopLinks).size).toBe(desktopLinks.length);
 
-    const viewPrakalpBtn = screen.getByRole('button', { name: /सभी प्रकल्प देखें|View All Prakalp/i });
+    const viewPrakalpBtn = screen.getByRole('button', {
+      name: /सभी प्रकल्प देखें|View All Prakalp/i,
+    });
     fireEvent.click(viewPrakalpBtn);
-    expect(screen.getByText(/कर्मा — क्षत्रिय राजपूत एकता सम्मेलन|Karma — Kshatriya Rajput Ekta Sammelan/i)).toBeInTheDocument();
+
+    expect(
+      screen.getByText(/कर्म — क्षत्रिय राजपूत एकता सम्मेलन|Karm — Kshatriya Rajput Ekta Sammelan/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/सूर्यपुंज एजुकेशनल एकेडमी|Suryapunj Educational Academy/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/कर्मा|सूर्यापुंज/)).not.toBeInTheDocument();
   });
 
-  it('ensures BottomNav has md:hidden and TopBar has desktop header nav', () => {
+  it('enforces Master Admin -> Admin -> Staff switcher access while blocking segment switching inside User Profile', async () => {
+    localStorage.setItem(
+      'suryapunj_demo_user',
+      JSON.stringify({
+        uid: 'master_qa',
+        email: 'suryapunj.official@gmail.com',
+        displayName: 'Master QA',
+        role: 'master_admin',
+        assignedSegments: ['all'],
+        karmaDirectoryPaid: true,
+        language: 'hi',
+        createdAt: new Date().toISOString(),
+        onboardingCompleted: true,
+      })
+    );
+
+    renderWithProviders('/karma/profile');
+
+    // Desktop nav should NOT duplicate Profile inside primary nav
+    const desktopPrimary = screen.getByTestId('desktop-primary-nav');
+    expect(within(desktopPrimary).queryByText(/प्रोफ़ाइल|Profile/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('desktop-profile-link')).toBeInTheDocument();
+
+    // Master Admin view has role switcher + full Prakalp switcher + Master Control panel
+    expect(await screen.findByTestId('master-role-switcher')).toBeInTheDocument();
+    expect(screen.getByTestId('profile-segment-switcher')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-inline-panel-section')).toBeInTheDocument();
+
+    // Switch preview to Staff -> shows Staff Operations & scoped switcher
+    const switcher = screen.getByTestId('master-role-switcher');
+    fireEvent.click(within(switcher).getByRole('button', { name: /स्टाफ|Staff/i }));
+    expect(screen.getByTestId('staff-operations-card')).toBeInTheDocument();
+    expect(screen.getByTestId('profile-segment-switcher')).toBeInTheDocument();
+
+    // Switch preview to User -> segment switcher MUST disappear and Home note appears
+    fireEvent.click(within(switcher).getByRole('button', { name: /यूज़र|User/i }));
+    expect(screen.queryByTestId('profile-segment-switcher')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('admin-inline-panel-section')).not.toBeInTheDocument();
+    expect(screen.getByTestId('user-home-navigation-note')).toBeInTheDocument();
+  });
+
+  it('ensures TopBar uses Karm naming and BottomNav stays md:hidden', () => {
     render(
       <LanguageProvider>
         <AuthProvider>
           <MemoryRouter initialEntries={['/karma/feed']}>
-            <TopBar title="Karma" />
+            <TopBar title="Karm" />
             <BottomNav />
           </MemoryRouter>
         </AuthProvider>
@@ -108,23 +163,7 @@ describe('Global Responsive Navigation (AppResponsiveShell, TopBar, BottomNav)',
     const desktopHeaderNav = screen.getByLabelText('Primary Header Navigation');
     expect(desktopHeaderNav.className).toContain('hidden');
     expect(desktopHeaderNav.className).toContain('md:flex');
-  });
-
-  it('closes Karma and Projects dropdown menus on Escape key and outside click', () => {
-    renderWithProviders('/shell-test');
-
-    const karmaTrigger = screen.getByRole('button', { name: /कर्मा पोर्टल|Karma/i });
-    fireEvent.click(karmaTrigger);
-    expect(karmaTrigger).toHaveAttribute('aria-expanded', 'true');
-
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(karmaTrigger).toHaveAttribute('aria-expanded', 'false');
-
-    const projectsTrigger = screen.getByRole('button', { name: /प्रकल्प|Projects/i });
-    fireEvent.click(projectsTrigger);
-    expect(projectsTrigger).toHaveAttribute('aria-expanded', 'true');
-
-    fireEvent.pointerDown(document.body);
-    expect(projectsTrigger).toHaveAttribute('aria-expanded', 'false');
+    expect(within(desktopHeaderNav).getByText(/कर्म|Karm/i)).toBeInTheDocument();
+    expect(within(desktopHeaderNav).queryByText(/कर्मा/)).not.toBeInTheDocument();
   });
 });

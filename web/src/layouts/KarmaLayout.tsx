@@ -28,7 +28,7 @@ export function KarmaLayout() {
       <AppResponsiveShell
         showBack
         backTo="/"
-        title={lang === 'hi' ? 'कर्मा — लॉगिन आवश्यक' : 'Karma — Sign In Required'}
+        title={lang === 'hi' ? 'कर्म — लॉगिन आवश्यक' : 'Karm — Sign In Required'}
       >
         <div className="mx-auto max-w-md px-4 py-16 text-center">
           <div className="rounded-3xl border border-amber-200 bg-white p-6 shadow-md">
@@ -37,8 +37,8 @@ export function KarmaLayout() {
             </h2>
             <p className="mt-2 text-sm text-slate-600">
               {lang === 'hi'
-                ? 'कर्मा प्रकल्प में प्रवेश के लिए एक बार Google लॉगिन आवश्यक है।'
-                : 'One-time Google Sign-In is required before entering the Karma portal.'}
+                ? 'कर्म प्रकल्प में प्रवेश के लिए एक बार Google लॉगिन आवश्यक है।'
+                : 'One-time Google Sign-In is required before entering the Karm portal.'}
             </p>
             <div className="mt-5 flex flex-col gap-2">
               <button
@@ -66,7 +66,7 @@ export function KarmaLayout() {
     <AppResponsiveShell
       showBack
       backTo="/"
-      title={lang === 'hi' ? 'कर्मा • क्षत्रिय राजपूत एकता सम्मेलन' : 'Karma • Rajput Ekta Sammelan'}
+      title={lang === 'hi' ? 'कर्म • क्षत्रिय राजपूत एकता सम्मेलन' : 'Karm • Rajput Ekta Sammelan'}
     >
       <main className="mx-auto max-w-3xl px-3.5 pt-4 sm:px-5">
         <Outlet />

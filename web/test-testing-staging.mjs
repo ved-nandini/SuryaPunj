@@ -309,7 +309,9 @@ async function run() {
 
     await cdp.evaluate(`(() => {
       if (!document.querySelector('#preview-google-email')) {
-        const btn = Array.from(document.querySelectorAll('header button')).find((b) => /Login|लॉगिन/i.test(b.textContent || ''));
+        const btn = Array.from(
+          document.querySelectorAll('header button, [data-testid="mobile-bottom-nav"] button')
+        ).find((b) => /Login|लॉगिन/i.test(b.textContent || ''));
         btn?.click();
       }
     })()`);
@@ -323,6 +325,34 @@ async function run() {
       input.form.requestSubmit();
     })()`);
     await sleep(600);
+
+    // 5b. Verify systematic menu hygiene & User Profile boundary under /testing/
+    await gotoAndWait(`${baseTestingUrl}/karma/profile`);
+    const navAudit = await cdp.evaluate(`(() => {
+      const bodyText = document.body.innerText || '';
+      const desktopNav = document.querySelector('[data-testid="desktop-primary-nav"]');
+      const desktopLabels = desktopNav
+        ? Array.from(desktopNav.querySelectorAll('a, button')).map((el) => (el.textContent || '').trim()).filter(Boolean)
+        : [];
+      const mobileFooter = document.querySelector('[data-testid="mobile-bottom-nav"]');
+      const mobileLabels = mobileFooter
+        ? Array.from(mobileFooter.querySelectorAll('a, button')).map((el) => (el.textContent || '').trim()).filter(Boolean)
+        : [];
+      return {
+        hasLegacySpelling: /कर्मा|सूर्यापुंज|Surya Punj Educational/i.test(bodyText),
+        desktopUnique: new Set(desktopLabels).size === desktopLabels.length,
+        mobileUnique: new Set(mobileLabels).size === mobileLabels.length,
+        hasProfileInDesktopPrimary: desktopLabels.some((lbl) => /प्रोफ़ाइल|Profile/i.test(lbl)),
+        hasUserSwitcher: Boolean(document.querySelector('[data-testid="profile-segment-switcher"]')),
+        hasUserHomeNote: Boolean(document.querySelector('[data-testid="user-home-navigation-note"]')),
+      };
+    })()`);
+    assert.equal(navAudit.hasLegacySpelling, false, 'Legacy spelling detected in rendered staging DOM');
+    assert.equal(navAudit.desktopUnique, true, 'Duplicate labels found in desktop header nav');
+    assert.equal(navAudit.mobileUnique, true, 'Duplicate labels found in mobile footer nav');
+    assert.equal(navAudit.hasProfileInDesktopPrimary, false, 'Profile should not duplicate inside desktop primary nav');
+    assert.equal(navAudit.hasUserSwitcher, false, 'Regular user profile must NOT display segment switcher');
+    assert.equal(navAudit.hasUserHomeNote, true, 'Regular user profile must guide navigation via Home screen');
 
     // Navigate nested routes after sign-in and attempt enquiry write to verify Staging Read-Only block
     await gotoAndWait(`${baseTestingUrl}/karma/forms`);

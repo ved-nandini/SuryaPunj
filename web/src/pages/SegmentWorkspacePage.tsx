@@ -113,19 +113,28 @@ export function SegmentWorkspacePage() {
                 <button
                   type="button"
                   onClick={() => navigate('/karma/feed')}
-                  className="inline-flex items-center gap-1 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700"
                 >
-                  <span>{lang === 'hi' ? 'कर्मा फीड देखें' : 'Open Karma Feed'}</span>
+                  <span>{lang === 'hi' ? 'कर्म फीड देखें' : 'Open Karm Feed'}</span>
                 </button>
               )}
               {isMasterAdmin && (
                 <button
                   type="button"
                   onClick={() => navigate('/admin')}
-                  className="inline-flex items-center gap-1 rounded-xl bg-red-800 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-900"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-red-800 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-900"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
                   <span>{lang === 'hi' ? 'एडमिन पैनल' : 'Admin Panel'}</span>
+                </button>
+              )}
+              {isStaffOrAdmin && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/karma/profile')}
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 shadow-sm hover:bg-amber-100"
+                >
+                  <span>{lang === 'hi' ? 'प्रोफ़ाइल / प्रकल्प स्विच' : 'Profile / Switch Segment'}</span>
                 </button>
               )}
             </div>

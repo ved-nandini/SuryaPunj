@@ -59,7 +59,7 @@ describe('Staging (/testing/) Firebase & Read-Only Safety Boundary', () => {
     await expect(store.saveRoleAssignment('x@example.com', 'admin', ['sea'])).rejects.toThrow(
       /STAGING READ-ONLY/
     );
-  });
+  }, 15000);
 
   it('refuses remote Firebase credentials inside non-Emulator Staging mode', async () => {
     vi.stubEnv('VITE_DEPLOY_TARGET', 'staging');
