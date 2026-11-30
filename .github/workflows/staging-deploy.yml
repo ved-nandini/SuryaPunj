@@ -27,8 +27,10 @@ jobs:
           STAGING_MILESWEB_FTP_SERVER: ${{ secrets.STAGING_MILESWEB_FTP_SERVER }}
           STAGING_MILESWEB_FTP_USERNAME: ${{ secrets.STAGING_MILESWEB_FTP_USERNAME }}
           STAGING_MILESWEB_FTP_PASSWORD: ${{ secrets.STAGING_MILESWEB_FTP_PASSWORD }}
+          PROD_MILESWEB_FTP_USERNAME: ${{ secrets.MILESWEB_FTP_USERNAME }}
           STAGING_MILESWEB_FTP_PROTOCOL: ${{ vars.STAGING_MILESWEB_FTP_PROTOCOL || 'ftps' }}
           STAGING_MILESWEB_SERVER_DIR: ${{ vars.STAGING_MILESWEB_SERVER_DIR }}
+          STAGING_FTP_CHROOT_TO_TESTING: ${{ vars.STAGING_FTP_CHROOT_TO_TESTING }}
         run: |
           set -euo pipefail
           required_vars=(
@@ -49,6 +51,11 @@ jobs:
             exit 1
           fi
 
+          if [ -n "${PROD_MILESWEB_FTP_USERNAME:-}" ] && [ "${STAGING_MILESWEB_FTP_USERNAME}" = "${PROD_MILESWEB_FTP_USERNAME}" ]; then
+            echo "::error::ISOLATION VIOLATION: Staging FTP username must NOT match Production MILESWEB_FTP_USERNAME."
+            exit 1
+          fi
+
           dir="${STAGING_MILESWEB_SERVER_DIR}"
           if [[ "$dir" == *".."* ]]; then
             echo "::error::ISOLATION VIOLATION: Path traversal '..' rejected in STAGING_MILESWEB_SERVER_DIR ('$dir')."
@@ -56,16 +63,23 @@ jobs:
           fi
 
           case "$dir" in
-            ""|"/"|"/public_html"|"/public_html/"|"/home/cydcddst/suryapunj"|"/home/cydcddst/suryapunj/"|"/home/cydcddst/public_html"|"/home/cydcddst/public_html/")
-              echo "::error::ISOLATION VIOLATION: STAGING_MILESWEB_SERVER_DIR ('$dir') targets root or production document root."
+            ""|"/public_html"|"/public_html/"|"/home/cydcddst/suryapunj"|"/home/cydcddst/suryapunj/"|"/home/cydcddst/public_html"|"/home/cydcddst/public_html/")
+              echo "::error::ISOLATION VIOLATION: STAGING_MILESWEB_SERVER_DIR ('$dir') targets production document root."
               exit 1
               ;;
+            "/")
+              if [ "${STAGING_FTP_CHROOT_TO_TESTING:-}" != "true" ]; then
+                echo "::error::ISOLATION VIOLATION: STAGING_MILESWEB_SERVER_DIR='/' requires GitHub variable STAGING_FTP_CHROOT_TO_TESTING=true confirming FTP home is strictly /home/cydcddst/suryapunj/testing/."
+                exit 1
+              fi
+              ;;
+            *)
+              if [[ ! "$dir" =~ ^(/home/cydcddst/suryapunj/testing/?|/suryapunj/testing/?|/testing/?|testing/?)$ ]]; then
+                echo "::error::ISOLATION VIOLATION: STAGING_MILESWEB_SERVER_DIR ('$dir') must strictly point inside /testing/."
+                exit 1
+              fi
+              ;;
           esac
-
-          if [[ ! "$dir" =~ ^(/home/cydcddst/suryapunj/testing/?|/suryapunj/testing/?|/testing/?|testing/?)$ ]]; then
-            echo "::error::ISOLATION VIOLATION: STAGING_MILESWEB_SERVER_DIR ('$dir') must strictly point inside the /testing/ directory."
-            exit 1
-          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -142,9 +156,8 @@ jobs:
             cgi-bin/**
 
       - name: Verify /testing/ server protection (HTTP 401 Basic Auth unauthenticated)
-        if: vars.STAGING_PUBLIC_URL != ''
         env:
-          STAGING_PUBLIC_URL: ${{ vars.STAGING_PUBLIC_URL }}
+          STAGING_PUBLIC_URL: ${{ vars.STAGING_PUBLIC_URL || 'https://suryapunj.org/testing/' }}
         run: |
           set -euo pipefail
           code=$(curl -s -o /dev/null -w "%{http_code}" "${STAGING_PUBLIC_URL}")

@@ -138,13 +138,18 @@ function suryapunjEnvironmentPlugin(mode: string): Plugin {
         }
       }
 
-      // Generate dedicated /testing/ .htaccess enforcing HTTPS, Basic Auth hook, X-Robots-Tag, and /testing/ SPA fallback
-      const stagingHtaccess = `# SURYA PUNJ — Protected Staging (/testing/) Web Server Rules
-# Never store credentials or password hashes in Git; create password via cPanel Directory Privacy or htpasswd outside web root.
+      // Generate dedicated /testing/ .htaccess preserving cPanel Directory Privacy markers + X-Robots-Tag + SPA fallback
+      const stagingHtaccess = `#----------------------------------------------------------------cp:ppd
+# Section managed by cPanel: Password Protected Directories     -cp:ppd
+# - Do not edit this section of the htaccess file!              -cp:ppd
+#----------------------------------------------------------------cp:ppd
 AuthType Basic
-AuthName "SuryaPunj Staging (/testing/) — Authorized Testers Only"
+AuthName "Protected 'suryapunj/testing'"
 AuthUserFile "/home/cydcddst/.htpasswds/suryapunj/testing/passwd"
 Require valid-user
+#----------------------------------------------------------------cp:ppd
+# End section managed by cPanel: Password Protected Directories -cp:ppd
+#----------------------------------------------------------------cp:ppd
 
 <IfModule mod_headers.c>
   Header always set X-Robots-Tag "noindex, nofollow, noarchive"
