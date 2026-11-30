@@ -1,0 +1,66 @@
+name: Deploy SuryaPunj Web to MilesWeb (suryapunj.org)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'web/**'
+      - '.github/workflows/milesweb-deploy.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: milesweb-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build_and_deploy:
+    name: Build Web & Deploy to MilesWeb public_html
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Build production bundle
+        working-directory: web
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_DATABASE_ID: ${{ secrets.VITE_FIREBASE_DATABASE_ID || 'ai-studio-android-suryapun-27cb0042-77b2-435b-9ec8-049148b7688d' }}
+        run: npm run build
+
+      - name: Verify build output exists
+        run: test -f web/dist/index.html && test -f web/dist/.htaccess
+
+      - name: Deploy web/dist to MilesWeb (suryapunj Document Root)
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.MILESWEB_FTP_SERVER }}
+          username: ${{ secrets.MILESWEB_FTP_USERNAME }}
+          password: ${{ secrets.MILESWEB_FTP_PASSWORD }}
+          protocol: ${{ vars.MILESWEB_FTP_PROTOCOL || 'ftps' }}
+          security: loose
+          local-dir: web/dist/
+          server-dir: ${{ vars.MILESWEB_SERVER_DIR || '/' }}
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            .well-known/**
+            cgi-bin/**
