@@ -16,7 +16,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Karma Mobile Navigation"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-amber-200 bg-white/95 backdrop-blur-md pb-safe shadow-[0_-4px_20px_rgba(180,83,9,0.08)]"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-amber-200 bg-white/95 backdrop-blur-md pb-safe shadow-[0_-4px_20px_rgba(180,83,9,0.08)] md:hidden"
     >
       <div className="mx-auto grid max-w-2xl grid-cols-5">
         {items.map((item) => {

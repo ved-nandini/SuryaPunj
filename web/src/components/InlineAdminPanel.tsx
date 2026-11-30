@@ -47,7 +47,9 @@ export function InlineAdminPanel() {
   const { lang, t } = useLanguage();
   const { user, isKarmaAdmin, isMasterAdmin, refreshUserProfile } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<AdminSubTab>('videos');
+  const [selectedTab, setSelectedTab] = useState<AdminSubTab>('videos');
+  const activeTab: AdminSubTab =
+    !isMasterAdmin && selectedTab === 'master' ? 'videos' : selectedTab;
   const [loading, setLoading] = useState(true);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
@@ -88,7 +90,7 @@ export function InlineAdminPanel() {
         listAllSubmissionsForAdmin(),
         listAllPaymentsForAdmin(),
         getKarmaConfig(),
-        listRoleAssignments(),
+        listRoleAssignments(isMasterAdmin, user?.assignedSegments || []),
       ]);
       setPosts(f);
       setVideos(v);
@@ -101,7 +103,7 @@ export function InlineAdminPanel() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isMasterAdmin, user?.assignedSegments]);
 
   useEffect(() => {
     if (isKarmaAdmin || isMasterAdmin) {
@@ -110,12 +112,6 @@ export function InlineAdminPanel() {
       setLoading(false);
     }
   }, [isKarmaAdmin, isMasterAdmin, loadAll]);
-
-  useEffect(() => {
-    if (!isMasterAdmin && activeTab === 'master') {
-      setActiveTab('videos');
-    }
-  }, [isMasterAdmin, activeTab]);
 
   if (!user || (!isKarmaAdmin && !isMasterAdmin)) return null;
 
@@ -163,7 +159,7 @@ export function InlineAdminPanel() {
     try {
       let qrImageUrl = config?.qrImageUrl;
       if (qrFile) {
-        qrImageUrl = await fileToUploadUrl(qrFile, `karma/config/qr_${Date.now()}_${qrFile.name}`);
+        qrImageUrl = await fileToUploadUrl(qrFile, `config/karma_qr_${Date.now()}_${qrFile.name}`);
       }
       await updateKarmaConfig({
         upiId: upiId.trim(),
@@ -225,7 +221,7 @@ export function InlineAdminPanel() {
               key={item.id}
               type="button"
               onClick={() => {
-                setActiveTab(item.id);
+                setSelectedTab(item.id);
                 setBannerMsg(null);
               }}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-2xl px-3 py-2 text-xs font-bold transition ${

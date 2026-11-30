@@ -44,12 +44,21 @@ export function ProfilePage() {
   const [submissions, setSubmissions] = useState<KarmaSubmission[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const currentUid = user?.uid;
   useEffect(() => {
-    if (!user) return;
-    listUserSubmissions(user.uid)
-      .then(setSubmissions)
-      .finally(() => setLoading(false));
-  }, [user?.uid]);
+    if (!currentUid) return;
+    let active = true;
+    listUserSubmissions(currentUid)
+      .then((rows) => {
+        if (active) setSubmissions(rows);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUid]);
 
   if (!user) return null;
 

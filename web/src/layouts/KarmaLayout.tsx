@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
-import { BottomNav } from '../components/BottomNav';
-import { TopBar } from '../components/TopBar';
+import { AppResponsiveShell } from '../components/AppResponsiveShell';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -26,8 +25,11 @@ export function KarmaLayout() {
 
   if (!user) {
     return (
-      <div className="min-h-dvh bg-sanstha-pattern">
-        <TopBar showBack title={lang === 'hi' ? 'कर्मा — लॉगिन आवश्यक' : 'Karma — Sign In Required'} />
+      <AppResponsiveShell
+        showBack
+        backTo="/"
+        title={lang === 'hi' ? 'कर्मा — लॉगिन आवश्यक' : 'Karma — Sign In Required'}
+      >
         <div className="mx-auto max-w-md px-4 py-16 text-center">
           <div className="rounded-3xl border border-amber-200 bg-white p-6 shadow-md">
             <h2 className="text-lg font-extrabold text-slate-800">
@@ -56,21 +58,19 @@ export function KarmaLayout() {
             </div>
           </div>
         </div>
-      </div>
+      </AppResponsiveShell>
     );
   }
 
   return (
-    <div className="min-h-dvh bg-sanstha-pattern pb-24">
-      <TopBar
-        showBack
-        backTo="/"
-        title={lang === 'hi' ? 'कर्मा • क्षत्रिय राजपूत एकता सम्मेलन' : 'Karma • Rajput Ekta Sammelan'}
-      />
-      <main className="mx-auto max-w-2xl px-3.5 pt-4 sm:px-5">
+    <AppResponsiveShell
+      showBack
+      backTo="/"
+      title={lang === 'hi' ? 'कर्मा • क्षत्रिय राजपूत एकता सम्मेलन' : 'Karma • Rajput Ekta Sammelan'}
+    >
+      <main className="mx-auto max-w-3xl px-3.5 pt-4 sm:px-5">
         <Outlet />
       </main>
-      <BottomNav />
-    </div>
+    </AppResponsiveShell>
   );
 }

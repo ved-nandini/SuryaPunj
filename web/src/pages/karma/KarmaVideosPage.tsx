@@ -54,7 +54,18 @@ export function KarmaVideosPage() {
   };
 
   useEffect(() => {
-    loadVideos();
+    let active = true;
+    const uid = user?.uid;
+    listKarmaVideos(false, uid)
+      .then((data) => {
+        if (active) setVideos(data);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [user?.uid]);
 
   useEffect(() => {

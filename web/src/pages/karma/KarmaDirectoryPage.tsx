@@ -64,9 +64,31 @@ export function KarmaDirectoryPage() {
     }
   };
 
+  const currentUid = user?.uid;
+  const paidFlag = Boolean(user?.karmaDirectoryPaid);
   useEffect(() => {
-    loadData();
-  }, [user?.uid, user?.karmaDirectoryPaid, isKarmaAdmin]);
+    if (!currentUid) return;
+    let active = true;
+    const paidOrAdmin = paidFlag || isKarmaAdmin;
+    void (async () => {
+      try {
+        await refreshUserProfile();
+        const [cfg, pays] = await Promise.all([getKarmaConfig(), listUserPayments(currentUid)]);
+        if (!active) return;
+        setConfig(cfg);
+        setUserPayments(pays);
+        if (paidOrAdmin) {
+          const dir = await listApprovedMatrimonialDirectory();
+          if (active) setProfiles(dir);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [currentUid, paidFlag, isKarmaAdmin]);
 
   useEffect(() => {
     const dialog = detailDialogRef.current;

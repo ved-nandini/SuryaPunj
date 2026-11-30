@@ -6,9 +6,22 @@ import {
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { deleteField, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { auth, db, googleProvider, isFirebaseConfigured, isMasterAdminEmail } from '../lib/firebase';
+import {
+  auth,
+  db,
+  firebaseConfigError,
+  functions,
+  googleProvider,
+  isExplicitDemoMode,
+  isFirebaseConfigured,
+  isMasterAdminEmail,
+  isSafeSyntheticStaging,
+  isStagingReadOnly,
+  isStagingRestricted,
+} from '../lib/firebase';
 import { stripUndefined, toIsoString } from '../lib/firestoreUtils';
 import type { AdminRoleAssignment, UserProfile, UserRole } from '../types/models';
 
@@ -26,6 +39,8 @@ interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
   isPreviewMode: boolean;
+  configurationError: string | null;
+  claimsSyncWarning: string | null;
   loginModalOpen: boolean;
   openLoginModal: (onSuccess?: () => void) => void;
   closeLoginModal: () => void;
@@ -84,6 +99,7 @@ function mapRawUserDoc(raw: Record<string, unknown>, fbUid: string, fallbackEmai
     displayName: String(raw.displayName || fallbackName || 'सूर्यपुंज सदस्य'),
     photoURL: typeof raw.photoURL === 'string' ? raw.photoURL : undefined,
     role: (raw.role as UserRole) || 'user',
+    designation: typeof raw.designation === 'string' ? raw.designation : undefined,
     assignedSegments: Array.isArray(raw.assignedSegments) ? (raw.assignedSegments as string[]) : [],
     segmentRoles: (raw.segmentRoles as Record<string, string>) || undefined,
     staffPermissions: Array.isArray(raw.staffPermissions) ? (raw.staffPermissions as string[]) : undefined,
@@ -103,6 +119,7 @@ function mapRawUserDoc(raw: Record<string, unknown>, fbUid: string, fallbackEmai
 async function safeFetchRoleAssignment(email: string): Promise<{
   found: boolean;
   role: UserRole;
+  designation?: string;
   assignedSegments: string[];
   segmentRoles?: Record<string, string>;
   staffPermissions?: string[];
@@ -113,13 +130,11 @@ async function safeFetchRoleAssignment(email: string): Promise<{
   try {
     const roleSnap = await getDoc(doc(db!, 'roleAssignments', email));
     if (roleSnap.exists()) {
-      const ra = roleSnap.data() as AdminRoleAssignment & {
-        segmentRoles?: Record<string, string>;
-        staffPermissions?: string[];
-      };
+      const ra = roleSnap.data() as AdminRoleAssignment;
       return {
         found: true,
         role: ra.role || 'user',
+        designation: typeof ra.designation === 'string' ? ra.designation : undefined,
         assignedSegments: Array.isArray(ra.assignedSegments) ? ra.assignedSegments : [],
         segmentRoles: ra.segmentRoles,
         staffPermissions: ra.staffPermissions,
@@ -184,13 +199,17 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
       if (
         resolved.found &&
         (existing.role !== resolved.role ||
-          JSON.stringify(existing.assignedSegments) !== JSON.stringify(resolved.assignedSegments))
+          existing.designation !== resolved.designation ||
+          JSON.stringify(existing.assignedSegments) !== JSON.stringify(resolved.assignedSegments) ||
+          JSON.stringify(existing.segmentRoles || {}) !== JSON.stringify(resolved.segmentRoles || {}) ||
+          JSON.stringify(existing.staffPermissions || []) !== JSON.stringify(resolved.staffPermissions || []))
       ) {
         try {
           await updateDoc(
             userRef,
             stripUndefined({
               role: resolved.role,
+              designation: resolved.designation ? resolved.designation : deleteField(),
               assignedSegments: resolved.assignedSegments,
               segmentRoles: resolved.segmentRoles,
               staffPermissions: resolved.staffPermissions,
@@ -202,6 +221,7 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
         return {
           ...existing,
           role: resolved.role,
+          designation: resolved.designation ?? existing.designation,
           assignedSegments: resolved.assignedSegments,
           segmentRoles: resolved.segmentRoles ?? existing.segmentRoles,
           staffPermissions: resolved.staffPermissions ?? existing.staffPermissions,
@@ -213,6 +233,7 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
   }
 
   let assignedRole: UserRole = 'user';
+  let assignedDesignation: string | undefined;
   let assignedSegments: string[] = [];
   let segmentRoles: Record<string, string> | undefined;
   let staffPermissions: string[] | undefined;
@@ -223,6 +244,7 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
   } else if (email) {
     const resolved = await safeFetchRoleAssignment(email);
     assignedRole = resolved.role;
+    assignedDesignation = resolved.designation;
     assignedSegments = resolved.assignedSegments;
     segmentRoles = resolved.segmentRoles;
     staffPermissions = resolved.staffPermissions;
@@ -241,6 +263,7 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
     displayName: fallbackName,
     photoURL: validPhotoUrl,
     role: assignedRole,
+    designation: assignedDesignation,
     assignedSegments,
     segmentRoles,
     staffPermissions,
@@ -261,6 +284,7 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
     displayName: fallbackName,
     photoURL: validPhotoUrl,
     role: assignedRole,
+    designation: assignedDesignation,
     assignedSegments,
     segmentRoles,
     staffPermissions,
@@ -302,12 +326,41 @@ function resolveLocalRoleForEmail(email: string): { role: UserRole; assignedSegm
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [claimsSyncWarning, setClaimsSyncWarning] = useState<string | null>(null);
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   const [viewAsRoleState, setViewAsRoleState] = useState<UserRole | null>(null);
 
+  const syncClaimsAndRefreshToken = async (fbUser: User) => {
+    if (!functions) return;
+    try {
+      const syncFn = httpsCallable(functions, 'syncUserClaims');
+      await syncFn({});
+      await fbUser.getIdToken(true);
+      setClaimsSyncWarning(null);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to synchronize authentication claims with server.';
+      setClaimsSyncWarning(msg);
+      console.warn('Claims sync unavailable or failed:', msg);
+    }
+  };
+
   useEffect(() => {
+    if (firebaseConfigError) {
+      setUser(null);
+      setLoading(false);
+      return;
+    }
+
     if (!isFirebaseConfigured || !auth || !db) {
+      if (!isExplicitDemoMode && !isSafeSyntheticStaging) {
+        setUser(null);
+        setLoading(false);
+        return;
+      }
       const raw = localStorage.getItem(DEMO_USER_KEY);
       if (raw) {
         try {
@@ -331,12 +384,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         setUser(null);
+        setClaimsSyncWarning(null);
         setLoading(false);
         return;
       }
       try {
         const profile = await resolveUserProfileFromFirebase(fbUser);
         setUser(profile);
+        await syncClaimsAndRefreshToken(fbUser);
       } catch (err) {
         console.error('Auth state profile sync failed:', err);
       } finally {
@@ -370,7 +425,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signInWithGoogle = async (): Promise<UserProfile | null> => {
+    if (firebaseConfigError) {
+      throw new Error(firebaseConfigError);
+    }
     if (!isFirebaseConfigured || !auth || !googleProvider) {
+      if (!isExplicitDemoMode && !isSafeSyntheticStaging) {
+        throw new Error('Firebase authentication is not configured.');
+      }
       signInPreviewEmail('member@gmail.com', 'सूर्यपुंज सदस्य');
       return null;
     }
@@ -378,6 +439,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const res = await signInWithPopup(auth, googleProvider);
       const profile = await resolveUserProfileFromFirebase(res.user);
       setUser(profile);
+      await syncClaimsAndRefreshToken(res.user);
       finishPending();
       return profile;
     } catch (err: unknown) {
@@ -391,6 +453,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signInPreviewEmail = (rawEmail: string, rawName?: string) => {
+    if (!isExplicitDemoMode && !isSafeSyntheticStaging) {
+      throw new Error(
+        firebaseConfigError ||
+          'Preview demo sign-in is disabled unless VITE_ENABLE_LOCAL_DEMO=true in development or safe synthetic Staging.'
+      );
+    }
     const email = rawEmail.trim().toLowerCase() || 'member@gmail.com';
     const uid = `preview-${email.replace(/[^a-z0-9]/g, '_')}`;
     const existingUsersRaw = localStorage.getItem(LOCAL_USERS_KEY);
@@ -432,6 +500,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const completeUserOnboarding = async (payload: OnboardingPayload): Promise<UserProfile> => {
     if (!user) throw new Error('Not signed in');
+    if (isStagingReadOnly) {
+      throw new Error('[STAGING READ-ONLY] Profile writes are disabled in /testing/ Staging.');
+    }
     const cleanUpdates = {
       displayName: payload.displayName.trim().slice(0, 100),
       phone: payload.phone.trim().slice(0, 20),
@@ -451,6 +522,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (isFirebaseConfigured && db) {
       await updateDoc(doc(db, 'users', user.uid), cleanUpdates);
     } else {
+      if (!isExplicitDemoMode) {
+        throw new Error(firebaseConfigError || 'Cannot update onboarding without Firebase.');
+      }
       const existingUsersRaw = localStorage.getItem(LOCAL_USERS_KEY);
       const existingUsers: Record<string, UserProfile> = existingUsersRaw ? JSON.parse(existingUsersRaw) : {};
       existingUsers[user.uid] = updated;
@@ -466,8 +540,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (isFirebaseConfigured && auth?.currentUser) {
       const profile = await resolveUserProfileFromFirebase(auth.currentUser);
       setUser(profile);
+      await syncClaimsAndRefreshToken(auth.currentUser);
       return;
     }
+    if (!isExplicitDemoMode && !isSafeSyntheticStaging) return;
     const raw = localStorage.getItem(DEMO_USER_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as UserProfile;
@@ -480,7 +556,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (isFirebaseConfigured && auth) {
       await firebaseSignOut(auth);
     }
-    localStorage.removeItem(DEMO_USER_KEY);
+    if (isExplicitDemoMode || isSafeSyntheticStaging) {
+      localStorage.removeItem(DEMO_USER_KEY);
+    }
+    setClaimsSyncWarning(null);
     setViewAsRoleState(null);
     setUser(null);
   };
@@ -502,14 +581,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         Boolean(user?.assignedSegments.includes('karma') || user?.assignedSegments.includes('all'))));
   const isStaffOrAdmin =
     effectiveRole === 'master_admin' || effectiveRole === 'admin' || effectiveRole === 'staff';
-  const needsOnboarding = realIsMasterAdmin ? false : isUserOnboardingRequired(user);
+  const needsOnboarding =
+    realIsMasterAdmin || isStagingRestricted ? false : isUserOnboardingRequired(user);
 
   return (
     <AuthContext.Provider
       value={{
         user,
         loading,
-        isPreviewMode: !isFirebaseConfigured,
+        isPreviewMode: isExplicitDemoMode || isSafeSyntheticStaging,
+        configurationError: firebaseConfigError,
+        claimsSyncWarning,
         loginModalOpen,
         openLoginModal,
         closeLoginModal,

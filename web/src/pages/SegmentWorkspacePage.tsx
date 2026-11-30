@@ -1,12 +1,13 @@
-import { BadgeCheck, Calendar, ExternalLink, MapPin, ShieldCheck } from 'lucide-react';
+import { BadgeCheck, Building2, Calendar, ExternalLink, MapPin, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { TopBar } from '../components/TopBar';
+import { AppResponsiveShell } from '../components/AppResponsiveShell';
+import { PROJECT_FOUNDATIONS, PROJECT_IDS } from '../config/projects';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { KARMA_SEGMENT, OTHER_SEGMENTS } from '../data/organizations';
-import { listKarmaFeed } from '../lib/storeService';
-import type { KarmaFeedPost } from '../types/models';
+import { listKarmaFeed, listSegmentNotices } from '../lib/storeService';
+import type { KarmaFeedPost, SegmentNotice } from '../types/models';
 
 export function SegmentWorkspacePage() {
   const { segmentId } = useParams<{ segmentId: string }>();
@@ -14,43 +15,63 @@ export function SegmentWorkspacePage() {
   const { lang } = useLanguage();
   const navigate = useNavigate();
 
-  const [posts, setPosts] = useState<KarmaFeedPost[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [karmaPosts, setKarmaPosts] = useState<KarmaFeedPost[]>([]);
+  const [segmentNotices, setSegmentNotices] = useState<SegmentNotice[]>([]);
+  const [loading, setLoading] = useState(Boolean(user));
 
   const segment = [KARMA_SEGMENT, ...OTHER_SEGMENTS].find((s) => s.id === segmentId);
+  const projectFoundation = segmentId ? PROJECT_FOUNDATIONS[segmentId] : undefined;
+  const isIsolatedSchoolProject =
+    segmentId === PROJECT_IDS.SEA || segmentId === PROJECT_IDS.MOTHERS_LAP;
 
   useEffect(() => {
-    if (!user) {
-      setLoading(false);
-      return;
-    }
-    listKarmaFeed()
-      .then(setPosts)
-      .catch(() => setPosts([]))
-      .finally(() => setLoading(false));
-  }, [user]);
+    if (!user || !segmentId) return;
+    let active = true;
+    const loader =
+      segmentId === PROJECT_IDS.KARMA
+        ? listKarmaFeed().then((data) => {
+            if (active) setKarmaPosts(data);
+          })
+        : isIsolatedSchoolProject
+          ? listSegmentNotices(segmentId).then((data) => {
+              if (active) setSegmentNotices(data);
+            })
+          : Promise.resolve();
+
+    loader
+      .catch(() => {
+        if (active) {
+          setKarmaPosts([]);
+          setSegmentNotices([]);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [user, segmentId, isIsolatedSchoolProject]);
 
   if (!segment) {
     return (
-      <div className="min-h-dvh bg-sanstha-pattern">
-        <TopBar showBack backTo="/" title={lang === 'hi' ? 'प्रकल्प' : 'Prakalp'} />
+      <AppResponsiveShell showBack backTo="/" title={lang === 'hi' ? 'प्रकल्प' : 'Prakalp'}>
         <main className="mx-auto max-w-3xl p-5 text-center">
           <p className="text-sm font-bold text-slate-700">
             {lang === 'hi' ? 'प्रकल्प नहीं मिला।' : 'Segment not found.'}
           </p>
         </main>
-      </div>
+      </AppResponsiveShell>
     );
   }
 
   return (
-    <div className="min-h-dvh bg-sanstha-pattern pb-12">
-      <TopBar
-        showBack
-        backTo="/"
-        title={lang === 'hi' ? segment.nameHi : segment.nameEn}
-      />
-
+    <AppResponsiveShell
+      showBack
+      backTo="/"
+      title={lang === 'hi' ? segment.nameHi : segment.nameEn}
+    >
       <main className="mx-auto max-w-4xl space-y-5 px-3.5 pt-4 sm:px-5">
         <section className="rounded-3xl border border-amber-200 bg-white p-5 shadow-sm">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -88,13 +109,15 @@ export function SegmentWorkspacePage() {
                   <span>{lang === 'hi' ? 'वेबसाइट खोलें' : 'Visit Website'}</span>
                 </a>
               )}
-              <button
-                type="button"
-                onClick={() => navigate('/karma/feed')}
-                className="inline-flex items-center gap-1 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700"
-              >
-                <span>{lang === 'hi' ? 'कर्मा फीड देखें' : 'Open Karma Feed'}</span>
-              </button>
+              {segmentId === PROJECT_IDS.KARMA && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/karma/feed')}
+                  className="inline-flex items-center gap-1 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700"
+                >
+                  <span>{lang === 'hi' ? 'कर्मा फीड देखें' : 'Open Karma Feed'}</span>
+                </button>
+              )}
               {isMasterAdmin && (
                 <button
                   type="button"
@@ -113,19 +136,57 @@ export function SegmentWorkspacePage() {
               <BadgeCheck className="h-4 w-4 shrink-0 text-sky-700" />
               <span>
                 {lang === 'hi'
-                  ? `आपकी भूमिका: ${user.segmentRoles?.[segment.id] || user.role} (${user.displayName})`
-                  : `Role: ${user.segmentRoles?.[segment.id] || user.role} (${user.displayName})`}
+                  ? `आपकी भूमिका: ${user.segmentRoles?.[segment.id] || user.designation || user.role} (${user.displayName})`
+                  : `Role: ${user.segmentRoles?.[segment.id] || user.designation || user.role} (${user.displayName})`}
               </span>
             </div>
           )}
         </section>
 
+        {/* Project Foundation Configuration Metadata (Phase 1 isolated foundation) */}
+        {projectFoundation && isIsolatedSchoolProject && (
+          <section className="rounded-3xl border border-sky-200 bg-white p-4 shadow-sm sm:p-5">
+            <div className="flex items-center gap-2">
+              <Building2 className="h-4 w-4 text-sky-800" />
+              <h3 className="text-sm font-extrabold text-slate-900">
+                {lang === 'hi'
+                  ? 'प्रकल्प तकनीकी आधार एवं पृथक डेटा विन्यास'
+                  : 'Project Technical Foundation & Isolated Configuration'}
+              </h3>
+            </div>
+            <div className="mt-3 grid gap-2.5 text-xs text-slate-700 sm:grid-cols-3">
+              <div className="rounded-2xl border border-slate-100 bg-slate-50 p-3">
+                <p className="text-[10px] font-bold uppercase text-slate-500">Project ID / Namespace</p>
+                <p className="mt-0.5 font-extrabold text-slate-900">
+                  {projectFoundation.projectId} ({projectFoundation.collectionNamespacePrefix}*)
+                </p>
+              </div>
+              {projectFoundation.educationBoard && (
+                <div className="rounded-2xl border border-slate-100 bg-slate-50 p-3">
+                  <p className="text-[10px] font-bold uppercase text-slate-500">Education Board</p>
+                  <p className="mt-0.5 font-extrabold text-slate-900">
+                    {projectFoundation.educationBoard}
+                  </p>
+                </div>
+              )}
+              {projectFoundation.feePaymentConfig && (
+                <div className="rounded-2xl border border-slate-100 bg-slate-50 p-3">
+                  <p className="text-[10px] font-bold uppercase text-slate-500">Approved Payment Modes</p>
+                  <p className="mt-0.5 font-extrabold text-slate-900">
+                    Cash / UPI / Bank Transfer (Accountant-entered)
+                  </p>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
         {!user ? (
           <section className="rounded-3xl border border-amber-200 bg-white p-6 text-center shadow-sm">
             <p className="text-sm font-semibold text-slate-700">
               {lang === 'hi'
-                ? 'प्रकल्प की लाइव सूचनाएँ व फीड देखने के लिए Google से लॉगिन करें।'
-                : 'Sign in with Google to view live updates and feed for this initiative.'}
+                ? 'प्रकल्प की लाइव सूचनाएँ व कार्यक्षेत्र देखने के लिए Google से लॉगिन करें।'
+                : 'Sign in with Google to view workspace notices for this project.'}
             </p>
             <button
               type="button"
@@ -138,18 +199,59 @@ export function SegmentWorkspacePage() {
         ) : (
           <section className="space-y-3">
             <h3 className="px-1 text-sm font-extrabold text-slate-800">
-              {lang === 'hi' ? 'संस्था एवं प्रकल्प फीड अपडेट्स' : 'Sanstha & Prakalp Feed Updates'}
+              {isIsolatedSchoolProject
+                ? lang === 'hi'
+                  ? `${segment.nameHi} — सूचनाएँ (${projectFoundation?.collectionNamespacePrefix}Notices)`
+                  : `${segment.nameEn} — Isolated Project Notices`
+                : lang === 'hi'
+                  ? 'प्रकल्प सूचना एवं अपडेट्स'
+                  : 'Project Notices & Updates'}
             </h3>
             {loading ? (
               <div className="rounded-2xl border border-amber-100 bg-white p-6 text-center text-xs text-slate-500">
-                {lang === 'hi' ? 'फीड लोड हो रही है...' : 'Loading feed...'}
+                {lang === 'hi' ? 'लोड हो रहा है...' : 'Loading...'}
               </div>
-            ) : posts.length === 0 ? (
+            ) : isIsolatedSchoolProject ? (
+              segmentNotices.length === 0 ? (
+                <div className="rounded-2xl border border-amber-100 bg-white p-6 text-center text-xs text-slate-500">
+                  {lang === 'hi'
+                    ? 'इस प्रकल्प में अभी कोई पृथक सूचना दर्ज नहीं है।'
+                    : 'No project-specific notices published yet.'}
+                </div>
+              ) : (
+                segmentNotices.map((notice) => (
+                  <article
+                    key={notice.id}
+                    className="overflow-hidden rounded-3xl border border-sky-200/80 bg-white p-4 shadow-sm sm:p-5"
+                  >
+                    <h4 className="text-base font-extrabold text-slate-900">
+                      {lang === 'hi' ? notice.titleHi : notice.titleEn}
+                    </h4>
+                    <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-700">
+                      {lang === 'hi' ? notice.bodyHi : notice.bodyEn}
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-500">
+                      <span>{notice.authorName}</span>
+                      {notice.location && (
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="h-3 w-3" />
+                          {notice.location}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="h-3 w-3" />
+                        {new Date(notice.createdAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                  </article>
+                ))
+              )
+            ) : karmaPosts.length === 0 ? (
               <div className="rounded-2xl border border-amber-100 bg-white p-6 text-center text-xs text-slate-500">
                 {lang === 'hi' ? 'अभी कोई अपडेट उपलब्ध नहीं है।' : 'No feed updates yet.'}
               </div>
             ) : (
-              posts.map((post) => (
+              karmaPosts.map((post) => (
                 <article
                   key={post.id}
                   className="overflow-hidden rounded-3xl border border-amber-200/80 bg-white p-4 shadow-sm sm:p-5"
@@ -186,6 +288,6 @@ export function SegmentWorkspacePage() {
           </section>
         )}
       </main>
-    </div>
+    </AppResponsiveShell>
   );
 }

@@ -1,7 +1,6 @@
 import {
   addDoc,
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -14,6 +13,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { httpsCallable } from 'firebase/functions';
 import sammelanFlyer from '../assets/media/sammelan_flyer.jpg';
 import sammelanPoster from '../assets/media/sammelan_poster.jpg';
 import type {
@@ -24,11 +24,41 @@ import type {
   KarmaSubmission,
   KarmaVideo,
   ModerationStatus,
+  SegmentNotice,
+  StaffAttendanceRecord,
   UserProfile,
   UserRole,
 } from '../types/models';
-import { db, hasStorageBucket, isFirebaseConfigured, storage } from './firebase';
+import {
+  auth,
+  db,
+  firebaseConfigError,
+  functions,
+  hasStorageBucket,
+  isExplicitDemoMode,
+  isFirebaseConfigured,
+  isSafeSyntheticStaging,
+  isStagingReadOnly,
+  storage,
+} from './firebase';
 import { stripUndefined, toIsoString } from './firestoreUtils';
+
+function assertDemoFallbackAllowed(operation: string): void {
+  if (!isExplicitDemoMode && !isSafeSyntheticStaging) {
+    throw new Error(
+      firebaseConfigError ||
+        `[SECURITY] Operation "${operation}" blocked: Firebase is not configured and local demo mode is disabled.`
+    );
+  }
+}
+
+function assertStagingWritable(operation: string): void {
+  if (isStagingReadOnly) {
+    throw new Error(
+      `[STAGING READ-ONLY] Write operation "${operation}" is disabled in /testing/ Staging to protect Production data.`
+    );
+  }
+}
 
 const DRAWABLE_MEDIA_MAP: Record<string, string> = {
   media_sammelan_poster: sammelanPoster,
@@ -303,11 +333,13 @@ async function compressImageToDataUrl(file: File, maxLen = 330_000): Promise<str
 }
 
 export async function fileToUploadUrl(file: File, storagePath: string): Promise<string> {
+  assertStagingWritable('fileToUploadUrl');
   if (isFirebaseConfigured && hasStorageBucket && storage) {
     const storageRef = ref(storage, storagePath);
     await uploadBytes(storageRef, file);
     return await getDownloadURL(storageRef);
   }
+  assertDemoFallbackAllowed('fileToUploadUrl');
   if (file.type.startsWith('image/')) {
     return await compressImageToDataUrl(file);
   }
@@ -330,11 +362,14 @@ export async function getKarmaConfig(): Promise<AppKarmaConfig> {
       const data = snap.data() as Partial<AppKarmaConfig>;
       return { ...SEED_CONFIG, ...data };
     }
+    return SEED_CONFIG;
   }
+  assertDemoFallbackAllowed('getKarmaConfig');
   return readLocal(LOCAL_KEYS.config, SEED_CONFIG);
 }
 
 export async function updateKarmaConfig(partial: Partial<AppKarmaConfig>): Promise<AppKarmaConfig> {
+  assertStagingWritable('updateKarmaConfig');
   const current = await getKarmaConfig();
   const next = { ...current, ...partial };
   if (isFirebaseConfigured && db) {
@@ -354,6 +389,7 @@ export async function updateKarmaConfig(partial: Partial<AppKarmaConfig>): Promi
     await setDoc(doc(db, 'appConfig', 'karma'), payload, { merge: true });
     return next;
   }
+  assertDemoFallbackAllowed('updateKarmaConfig');
   writeLocal(LOCAL_KEYS.config, next);
   return next;
 }
@@ -367,11 +403,13 @@ export async function listKarmaFeed(): Promise<KarmaFeedPost[]> {
       .map((d) => mapFeedDoc(d.id, d.data() as Record<string, unknown>))
       .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt));
   }
+  assertDemoFallbackAllowed('listKarmaFeed');
   const posts = readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED);
   return [...posts].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt));
 }
 
 export async function createKarmaFeedPost(post: Omit<KarmaFeedPost, 'id' | 'createdAt'>): Promise<KarmaFeedPost> {
+  assertStagingWritable('createKarmaFeedPost');
   const createdAt = new Date().toISOString();
   if (isFirebaseConfigured && db) {
     const payload = stripUndefined({
@@ -384,6 +422,7 @@ export async function createKarmaFeedPost(post: Omit<KarmaFeedPost, 'id' | 'crea
     const docRef = await addDoc(collection(db, 'karmaFeed'), payload);
     return { id: docRef.id, ...post, createdAt };
   }
+  assertDemoFallbackAllowed('createKarmaFeedPost');
   const list = readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED);
   const item: KarmaFeedPost = { id: `feed-${Date.now()}`, ...post, createdAt };
   writeLocal(LOCAL_KEYS.feed, [item, ...list]);
@@ -416,6 +455,7 @@ export async function listKarmaVideos(includeAllForAdmin = false, currentUid?: s
     }
     return Array.from(map.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
+  assertDemoFallbackAllowed('listKarmaVideos');
   const list = readLocal<KarmaVideo[]>(LOCAL_KEYS.videos, SEED_VIDEOS);
   const sorted = [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   if (includeAllForAdmin) return sorted;
@@ -425,6 +465,7 @@ export async function listKarmaVideos(includeAllForAdmin = false, currentUid?: s
 export async function submitKarmaVideo(
   video: Omit<KarmaVideo, 'id' | 'createdAt' | 'status'> & { status?: ModerationStatus }
 ): Promise<KarmaVideo> {
+  assertStagingWritable('submitKarmaVideo');
   const createdAt = new Date().toISOString();
   const status: ModerationStatus = video.status || (video.uploaderRole !== 'user' ? 'approved' : 'pending');
   if (isFirebaseConfigured && db) {
@@ -436,6 +477,7 @@ export async function submitKarmaVideo(
     const docRef = await addDoc(collection(db, 'karmaVideos'), payload);
     return { id: docRef.id, ...video, status, createdAt };
   }
+  assertDemoFallbackAllowed('submitKarmaVideo');
   const list = readLocal<KarmaVideo[]>(LOCAL_KEYS.videos, SEED_VIDEOS);
   const item: KarmaVideo = { id: `vid-${Date.now()}`, ...video, status, createdAt };
   writeLocal(LOCAL_KEYS.videos, [item, ...list]);
@@ -443,10 +485,12 @@ export async function submitKarmaVideo(
 }
 
 export async function moderateKarmaVideo(id: string, status: ModerationStatus): Promise<void> {
+  assertStagingWritable('moderateKarmaVideo');
   if (isFirebaseConfigured && db) {
     await updateDoc(doc(db, 'karmaVideos', id), { status });
     return;
   }
+  assertDemoFallbackAllowed('moderateKarmaVideo');
   const list = readLocal<KarmaVideo[]>(LOCAL_KEYS.videos, SEED_VIDEOS);
   writeLocal(
     LOCAL_KEYS.videos,
@@ -458,6 +502,7 @@ export async function moderateKarmaVideo(id: string, status: ModerationStatus): 
 export async function submitKarmaForm(
   payload: Omit<KarmaSubmission, 'id' | 'refCode' | 'status' | 'createdAt'>
 ): Promise<KarmaSubmission> {
+  assertStagingWritable('submitKarmaForm');
   const createdAt = new Date().toISOString();
   const prefix =
     payload.formType === 'matrimonial'
@@ -480,6 +525,7 @@ export async function submitKarmaForm(
     const docRef = await addDoc(collection(db, 'karmaSubmissions'), cleanPayload);
     return { id: docRef.id, ...payload, refCode, status, createdAt };
   }
+  assertDemoFallbackAllowed('submitKarmaForm');
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
   const item: KarmaSubmission = { id: `sub-${Date.now()}`, ...payload, refCode, status, createdAt };
   writeLocal(LOCAL_KEYS.submissions, [item, ...list]);
@@ -494,6 +540,7 @@ export async function listUserSubmissions(uid: string): Promise<KarmaSubmission[
       .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
+  assertDemoFallbackAllowed('listUserSubmissions');
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
   return list.filter((s) => s.submittedByUid === uid).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
@@ -504,6 +551,7 @@ export async function listAllSubmissionsForAdmin(): Promise<KarmaSubmission[]> {
     const snap = await getDocs(q);
     return snap.docs.map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>));
   }
+  assertDemoFallbackAllowed('listAllSubmissionsForAdmin');
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS).sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt)
   );
@@ -520,16 +568,19 @@ export async function listApprovedMatrimonialDirectory(): Promise<KarmaSubmissio
     const snap = await getDocs(q);
     return snap.docs.map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>));
   }
+  assertDemoFallbackAllowed('listApprovedMatrimonialDirectory');
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
     .filter((s) => s.formType === 'matrimonial' && s.status === 'approved')
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export async function moderateSubmission(id: string, status: ModerationStatus, adminNote?: string): Promise<void> {
+  assertStagingWritable('moderateSubmission');
   if (isFirebaseConfigured && db) {
     await updateDoc(doc(db, 'karmaSubmissions', id), { status, ...(adminNote ? { adminNote } : {}) });
     return;
   }
+  assertDemoFallbackAllowed('moderateSubmission');
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
   writeLocal(
     LOCAL_KEYS.submissions,
@@ -541,6 +592,7 @@ export async function moderateSubmission(id: string, status: ModerationStatus, a
 export async function submitKarmaPayment(
   payload: Omit<KarmaPayment, 'id' | 'status' | 'createdAt'>
 ): Promise<KarmaPayment> {
+  assertStagingWritable('submitKarmaPayment');
   const createdAt = new Date().toISOString();
   const status: ModerationStatus = 'pending';
   if (isFirebaseConfigured && db) {
@@ -552,6 +604,7 @@ export async function submitKarmaPayment(
     const docRef = await addDoc(collection(db, 'karmaPayments'), cleanPayload);
     return { id: docRef.id, ...payload, status, createdAt };
   }
+  assertDemoFallbackAllowed('submitKarmaPayment');
   const list = readLocal<KarmaPayment[]>(LOCAL_KEYS.payments, []);
   const item: KarmaPayment = { id: `pay-${Date.now()}`, ...payload, status, createdAt };
   writeLocal(LOCAL_KEYS.payments, [item, ...list]);
@@ -572,6 +625,7 @@ export async function listUserPayments(uid: string): Promise<KarmaPayment[]> {
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
+  assertDemoFallbackAllowed('listUserPayments');
   return readLocal<KarmaPayment[]>(LOCAL_KEYS.payments, [])
     .filter((p) => p.uid === uid)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -589,6 +643,7 @@ export async function listAllPaymentsForAdmin(): Promise<KarmaPayment[]> {
       };
     });
   }
+  assertDemoFallbackAllowed('listAllPaymentsForAdmin');
   return readLocal<KarmaPayment[]>(LOCAL_KEYS.payments, []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
@@ -597,6 +652,7 @@ export async function verifyKarmaPayment(
   status: 'approved' | 'rejected',
   adminNote?: string
 ): Promise<void> {
+  assertStagingWritable('verifyKarmaPayment');
   const reviewedAt = new Date().toISOString();
   if (isFirebaseConfigured && db) {
     const batch = writeBatch(db);
@@ -612,6 +668,7 @@ export async function verifyKarmaPayment(
     return;
   }
 
+  assertDemoFallbackAllowed('verifyKarmaPayment');
   const list = readLocal<KarmaPayment[]>(LOCAL_KEYS.payments, []);
   writeLocal(
     LOCAL_KEYS.payments,
@@ -636,68 +693,178 @@ export async function verifyKarmaPayment(
   }
 }
 
-// --- Master Admin Role Assignments ---
-export async function listRoleAssignments(): Promise<AdminRoleAssignment[]> {
+// --- Master Admin / Project-Scoped Role Assignments ---
+export async function listRoleAssignments(
+  isMasterAdmin = true,
+  assignedSegments: string[] = []
+): Promise<AdminRoleAssignment[]> {
   if (isFirebaseConfigured && db) {
-    const snap = await getDocs(collection(db, 'roleAssignments'));
+    let snap;
+    if (isMasterAdmin) {
+      snap = await getDocs(collection(db, 'roleAssignments'));
+    } else {
+      const scoped = assignedSegments.filter((s) => s && s !== 'all').slice(0, 10);
+      if (scoped.length === 0) return [];
+      snap = await getDocs(
+        query(collection(db, 'roleAssignments'), where('assignedSegments', 'array-contains-any', scoped))
+      );
+    }
     return snap.docs.map((d) => {
       const raw = d.data() as Record<string, unknown>;
       return {
         email: String(raw.email || d.id),
         role: (raw.role as UserRole) || 'user',
+        designation: typeof raw.designation === 'string' ? raw.designation : undefined,
         assignedSegments: Array.isArray(raw.assignedSegments) ? (raw.assignedSegments as string[]) : [],
+        segmentRoles: (raw.segmentRoles as Record<string, string>) || undefined,
+        staffPermissions: Array.isArray(raw.staffPermissions) ? (raw.staffPermissions as string[]) : undefined,
         updatedAt: toIsoString(raw.updatedAt),
       };
     });
   }
+  assertDemoFallbackAllowed('listRoleAssignments');
   return readLocal<AdminRoleAssignment[]>(LOCAL_KEYS.roleAssignments, []);
 }
 
-export async function saveRoleAssignment(email: string, role: UserRole, assignedSegments: string[]): Promise<void> {
+export async function saveRoleAssignment(
+  email: string,
+  role: UserRole,
+  assignedSegments: string[],
+  options?: {
+    designation?: string;
+    segmentRoles?: Record<string, string>;
+    staffPermissions?: string[];
+  }
+): Promise<void> {
+  assertStagingWritable('saveRoleAssignment');
   const normalized = email.trim().toLowerCase();
   const assignment: AdminRoleAssignment = {
     email: normalized,
     role,
+    designation: options?.designation,
     assignedSegments,
+    segmentRoles: options?.segmentRoles,
+    staffPermissions: options?.staffPermissions,
     updatedAt: new Date().toISOString(),
   };
 
   if (isFirebaseConfigured && db) {
-    await setDoc(doc(db, 'roleAssignments', normalized), {
+    if (!functions) {
+      throw new Error('Role assignment service is unavailable.');
+    }
+    const assignFn = httpsCallable(functions, 'assignSeaRole');
+    await assignFn({
       email: normalized,
       role,
+      designation: options?.designation?.trim() || undefined,
       assignedSegments,
-      updatedAt: serverTimestamp(),
+      segmentRoles: options?.segmentRoles,
+      staffPermissions: options?.staffPermissions,
     });
-    // Also update existing user doc if already registered
-    const q = query(collection(db, 'users'), where('email', '==', normalized));
-    const snap = await getDocs(q);
-    for (const u of snap.docs) {
-      await updateDoc(u.ref, { role, assignedSegments });
+    if (auth?.currentUser?.email?.trim().toLowerCase() === normalized) {
+      await auth.currentUser.getIdToken(true);
     }
     return;
   }
 
+  assertDemoFallbackAllowed('saveRoleAssignment');
   const list = readLocal<AdminRoleAssignment[]>(LOCAL_KEYS.roleAssignments, []);
   const filtered = list.filter((a) => a.email !== normalized);
   writeLocal(LOCAL_KEYS.roleAssignments, [assignment, ...filtered]);
 }
 
 export async function deleteRoleAssignment(email: string): Promise<void> {
+  assertStagingWritable('deleteRoleAssignment');
   const normalized = email.trim().toLowerCase();
   if (isFirebaseConfigured && db) {
-    await deleteDoc(doc(db, 'roleAssignments', normalized));
-    const q = query(collection(db, 'users'), where('email', '==', normalized));
-    const snap = await getDocs(q);
-    for (const u of snap.docs) {
-      await updateDoc(u.ref, { role: 'user', assignedSegments: [] });
+    if (!functions) {
+      throw new Error('Role assignment service is unavailable.');
     }
+    const assignFn = httpsCallable(functions, 'assignSeaRole');
+    await assignFn({
+      email: normalized,
+      role: 'user',
+      assignedSegments: [],
+      segmentRoles: {},
+      staffPermissions: [],
+    });
     return;
   }
 
+  assertDemoFallbackAllowed('deleteRoleAssignment');
   const list = readLocal<AdminRoleAssignment[]>(LOCAL_KEYS.roleAssignments, []);
   writeLocal(
     LOCAL_KEYS.roleAssignments,
     list.filter((a) => a.email !== normalized)
   );
+}
+
+// --- Canonical Staff Attendance (Server-Authorized Cloud Function Path) ---
+export async function submitStaffAttendance(
+  record: Omit<StaffAttendanceRecord, 'id' | 'createdAt'>
+): Promise<StaffAttendanceRecord> {
+  assertStagingWritable('submitStaffAttendance');
+  const createdAt = new Date().toISOString();
+  const cleanPayload = {
+    uid: record.uid,
+    userEmail: record.userEmail.trim().toLowerCase(),
+    userName: record.userName.trim().slice(0, 100),
+    userRole: record.userRole,
+    segmentId: record.segmentId.trim().slice(0, 60),
+    segmentName: record.segmentName.trim().slice(0, 150),
+    designation: record.designation.trim().slice(0, 120),
+    attendanceType: record.attendanceType,
+    latitude: record.latitude,
+    longitude: record.longitude,
+    accuracyMeters: record.accuracyMeters,
+    locationAddress: record.locationAddress.trim().slice(0, 300),
+    photoUrl: record.photoUrl,
+    notes: (record.notes || '').trim().slice(0, 500),
+  };
+
+  if (isFirebaseConfigured && db) {
+    if (!functions) {
+      throw new Error(
+        'Attendance service unavailable: Cloud Functions must be deployed before recording staff attendance.'
+      );
+    }
+    const writeFn = httpsCallable<
+      typeof cleanPayload,
+      { attendanceId: string; designation?: string }
+    >(functions, 'writeStaffAttendance');
+    const result = await writeFn({
+      ...cleanPayload,
+    });
+    return {
+      id: result.data.attendanceId,
+      ...cleanPayload,
+      designation: result.data.designation || cleanPayload.designation,
+      createdAt,
+    };
+  }
+
+  assertDemoFallbackAllowed('submitStaffAttendance');
+  const localKey = 'suryapunj_staff_attendance';
+  const existing = readLocal<StaffAttendanceRecord[]>(localKey, []);
+  const created: StaffAttendanceRecord = { id: `att-${Date.now()}`, ...cleanPayload, createdAt };
+  writeLocal(localKey, [created, ...existing]);
+  return created;
+}
+
+export async function listSegmentNotices(segmentId: string): Promise<SegmentNotice[]> {
+  const collectionName =
+    segmentId === 'sea'
+      ? 'seaNotices'
+      : segmentId === 'mothers-lap'
+        ? 'mothersLapNotices'
+        : null;
+
+  if (!collectionName) return [];
+  if (isFirebaseConfigured && db) {
+    const q = query(collection(db, collectionName), orderBy('createdAt', 'desc'));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => mapWithCreatedAt<SegmentNotice>(d.id, d.data() as Record<string, unknown>));
+  }
+  assertDemoFallbackAllowed('listSegmentNotices');
+  return [];
 }

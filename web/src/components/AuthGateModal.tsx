@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import sansthaLogo from '../assets/logos/sanstha_primary.png';
 import { getStaffAdminLandingRoute, useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { isStagingReadOnly, isStagingRestricted } from '../lib/firebase';
 
 export function AuthGateModal() {
   const { loginModalOpen, closeLoginModal, signInWithGoogle, signInPreviewEmail, isPreviewMode } = useAuth();
@@ -98,6 +99,18 @@ export function AuthGateModal() {
 
         <div className="space-y-4 p-6">
           <p className="text-sm leading-relaxed text-slate-600">{t.signInGateDesc}</p>
+
+          {isStagingRestricted && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+              {isStagingReadOnly
+                ? lang === 'hi'
+                  ? 'प्रतिबंधित स्टैगिंग (/testing/): सिंथेटिक रीड-ओनली मोड सक्रिय है। भुगतान, अपलोड व डेटा बदलाव अक्षम हैं।'
+                  : 'Restricted Staging (/testing/): Synthetic read-only mode active. Payments, uploads, and Production writes are disabled.'
+                : lang === 'hi'
+                  ? 'प्रतिबंधित स्टैगिंग परिवेश: केवल अधिकृत परीक्षक व सिंथेटिक खाते मान्य हैं। सार्वजनिक पंजीकरण बंद है।'
+                  : 'Restricted Staging Environment: Authorized testers & synthetic test accounts only. Public registration is disabled.'}
+            </div>
+          )}
 
           {error && (
             <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">

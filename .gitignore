@@ -5,9 +5,16 @@ dist-ssr
 .env
 .env.*
 !.env.example
+!.env.*.example
 .firebase
+.gradle
 android
 ios
+*.jks
+*.keystore
+!debug.keystore
+google-services.json
+**/google-services.json
 .DS_Store
 *-debug.log
 

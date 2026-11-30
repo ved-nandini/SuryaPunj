@@ -1,0 +1,155 @@
+name: Deploy SuryaPunj Staging to MilesWeb (/testing/)
+
+on:
+  push:
+    branches:
+      - staging
+    paths:
+      - 'web/**'
+      - '.github/workflows/staging-deploy.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: staging-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify_and_deploy_staging:
+    name: Verify Quality Gates, Build /testing/ Staging & Deploy to /home/cydcddst/suryapunj/testing/
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate staging FTPS secrets and strict /testing/ deployment path guard
+        env:
+          STAGING_MILESWEB_FTP_SERVER: ${{ secrets.STAGING_MILESWEB_FTP_SERVER }}
+          STAGING_MILESWEB_FTP_USERNAME: ${{ secrets.STAGING_MILESWEB_FTP_USERNAME }}
+          STAGING_MILESWEB_FTP_PASSWORD: ${{ secrets.STAGING_MILESWEB_FTP_PASSWORD }}
+          STAGING_MILESWEB_FTP_PROTOCOL: ${{ vars.STAGING_MILESWEB_FTP_PROTOCOL || 'ftps' }}
+          STAGING_MILESWEB_SERVER_DIR: ${{ vars.STAGING_MILESWEB_SERVER_DIR }}
+        run: |
+          set -euo pipefail
+          required_vars=(
+            STAGING_MILESWEB_FTP_SERVER
+            STAGING_MILESWEB_FTP_USERNAME
+            STAGING_MILESWEB_FTP_PASSWORD
+            STAGING_MILESWEB_SERVER_DIR
+          )
+          for key in "${required_vars[@]}"; do
+            if [ -z "${!key:-}" ]; then
+              echo "::error::Missing required staging secret or variable: $key"
+              exit 1
+            fi
+          done
+
+          if [ "${STAGING_MILESWEB_FTP_PROTOCOL}" != "ftps" ]; then
+            echo "::error::Insecure transport '${STAGING_MILESWEB_FTP_PROTOCOL}' rejected. Only 'ftps' is allowed."
+            exit 1
+          fi
+
+          dir="${STAGING_MILESWEB_SERVER_DIR}"
+          if [[ "$dir" == *".."* ]]; then
+            echo "::error::ISOLATION VIOLATION: Path traversal '..' rejected in STAGING_MILESWEB_SERVER_DIR ('$dir')."
+            exit 1
+          fi
+
+          case "$dir" in
+            ""|"/"|"/public_html"|"/public_html/"|"/home/cydcddst/suryapunj"|"/home/cydcddst/suryapunj/"|"/home/cydcddst/public_html"|"/home/cydcddst/public_html/")
+              echo "::error::ISOLATION VIOLATION: STAGING_MILESWEB_SERVER_DIR ('$dir') targets root or production document root."
+              exit 1
+              ;;
+          esac
+
+          if [[ ! "$dir" =~ ^(/home/cydcddst/suryapunj/testing/?|/suryapunj/testing/?|/testing/?|testing/?)$ ]]; then
+            echo "::error::ISOLATION VIOLATION: STAGING_MILESWEB_SERVER_DIR ('$dir') must strictly point inside the /testing/ directory."
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Run linter
+        working-directory: web
+        run: npm run lint
+
+      - name: Run TypeScript validation
+        working-directory: web
+        run: npx tsc -b --noEmit
+
+      - name: Run unit tests
+        working-directory: web
+        run: npm test
+
+      - name: Build isolated /testing/ staging bundle (read-only synthetic mode)
+        working-directory: web
+        env:
+          VITE_DEPLOY_TARGET: staging
+          VITE_APP_ENV: staging
+          VITE_STAGING_READ_ONLY: 'true'
+          VITE_USE_FIREBASE_EMULATORS: 'false'
+          VITE_ENABLE_LOCAL_DEMO: 'false'
+          VITE_STAGING_ACCESS_RESTRICTED: 'true'
+        run: npm run build:staging
+
+      - name: Verify /testing/ paths, noindex headers, Basic Auth hook, and zero Prod Firebase keys
+        run: |
+          set -euo pipefail
+          test -f web/dist/index.html
+          test -f web/dist/.htaccess
+          test -f web/dist/robots.txt
+          test -f web/dist/manifest.json
+          grep -q '/testing/assets/' web/dist/index.html
+          grep -q '/testing/manifest.json' web/dist/index.html
+          grep -q '/testing/icon-192.png' web/dist/index.html
+          grep -q 'noindex, nofollow' web/dist/index.html
+          grep -q '"/testing/"' web/dist/manifest.json
+          grep -q 'Disallow: /' web/dist/robots.txt
+          grep -q 'RewriteBase /testing/' web/dist/.htaccess
+          grep -q 'AuthType Basic' web/dist/.htaccess
+          grep -q 'X-Robots-Tag' web/dist/.htaccess
+          if grep -rn 'gen-lang-client-0277009091' web/dist/; then
+            echo "::error::SECURITY VIOLATION: Production Firebase project ID detected in staging build output."
+            exit 1
+          fi
+
+      - name: Deploy web/dist to /home/cydcddst/suryapunj/testing/ ONLY
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.STAGING_MILESWEB_FTP_SERVER }}
+          username: ${{ secrets.STAGING_MILESWEB_FTP_USERNAME }}
+          password: ${{ secrets.STAGING_MILESWEB_FTP_PASSWORD }}
+          protocol: ftps
+          port: ${{ vars.STAGING_MILESWEB_FTP_PORT || 21 }}
+          security: strict
+          local-dir: web/dist/
+          server-dir: ${{ vars.STAGING_MILESWEB_SERVER_DIR }}
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/.htpasswd
+            **/node_modules/**
+            .well-known/**
+            cgi-bin/**
+
+      - name: Verify /testing/ server protection (HTTP 401 Basic Auth unauthenticated)
+        if: vars.STAGING_PUBLIC_URL != ''
+        env:
+          STAGING_PUBLIC_URL: ${{ vars.STAGING_PUBLIC_URL }}
+        run: |
+          set -euo pipefail
+          code=$(curl -s -o /dev/null -w "%{http_code}" "${STAGING_PUBLIC_URL}")
+          if [ "$code" != "401" ]; then
+            echo "::error::SECURITY FAILURE: Expected HTTP 401 Basic Auth on ${STAGING_PUBLIC_URL}, got HTTP $code"
+            exit 1
+          fi
+          echo "Verified HTTP 401 Basic Auth protection is active at ${STAGING_PUBLIC_URL}"

@@ -3,7 +3,6 @@ import {
   BadgeCheck,
   ChevronRight,
   ExternalLink,
-  Globe,
   Lock,
   MapPin,
   Phone,
@@ -11,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AppResponsiveShell } from '../components/AppResponsiveShell';
 import { getStaffAdminLandingRoute, useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import {
@@ -21,7 +21,7 @@ import {
 } from '../data/organizations';
 
 export function HomePage() {
-  const { lang, toggleLang, t } = useLanguage();
+  const { lang, t } = useLanguage();
   const { user, openLoginModal, isStaffOrAdmin } = useAuth();
   const navigate = useNavigate();
   const [showPrakalp, setShowPrakalp] = useState(false);
@@ -49,33 +49,22 @@ export function HomePage() {
   };
 
   return (
-    <div className="min-h-dvh bg-sanstha-pattern pb-12 pt-safe">
+    <AppResponsiveShell
+      title={lang === 'hi' ? 'जयतु सूर्य पुंज संस्था' : 'Jayatu Surya Punj Sanstha'}
+    >
       <main className="mx-auto max-w-4xl space-y-5 px-3.5 pt-4 sm:px-5">
-        {/* Minimal Top Utility Row: Language Toggle Only (and Back button when viewing Prakalp) */}
-        <div className="flex items-center justify-between gap-2">
-          {showPrakalp ? (
+        {showPrakalp && (
+          <div className="flex items-center justify-start">
             <button
               type="button"
               onClick={backToSansthaView}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-amber-300 bg-white px-3.5 py-1.5 text-xs font-bold text-amber-950 shadow-xs transition hover:bg-amber-50"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-amber-300 bg-white px-4 py-2 text-xs font-bold text-amber-950 shadow-xs transition hover:bg-amber-50"
             >
               <ArrowLeft className="h-3.5 w-3.5 text-amber-700" />
               <span>{lang === 'hi' ? 'संस्था परिचय' : 'Sanstha Info'}</span>
             </button>
-          ) : (
-            <div />
-          )}
-
-          <button
-            type="button"
-            onClick={toggleLang}
-            aria-label="Toggle language"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-amber-300 bg-white px-3.5 py-1.5 text-xs font-bold text-amber-900 shadow-xs transition hover:bg-amber-50"
-          >
-            <Globe className="h-3.5 w-3.5 text-amber-700" />
-            <span>{lang === 'hi' ? 'English' : 'हिंदी'}</span>
-          </button>
-        </div>
+          </div>
+        )}
 
         {!showPrakalp ? (
           /* VIEW 1 (DEFAULT): SANSTHA INFORMATION ONLY */
@@ -147,7 +136,7 @@ export function HomePage() {
                       <a
                         key={phone}
                         href={`tel:${phone.replace(/\s+/g, '')}`}
-                        className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-white px-2.5 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-amber-200 bg-white px-3.5 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100"
                       >
                         <Phone className="h-3 w-3 text-amber-700" />
                         <span>{phone}</span>
@@ -220,7 +209,7 @@ export function HomePage() {
                   <button
                     type="button"
                     onClick={() => navigate(getStaffAdminLandingRoute(user))}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-sky-800 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-sky-900"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-sky-800 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-sky-900"
                   >
                     <span>{lang === 'hi' ? 'मेरा फीड खोलें' : 'Open My Feed'}</span>
                     <ChevronRight className="h-4 w-4" />
@@ -379,6 +368,6 @@ export function HomePage() {
           </div>
         )}
       </main>
-    </div>
+    </AppResponsiveShell>
   );
 }

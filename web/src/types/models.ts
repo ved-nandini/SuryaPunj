@@ -18,6 +18,7 @@ export interface UserProfile {
   displayName: string;
   photoURL?: string;
   role: UserRole;
+  designation?: string;
   assignedSegments: string[];
   segmentRoles?: Record<string, string>;
   staffPermissions?: string[];
@@ -168,6 +169,44 @@ export interface AppKarmaConfig {
 export interface AdminRoleAssignment {
   email: string;
   role: UserRole;
+  designation?: string;
   assignedSegments: string[];
+  segmentRoles?: Record<string, string>;
+  staffPermissions?: string[];
   updatedAt: string;
+}
+
+export type AttendanceType = 'check_in' | 'check_out';
+
+export interface StaffAttendanceRecord {
+  id: string;
+  uid: string;
+  userEmail: string;
+  userName: string;
+  userRole: Exclude<UserRole, 'user'>;
+  segmentId: string;
+  segmentName: string;
+  designation: string;
+  attendanceType: AttendanceType;
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number;
+  locationAddress: string;
+  photoUrl: string;
+  notes: string;
+  createdAt: string;
+}
+
+export interface SegmentNotice {
+  id: string;
+  projectId: string;
+  titleHi: string;
+  titleEn: string;
+  bodyHi: string;
+  bodyEn: string;
+  location?: string;
+  authorUid: string;
+  authorName: string;
+  authorRole: Exclude<UserRole, 'user'>;
+  createdAt: string;
 }

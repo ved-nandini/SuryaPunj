@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { TopBar } from '../../components/TopBar';
+import { AppResponsiveShell } from '../../components/AppResponsiveShell';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { OTHER_SEGMENTS } from '../../data/organizations';
@@ -93,7 +93,7 @@ export function AdminDashboardPage() {
         listAllSubmissionsForAdmin(),
         listAllPaymentsForAdmin(),
         getKarmaConfig(),
-        listRoleAssignments(),
+        listRoleAssignments(isMasterAdmin, user?.assignedSegments || []),
       ]);
       setPosts(f);
       setVideos(v);
@@ -106,7 +106,7 @@ export function AdminDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isMasterAdmin, user?.assignedSegments]);
 
   useEffect(() => {
     if (isKarmaAdmin || isMasterAdmin) {
@@ -118,8 +118,7 @@ export function AdminDashboardPage() {
 
   if (!user || (!isKarmaAdmin && !isMasterAdmin)) {
     return (
-      <div className="min-h-dvh bg-sanstha-pattern">
-        <TopBar showBack title="Access Restricted" />
+      <AppResponsiveShell showBack title="Access Restricted">
         <div className="mx-auto max-w-md px-4 py-16 text-center">
           <div className="rounded-3xl border border-red-200 bg-white p-6 shadow">
             <ShieldAlert className="mx-auto mb-2 h-10 w-10 text-red-700" />
@@ -140,7 +139,7 @@ export function AdminDashboardPage() {
             </button>
           </div>
         </div>
-      </div>
+      </AppResponsiveShell>
     );
   }
 
@@ -234,13 +233,11 @@ export function AdminDashboardPage() {
   ];
 
   return (
-    <div className="min-h-dvh bg-sanstha-pattern pb-12">
-      <TopBar
-        showBack
-        backTo="/karma/feed"
-        title={isMasterAdmin ? t.admin.masterTitle : t.admin.title}
-      />
-
+    <AppResponsiveShell
+      showBack
+      backTo="/karma/feed"
+      title={isMasterAdmin ? t.admin.masterTitle : t.admin.title}
+    >
       <main className="mx-auto max-w-4xl space-y-4 px-3.5 pt-4 sm:px-5">
         {/* Summary Stats */}
         <div className="grid grid-cols-3 gap-2.5">
@@ -848,6 +845,6 @@ export function AdminDashboardPage() {
           </>
         )}
       </main>
-    </div>
+    </AppResponsiveShell>
   );
 }
