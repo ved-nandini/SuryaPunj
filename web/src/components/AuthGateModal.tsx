@@ -38,7 +38,17 @@ export function AuthGateModal() {
         navigate(getStaffAdminLandingRoute(profile), { replace: true });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google Sign-In failed');
+      const code = (err as { code?: string })?.code || '';
+      const rawMsg = err instanceof Error ? err.message : 'Google Sign-In failed';
+      if (code === 'auth/internal-error' || /auth\/internal-error/i.test(rawMsg)) {
+        setError(
+          lang === 'hi'
+            ? 'Google लॉगिन सर्वर से ब्लॉक हुआ (Firebase App Check लागू है)। कृपया Firebase Console → App Check → APIs में Firebase Authentication को Unenforce करें।'
+            : 'Google Sign-In blocked by Firebase App Check (auth/internal-error). Please set Firebase Authentication App Check to Unenforced in Firebase Console.'
+        );
+      } else {
+        setError(rawMsg);
+      }
     } finally {
       setBusy(false);
     }
