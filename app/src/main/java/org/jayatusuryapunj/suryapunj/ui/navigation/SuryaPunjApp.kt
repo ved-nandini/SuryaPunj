@@ -21,6 +21,7 @@ import org.jayatusuryapunj.suryapunj.ai.SuryaPunjAiViewModel
 import org.jayatusuryapunj.suryapunj.model.FeedTag
 import org.jayatusuryapunj.suryapunj.ui.components.AiAssistantModal
 import org.jayatusuryapunj.suryapunj.ui.components.AuthGateModal
+import org.jayatusuryapunj.suryapunj.ui.components.UserOnboardingModal
 import org.jayatusuryapunj.suryapunj.ui.screens.HomeScreen
 import org.jayatusuryapunj.suryapunj.ui.screens.SegmentWorkspaceScreen
 import org.jayatusuryapunj.suryapunj.ui.screens.admin.AdminDashboardScreen
@@ -141,9 +142,52 @@ private fun AuthenticatedPortalShell(
     )
     val portalState by portalViewModel.uiState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
+    var autoRoutedStaffUid by remember(firebaseUser.uid) { mutableStateOf(false) }
 
     LaunchedEffect(authState.lang) {
         portalViewModel.syncLanguage(authState.lang)
+    }
+
+    LaunchedEffect(portalState.user?.uid, portalState.isStaffOrAdmin, portalState.loading) {
+        if (!portalState.loading && !autoRoutedStaffUid && portalState.isStaffOrAdmin) {
+            autoRoutedStaffUid = true
+            if (!authState.pendingNavigateToKarma && pendingSegmentId.isNullOrBlank()) {
+                val target = portalState.resolvedStaffAdminLandingTarget()
+                if (target == "karma") {
+                    navController.navigate(KarmaRoute) { launchSingleTop = true }
+                } else if (!target.isNullOrBlank()) {
+                    navController.navigate(SegmentRoute(segmentId = target)) { launchSingleTop = true }
+                }
+            }
+        }
+    }
+
+    val currentProfile = portalState.user
+    if (currentProfile != null && portalState.needsOnboarding) {
+        UserOnboardingModal(
+            user = currentProfile,
+            lang = authState.lang,
+            busy = portalState.busy,
+            serverError = portalState.errorMessage,
+            onSignOut = { authViewModel.signOut(context) },
+            onSubmit = { displayName, phone, state, district, city, fullAddress, interestedSegment ->
+                portalViewModel.completeUserOnboarding(
+                    displayName = displayName,
+                    phone = phone,
+                    state = state,
+                    district = district,
+                    city = city,
+                    fullAddress = fullAddress,
+                    interestedSegment = interestedSegment
+                ) { chosenSegment ->
+                    if (chosenSegment == "karma") {
+                        navController.navigate(KarmaRoute) { launchSingleTop = true }
+                    } else if (chosenSegment != "sanstha" && chosenSegment.isNotBlank()) {
+                        navController.navigate(SegmentRoute(segmentId = chosenSegment)) { launchSingleTop = true }
+                    }
+                }
+            }
+        )
     }
 
     LaunchedEffect(authState.pendingNavigateToKarma) {

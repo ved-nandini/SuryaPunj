@@ -1087,6 +1087,39 @@ class FirestoreSuryaPunjRepository(private val context: Context) {
         }
     }
 
+    suspend fun completeUserOnboarding(
+        displayName: String,
+        phone: String,
+        state: String,
+        district: String,
+        city: String,
+        fullAddress: String,
+        interestedSegment: String
+    ): Result<Unit> {
+        val uid = Firebase.auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("User not authenticated."))
+        val path = "users/$uid"
+        return try {
+            val payload = mapOf<String, Any>(
+                "displayName" to displayName.trim().take(100),
+                "phone" to phone.trim().take(20),
+                "state" to state.trim().take(100),
+                "district" to district.trim().take(100),
+                "city" to city.trim().take(120),
+                "fullAddress" to fullAddress.trim().take(500),
+                "interestedSegment" to interestedSegment.trim().take(80),
+                "onboardingCompleted" to true
+            )
+            db.collection("users").document(uid).update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     // =========================================================================
     // Safe Snapshot Deserializers (ESTIMATE timestamps, Number coercion, safe enums)
     // =========================================================================
@@ -1122,7 +1155,14 @@ class FirestoreSuryaPunjRepository(private val context: Context) {
             staffPermissions = staffPermissions,
             karmaDirectoryPaid = getBoolean("karmaDirectoryPaid") ?: false,
             language = if (getString("language") == "en") Language.EN else Language.HI,
-            createdAt = timestampToIso(createdTs)
+            createdAt = timestampToIso(createdTs),
+            phone = getString("phone"),
+            state = getString("state"),
+            district = getString("district"),
+            city = getString("city"),
+            fullAddress = getString("fullAddress"),
+            interestedSegment = getString("interestedSegment"),
+            onboardingCompleted = getBoolean("onboardingCompleted") ?: false
         )
     }
 

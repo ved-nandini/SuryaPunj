@@ -1,0 +1,191 @@
+import { BadgeCheck, Calendar, ExternalLink, MapPin, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { TopBar } from '../components/TopBar';
+import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
+import { KARMA_SEGMENT, OTHER_SEGMENTS } from '../data/organizations';
+import { listKarmaFeed } from '../lib/storeService';
+import type { KarmaFeedPost } from '../types/models';
+
+export function SegmentWorkspacePage() {
+  const { segmentId } = useParams<{ segmentId: string }>();
+  const { user, openLoginModal, isStaffOrAdmin, isMasterAdmin } = useAuth();
+  const { lang } = useLanguage();
+  const navigate = useNavigate();
+
+  const [posts, setPosts] = useState<KarmaFeedPost[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const segment = [KARMA_SEGMENT, ...OTHER_SEGMENTS].find((s) => s.id === segmentId);
+
+  useEffect(() => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+    listKarmaFeed()
+      .then(setPosts)
+      .catch(() => setPosts([]))
+      .finally(() => setLoading(false));
+  }, [user]);
+
+  if (!segment) {
+    return (
+      <div className="min-h-dvh bg-sanstha-pattern">
+        <TopBar showBack backTo="/" title={lang === 'hi' ? 'प्रकल्प' : 'Prakalp'} />
+        <main className="mx-auto max-w-3xl p-5 text-center">
+          <p className="text-sm font-bold text-slate-700">
+            {lang === 'hi' ? 'प्रकल्प नहीं मिला।' : 'Segment not found.'}
+          </p>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-dvh bg-sanstha-pattern pb-12">
+      <TopBar
+        showBack
+        backTo="/"
+        title={lang === 'hi' ? segment.nameHi : segment.nameEn}
+      />
+
+      <main className="mx-auto max-w-4xl space-y-5 px-3.5 pt-4 sm:px-5">
+        <section className="rounded-3xl border border-amber-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-4">
+              {segment.logo && (
+                <img
+                  src={segment.logo}
+                  alt={segment.nameEn}
+                  className="h-16 w-16 shrink-0 rounded-2xl border border-amber-100 bg-amber-50/40 object-contain p-1.5"
+                />
+              )}
+              <div>
+                <h2 className="text-base font-extrabold text-red-900 sm:text-lg">
+                  {lang === 'hi' ? segment.nameHi : segment.nameEn}
+                </h2>
+                <p className="text-xs font-medium text-amber-800">
+                  {lang === 'hi' ? segment.taglineHi : segment.taglineEn}
+                </p>
+                <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-500">
+                  <MapPin className="h-3 w-3 text-amber-700" />
+                  <span>{lang === 'hi' ? segment.locationHi : segment.locationEn}</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {segment.externalUrl && (
+                <a
+                  href={segment.externalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>{lang === 'hi' ? 'वेबसाइट खोलें' : 'Visit Website'}</span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate('/karma/feed')}
+                className="inline-flex items-center gap-1 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700"
+              >
+                <span>{lang === 'hi' ? 'कर्मा फीड देखें' : 'Open Karma Feed'}</span>
+              </button>
+              {isMasterAdmin && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin')}
+                  className="inline-flex items-center gap-1 rounded-xl bg-red-800 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-900"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>{lang === 'hi' ? 'एडमिन पैनल' : 'Admin Panel'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {user && isStaffOrAdmin && (
+            <div className="mt-4 flex items-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs font-semibold text-sky-900">
+              <BadgeCheck className="h-4 w-4 shrink-0 text-sky-700" />
+              <span>
+                {lang === 'hi'
+                  ? `आपकी भूमिका: ${user.segmentRoles?.[segment.id] || user.role} (${user.displayName})`
+                  : `Role: ${user.segmentRoles?.[segment.id] || user.role} (${user.displayName})`}
+              </span>
+            </div>
+          )}
+        </section>
+
+        {!user ? (
+          <section className="rounded-3xl border border-amber-200 bg-white p-6 text-center shadow-sm">
+            <p className="text-sm font-semibold text-slate-700">
+              {lang === 'hi'
+                ? 'प्रकल्प की लाइव सूचनाएँ व फीड देखने के लिए Google से लॉगिन करें।'
+                : 'Sign in with Google to view live updates and feed for this initiative.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => openLoginModal()}
+              className="mt-3 rounded-2xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white shadow hover:bg-amber-700"
+            >
+              {lang === 'hi' ? 'Google से लॉगिन करें' : 'Sign in with Google'}
+            </button>
+          </section>
+        ) : (
+          <section className="space-y-3">
+            <h3 className="px-1 text-sm font-extrabold text-slate-800">
+              {lang === 'hi' ? 'संस्था एवं प्रकल्प फीड अपडेट्स' : 'Sanstha & Prakalp Feed Updates'}
+            </h3>
+            {loading ? (
+              <div className="rounded-2xl border border-amber-100 bg-white p-6 text-center text-xs text-slate-500">
+                {lang === 'hi' ? 'फीड लोड हो रही है...' : 'Loading feed...'}
+              </div>
+            ) : posts.length === 0 ? (
+              <div className="rounded-2xl border border-amber-100 bg-white p-6 text-center text-xs text-slate-500">
+                {lang === 'hi' ? 'अभी कोई अपडेट उपलब्ध नहीं है।' : 'No feed updates yet.'}
+              </div>
+            ) : (
+              posts.map((post) => (
+                <article
+                  key={post.id}
+                  className="overflow-hidden rounded-3xl border border-amber-200/80 bg-white p-4 shadow-sm sm:p-5"
+                >
+                  {post.imageUrl && (
+                    <img
+                      src={post.imageUrl}
+                      alt={lang === 'hi' ? post.titleHi : post.titleEn}
+                      className="mb-3 max-h-72 w-full rounded-2xl object-cover"
+                    />
+                  )}
+                  <h4 className="text-base font-extrabold text-slate-900">
+                    {lang === 'hi' ? post.titleHi : post.titleEn}
+                  </h4>
+                  <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-700">
+                    {lang === 'hi' ? post.bodyHi : post.bodyEn}
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-500">
+                    <span>{post.authorName}</span>
+                    {post.location && (
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="h-3 w-3" />
+                        {post.location}
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="h-3 w-3" />
+                      {new Date(post.createdAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                </article>
+              ))
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}

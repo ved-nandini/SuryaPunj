@@ -19,9 +19,18 @@ export interface UserProfile {
   photoURL?: string;
   role: UserRole;
   assignedSegments: string[];
+  segmentRoles?: Record<string, string>;
+  staffPermissions?: string[];
   karmaDirectoryPaid: boolean;
   language: Language;
   createdAt: string;
+  phone?: string;
+  state?: string;
+  district?: string;
+  city?: string;
+  fullAddress?: string;
+  interestedSegment?: string;
+  onboardingCompleted?: boolean;
 }
 
 export interface OrganizationSegment {

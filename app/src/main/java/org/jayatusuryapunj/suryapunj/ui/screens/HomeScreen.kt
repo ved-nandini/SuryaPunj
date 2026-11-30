@@ -25,21 +25,30 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +97,8 @@ import org.jayatusuryapunj.suryapunj.ui.theme.SoftAmberSurface
 import org.jayatusuryapunj.suryapunj.ui.theme.SuryaBodyFamily
 import org.jayatusuryapunj.suryapunj.viewmodel.AppUiState
 
+private enum class HomeSectionTab { SANSTHA, PRAKALP }
+
 @Composable
 fun HomeScreen(
     uiState: AppUiState,
@@ -98,6 +109,7 @@ fun HomeScreen(
 ) {
     val lang = uiState.lang
     val t = uiState.strings
+    var selectedTab by rememberSaveable { mutableStateOf(HomeSectionTab.SANSTHA) }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -179,118 +191,299 @@ fun HomeScreen(
                 }
             }
 
-            // 1. Primary Sanstha Hero Card
+            // 0B. Two-Tab Home Switcher: Tab 1 = Sanstha Info, Tab 2 = All Prakalp
             item {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 840.dp)
-                        .border(1.dp, AmberBorder, RoundedCornerShape(28.dp)),
-                    shape = RoundedCornerShape(28.dp),
+                        .border(1.dp, AmberBorder, RoundedCornerShape(18.dp)),
+                    shape = RoundedCornerShape(18.dp),
                     color = PureWhite,
-                    shadowElevation = 4.dp
+                    shadowElevation = 2.dp
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .padding(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(104.dp)
-                                .shadow(6.dp, CircleShape)
-                                .clip(CircleShape)
-                                .background(PureWhite)
-                                .border(4.dp, AmberContainer, CircleShape)
-                                .padding(6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painter = painterResource(OrganizationsData.primaryLogoRes),
-                                contentDescription = stringResource(R.string.cd_sanstha_logo),
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
+                        val isSanstha = selectedTab == HomeSectionTab.SANSTHA
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(AmberContainer)
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (isSanstha) {
+                                        Brush.horizontalGradient(listOf(SaffronPrimary, RoyalCrimson))
+                                    } else {
+                                        Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                    }
+                                )
+                                .clickable { selectedTab = HomeSectionTab.SANSTHA }
+                                .padding(vertical = 11.dp, horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.AutoAwesome,
+                                imageVector = Icons.Default.Apartment,
                                 contentDescription = null,
-                                tint = SaffronPrimary,
-                                modifier = Modifier.size(13.dp)
+                                tint = if (isSanstha) PureWhite else SlateInk,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = t.homeSubtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AmberDarkText,
-                                fontWeight = FontWeight.Bold
+                                text = if (lang == Language.HI) "संस्था परिचय" else "Sanstha",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isSanstha) PureWhite else SlateInk,
+                                fontWeight = FontWeight.ExtraBold
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Text(
-                            text = if (lang == Language.HI) OrganizationsData.NAME_HI else OrganizationsData.NAME_EN,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = RoyalCrimson,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Text(
-                            text = if (lang == Language.HI) OrganizationsData.MOTTO_HI else OrganizationsData.MOTTO_EN,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AmberDarkText,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-                        HorizontalDivider(color = AmberContainer, thickness = 1.dp)
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // 4 Core Values Strip
+                        val isPrakalp = selectedTab == HomeSectionTab.PRAKALP
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 420.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (isPrakalp) {
+                                        Brush.horizontalGradient(listOf(SaffronPrimary, RoyalCrimson))
+                                    } else {
+                                        Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                    }
+                                )
+                                .clickable { selectedTab = HomeSectionTab.PRAKALP }
+                                .padding(vertical = 11.dp, horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            OrganizationsData.coreValues.forEach { value ->
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Image(
-                                        painter = painterResource(value.iconRes),
-                                        contentDescription = if (lang == Language.HI) value.labelHi else value.labelEn,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.size(48.dp)
-                                    )
-                                    if (lang == Language.EN) {
-                                        Text(
-                                            text = value.labelEn,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = SlateInk
+                            Icon(
+                                imageVector = Icons.Default.Layers,
+                                contentDescription = null,
+                                tint = if (isPrakalp) PureWhite else SlateInk,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (lang == Language.HI) "हमारे प्रकल्प (12)" else "All Prakalp (12)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isPrakalp) PureWhite else SlateInk,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (selectedTab == HomeSectionTab.SANSTHA) {
+                // TAB 1: Primary Sanstha Hero Card + Institutional Information Only
+                item {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 840.dp)
+                            .border(1.dp, AmberBorder, RoundedCornerShape(28.dp)),
+                        shape = RoundedCornerShape(28.dp),
+                        color = PureWhite,
+                        shadowElevation = 4.dp
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(104.dp)
+                                    .shadow(6.dp, CircleShape)
+                                    .clip(CircleShape)
+                                    .background(PureWhite)
+                                    .border(4.dp, AmberContainer, CircleShape)
+                                    .padding(6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    painter = painterResource(OrganizationsData.primaryLogoRes),
+                                    contentDescription = stringResource(R.string.cd_sanstha_logo),
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(AmberContainer)
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = SaffronPrimary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = t.homeSubtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AmberDarkText,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Text(
+                                text = if (lang == Language.HI) OrganizationsData.NAME_HI else OrganizationsData.NAME_EN,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = RoyalCrimson,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            Text(
+                                text = if (lang == Language.HI) OrganizationsData.MOTTO_HI else OrganizationsData.MOTTO_EN,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AmberDarkText,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Spacer(modifier = Modifier.height(16.dp))
+                            HorizontalDivider(color = AmberContainer, thickness = 1.dp)
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            // 4 Core Values Strip
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 420.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                OrganizationsData.coreValues.forEach { value ->
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Image(
+                                            painter = painterResource(value.iconRes),
+                                            contentDescription = if (lang == Language.HI) value.labelHi else value.labelEn,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(48.dp)
                                         )
+                                        if (lang == Language.EN) {
+                                            Text(
+                                                text = value.labelEn,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = SlateInk
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
+
+                item {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 840.dp)
+                            .border(1.dp, AmberBorder, RoundedCornerShape(24.dp)),
+                        shape = RoundedCornerShape(24.dp),
+                        color = PureWhite,
+                        shadowElevation = 2.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = if (lang == Language.HI) "संस्था का परिचय एवं उद्देश्य" else "About the Institution & Mission",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = RoyalCrimson,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = if (lang == Language.HI) {
+                                    "जयतु सूर्य पुंज जन कल्याण बहुआयामी संस्था, शाहपुर (जिला बुरहानपुर, म.प्र.) शिक्षा, संस्कार, गौ-सेवा, कृषि, उद्यमशीलता और सामाजिक एकता के विभिन्न प्रकल्पों के माध्यम से समाज के सर्वांगीण उत्थान हेतु समर्पित बहुआयामी संस्था है।"
+                                } else {
+                                    "Jayatu Surya Punj Jan Kalyan Bahu Aayami Sanstha, Shahpur (Dist. Burhanpur, M.P.) is dedicated to holistic community upliftment through education, cultural values, cow welfare, agriculture, enterprise, and social unity."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SlateInk
+                            )
+                            HorizontalDivider(color = AmberContainer, thickness = 1.dp)
+                            Text(
+                                text = if (lang == Language.HI) {
+                                    "संस्थापक / अध्यक्ष: महेश सिंह सूर्यकांत सिंह चौहान"
+                                } else {
+                                    "Founder / President: Mahesh Singh Suryakant Singh Chouhan"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = SlateInk,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Phone,
+                                    contentDescription = null,
+                                    tint = DeepSaffron,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "+91 94250 85379 • +91 93001 42171 • +91 98273 91061",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AmberDarkText,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.LocationOn,
+                                    contentDescription = null,
+                                    tint = DeepSaffron,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "\"Surya Niketan\", Ward No. 9, Post-Shahpur, Dist. Burhanpur (M.P.) 450445",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = SlateMuted
+                                )
+                            }
+
+                            Button(
+                                onClick = { selectedTab = HomeSectionTab.PRAKALP },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SaffronPrimary,
+                                    contentColor = PureWhite
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Text(
+                                    text = if (lang == Language.HI) "सभी प्रकल्प देखें →" else "Explore All Prakalp →",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
 
             // 1B. Staff / Admin Quick Multi-Segment Workspace & GPS Attendance Card
             if (uiState.isStaffOrAdmin && uiState.user != null) {
@@ -603,6 +796,7 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
+            }
             }
 
             // 5. Positive Institutional Quote Footer

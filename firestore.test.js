@@ -170,12 +170,75 @@ describe("SuryaPunj Firestore Security Rules", () => {
       alice.collection("users").doc("alice-uid").update({ language: "en" })
     );
 
-    // Owner blocked from self-unlocking directory or changing role
+    // Owner allowed partial update for onboarding / profile completion fields
+    await assertSucceeds(
+      alice.collection("users").doc("alice-uid").update({
+        phone: "+91 9827391061",
+        state: "Madhya Pradesh",
+        district: "Burhanpur",
+        city: "Shahpur",
+        fullAddress: "Ward 4, Main Road, Shahpur, Burhanpur",
+        interestedSegment: "karma",
+        onboardingCompleted: true,
+      })
+    );
+
+    // Owner allowed create with optional onboarding fields (role & karmaDirectoryPaid still enforced)
+    await assertSucceeds(
+      bob.collection("users").doc("bob-uid").set({
+        uid: "bob-uid",
+        email: "bob@example.com",
+        displayName: "Bob",
+        role: "user",
+        assignedSegments: [],
+        karmaDirectoryPaid: false,
+        language: "en",
+        createdAt: pastDate(),
+        phone: "9827391062",
+        state: "Madhya Pradesh",
+        district: "Indore",
+        city: "Indore",
+        fullAddress: "Vijay Nagar, Indore",
+        interestedSegment: "sea",
+        onboardingCompleted: true,
+      })
+    );
+
+    // Invalid onboarding fields (too short phone, wrong type, empty state) blocked
+    await assertFails(
+      alice.collection("users").doc("alice-uid").update({ phone: "12345" })
+    );
+    await assertFails(
+      alice.collection("users").doc("alice-uid").update({ state: "" })
+    );
+    await assertFails(
+      alice.collection("users").doc("alice-uid").update({ onboardingCompleted: "yes" })
+    );
+
+    // Owner blocked from self-unlocking directory or changing role (even alongside valid onboarding fields)
     await assertFails(
       alice.collection("users").doc("alice-uid").update({ karmaDirectoryPaid: true })
     );
     await assertFails(
       alice.collection("users").doc("alice-uid").update({ role: "admin" })
+    );
+    await assertFails(
+      alice.collection("users").doc("alice-uid").update({
+        onboardingCompleted: true,
+        role: "admin",
+      })
+    );
+    await assertFails(
+      alice.collection("users").doc("alice-uid").update({
+        phone: "9827391061",
+        karmaDirectoryPaid: true,
+      })
+    );
+    await assertFails(
+      alice.collection("users").doc("alice-uid").update({
+        city: "Indore",
+        assignedSegments: ["all"],
+      })
     );
   });
 

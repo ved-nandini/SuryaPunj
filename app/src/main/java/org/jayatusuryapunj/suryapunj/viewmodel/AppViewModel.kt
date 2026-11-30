@@ -106,6 +106,27 @@ data class AppUiState(
     val isDirectoryUnlocked: Boolean
         get() = (user?.karmaDirectoryPaid == true) || isKarmaAdmin
 
+    val needsOnboarding: Boolean
+        get() {
+            val u = user ?: return false
+            if (isStaffOrAdmin || u.role != UserRole.USER) return false
+            return !(
+                u.onboardingCompleted &&
+                    !u.phone.isNullOrBlank() &&
+                    !u.state.isNullOrBlank() &&
+                    !u.district.isNullOrBlank() &&
+                    !u.city.isNullOrBlank() &&
+                    !u.fullAddress.isNullOrBlank()
+                )
+        }
+
+    fun resolvedStaffAdminLandingTarget(): String? {
+        if (!isStaffOrAdmin) return null
+        val raw = user?.assignedSegments.orEmpty()
+        if (isMasterAdmin || raw.contains("all") || raw.contains("karma")) return "karma"
+        return raw.firstOrNull { it.isNotBlank() } ?: "karma"
+    }
+
     val effectiveAssignedSegments: List<String>
         get() {
             val raw = user?.assignedSegments.orEmpty()
@@ -552,6 +573,41 @@ class KarmaPortalViewModel(
 
     fun clearError() {
         _transient.update { it.copy(errorMessage = null) }
+    }
+
+    fun completeUserOnboarding(
+        displayName: String,
+        phone: String,
+        state: String,
+        district: String,
+        city: String,
+        fullAddress: String,
+        interestedSegment: String,
+        onSuccess: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            _transient.update { it.copy(busy = true, errorMessage = null) }
+            val result = repository.completeUserOnboarding(
+                displayName = displayName,
+                phone = phone,
+                state = state,
+                district = district,
+                city = city,
+                fullAddress = fullAddress,
+                interestedSegment = interestedSegment
+            )
+            if (result.isSuccess) {
+                _transient.update { it.copy(busy = false) }
+                onSuccess(interestedSegment)
+            } else {
+                _transient.update {
+                    it.copy(
+                        busy = false,
+                        errorMessage = result.exceptionOrNull()?.message ?: "Could not save profile."
+                    )
+                }
+            }
+        }
     }
 
     fun submitVideo(

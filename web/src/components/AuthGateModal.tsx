@@ -1,12 +1,14 @@
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import sansthaLogo from '../assets/logos/sanstha_primary.png';
-import { useAuth } from '../context/AuthContext';
+import { getStaffAdminLandingRoute, useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 
 export function AuthGateModal() {
   const { loginModalOpen, closeLoginModal, signInWithGoogle, signInPreviewEmail, isPreviewMode } = useAuth();
   const { lang, t } = useLanguage();
+  const navigate = useNavigate();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +33,10 @@ export function AuthGateModal() {
     setBusy(true);
     setError(null);
     try {
-      await signInWithGoogle();
+      const profile = await signInWithGoogle();
+      if (profile && profile.role !== 'user') {
+        navigate(getStaffAdminLandingRoute(profile), { replace: true });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google Sign-In failed');
     } finally {

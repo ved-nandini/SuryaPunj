@@ -76,7 +76,14 @@ data class UserProfile(
     val staffPermissions: List<String> = emptyList(),
     val karmaDirectoryPaid: Boolean = false,
     val language: Language = Language.HI,
-    val createdAt: String = ""
+    val createdAt: String = "",
+    val phone: String? = null,
+    val state: String? = null,
+    val district: String? = null,
+    val city: String? = null,
+    val fullAddress: String? = null,
+    val interestedSegment: String? = null,
+    val onboardingCompleted: Boolean = false
 )
 
 data class CoreValueItem(

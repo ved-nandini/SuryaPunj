@@ -12,6 +12,16 @@ import { auth, db, googleProvider, isFirebaseConfigured, isMasterAdminEmail } fr
 import { stripUndefined, toIsoString } from '../lib/firestoreUtils';
 import type { AdminRoleAssignment, UserProfile, UserRole } from '../types/models';
 
+export interface OnboardingPayload {
+  displayName: string;
+  phone: string;
+  state: string;
+  district: string;
+  city: string;
+  fullAddress: string;
+  interestedSegment: string;
+}
+
 interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
@@ -19,12 +29,15 @@ interface AuthContextValue {
   loginModalOpen: boolean;
   openLoginModal: (onSuccess?: () => void) => void;
   closeLoginModal: () => void;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<UserProfile | null>;
   signInPreviewEmail: (email: string, displayName?: string) => void;
+  completeUserOnboarding: (payload: OnboardingPayload) => Promise<UserProfile>;
   refreshUserProfile: () => Promise<void>;
   signOut: () => Promise<void>;
+  needsOnboarding: boolean;
   isMasterAdmin: boolean;
   isKarmaAdmin: boolean;
+  isStaffOrAdmin: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -32,53 +45,183 @@ const DEMO_USER_KEY = 'suryapunj_demo_user';
 const LOCAL_USERS_KEY = 'suryapunj_users';
 const LOCAL_ROLE_ASSIGNMENTS_KEY = 'suryapunj_role_assignments';
 
-async function resolveUserProfileFromFirebase(fbUser: User): Promise<UserProfile> {
+const inFlightProfileResolutions = new Map<string, Promise<UserProfile>>();
+
+export function getStaffAdminLandingRoute(user: UserProfile | null): string {
+  if (!user) return '/';
+  const segments = user.assignedSegments || [];
+  if (user.role === 'master_admin' || segments.includes('all') || segments.includes('karma')) {
+    return '/karma/feed';
+  }
+  const firstSegment = segments.find((s) => Boolean(s && s.trim()));
+  if (firstSegment) {
+    return `/segment/${firstSegment}`;
+  }
+  return '/karma/feed';
+}
+
+export function isUserOnboardingRequired(user: UserProfile | null): boolean {
+  if (!user) return false;
+  if (user.role !== 'user' || isMasterAdminEmail(user.email)) return false;
+  return !(
+    user.onboardingCompleted &&
+    user.phone?.trim() &&
+    user.state?.trim() &&
+    user.district?.trim() &&
+    user.city?.trim() &&
+    user.fullAddress?.trim()
+  );
+}
+
+function mapRawUserDoc(raw: Record<string, unknown>, fbUid: string, fallbackEmail: string, fallbackName: string): UserProfile {
+  return {
+    uid: String(raw.uid || fbUid),
+    email: String(raw.email || fallbackEmail),
+    displayName: String(raw.displayName || fallbackName || 'सूर्यपुंज सदस्य'),
+    photoURL: typeof raw.photoURL === 'string' ? raw.photoURL : undefined,
+    role: (raw.role as UserRole) || 'user',
+    assignedSegments: Array.isArray(raw.assignedSegments) ? (raw.assignedSegments as string[]) : [],
+    segmentRoles: (raw.segmentRoles as Record<string, string>) || undefined,
+    staffPermissions: Array.isArray(raw.staffPermissions) ? (raw.staffPermissions as string[]) : undefined,
+    karmaDirectoryPaid: Boolean(raw.karmaDirectoryPaid),
+    language: raw.language === 'en' ? 'en' : 'hi',
+    createdAt: toIsoString(raw.createdAt),
+    phone: typeof raw.phone === 'string' ? raw.phone : undefined,
+    state: typeof raw.state === 'string' ? raw.state : undefined,
+    district: typeof raw.district === 'string' ? raw.district : undefined,
+    city: typeof raw.city === 'string' ? raw.city : undefined,
+    fullAddress: typeof raw.fullAddress === 'string' ? raw.fullAddress : undefined,
+    interestedSegment: typeof raw.interestedSegment === 'string' ? raw.interestedSegment : undefined,
+    onboardingCompleted: Boolean(raw.onboardingCompleted),
+  };
+}
+
+async function safeFetchRoleAssignment(email: string): Promise<{
+  found: boolean;
+  role: UserRole;
+  assignedSegments: string[];
+  segmentRoles?: Record<string, string>;
+  staffPermissions?: string[];
+}> {
+  if (!email) {
+    return { found: false, role: 'user', assignedSegments: [] };
+  }
+  try {
+    const roleSnap = await getDoc(doc(db!, 'roleAssignments', email));
+    if (roleSnap.exists()) {
+      const ra = roleSnap.data() as AdminRoleAssignment & {
+        segmentRoles?: Record<string, string>;
+        staffPermissions?: string[];
+      };
+      return {
+        found: true,
+        role: ra.role || 'user',
+        assignedSegments: Array.isArray(ra.assignedSegments) ? ra.assignedSegments : [],
+        segmentRoles: ra.segmentRoles,
+        staffPermissions: ra.staffPermissions,
+      };
+    }
+  } catch {
+    // Gracefully fall back to default user role if roleAssignments doc is unreadable
+  }
+  return { found: false, role: 'user', assignedSegments: [] };
+}
+
+function formatFirestoreAuthError(stage: string, err: unknown): Error {
+  const code = (err as { code?: string })?.code || '';
+  const rawMsg = err instanceof Error ? err.message : String(err);
+  if (code === 'permission-denied' || /insufficient permissions/i.test(rawMsg)) {
+    return new Error(
+      `Firebase permission error (${stage}). Ensure Firestore Rules are published and App Check is configured or unenforced for Cloud Firestore.`
+    );
+  }
+  return err instanceof Error ? err : new Error(rawMsg);
+}
+
+async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
   const email = (fbUser.email || '').trim().toLowerCase();
   const userRef = doc(db!, 'users', fbUser.uid);
-  const snap = await getDoc(userRef);
+
+  let snap;
+  try {
+    snap = await getDoc(userRef);
+  } catch (err) {
+    throw formatFirestoreAuthError(`users/${fbUser.uid} read`, err);
+  }
 
   const isMaster = isMasterAdminEmail(email);
 
-  let assignedRole: UserRole = 'user';
-  let assignedSegments: string[] = [];
-
-  if (isMaster) {
-    assignedRole = 'master_admin';
-    assignedSegments = ['all'];
-  } else if (email) {
-    const roleSnap = await getDoc(doc(db!, 'roleAssignments', email));
-    if (roleSnap.exists()) {
-      const ra = roleSnap.data() as AdminRoleAssignment;
-      assignedRole = ra.role;
-      assignedSegments = ra.assignedSegments || [];
-    }
-  }
-
   if (snap.exists()) {
-    const raw = snap.data() as Record<string, unknown>;
-    const existing: UserProfile = {
-      uid: String(raw.uid || fbUser.uid),
-      email: String(raw.email || email),
-      displayName: String(raw.displayName || fbUser.displayName || 'सूर्यपुंज सदस्य'),
-      photoURL: typeof raw.photoURL === 'string' ? raw.photoURL : undefined,
-      role: (raw.role as UserRole) || 'user',
-      assignedSegments: Array.isArray(raw.assignedSegments) ? (raw.assignedSegments as string[]) : [],
-      karmaDirectoryPaid: Boolean(raw.karmaDirectoryPaid),
-      language: raw.language === 'en' ? 'en' : 'hi',
-      createdAt: toIsoString(raw.createdAt),
-    };
+    const existing = mapRawUserDoc(
+      snap.data() as Record<string, unknown>,
+      fbUser.uid,
+      email,
+      fbUser.displayName || 'सूर्यपुंज सदस्य'
+    );
+
     if (isMaster && (existing.role !== 'master_admin' || !existing.assignedSegments.includes('all'))) {
-      await updateDoc(userRef, {
-        role: 'master_admin',
-        assignedSegments: ['all'],
-      });
+      try {
+        await updateDoc(userRef, {
+          role: 'master_admin',
+          assignedSegments: ['all'],
+        });
+      } catch {
+        // Keep local Master Admin elevation even if update is retried later
+      }
       return {
         ...existing,
         role: 'master_admin',
         assignedSegments: ['all'],
       };
     }
+
+    if (!isMaster && email) {
+      const resolved = await safeFetchRoleAssignment(email);
+      if (
+        resolved.found &&
+        (existing.role !== resolved.role ||
+          JSON.stringify(existing.assignedSegments) !== JSON.stringify(resolved.assignedSegments))
+      ) {
+        try {
+          await updateDoc(
+            userRef,
+            stripUndefined({
+              role: resolved.role,
+              assignedSegments: resolved.assignedSegments,
+              segmentRoles: resolved.segmentRoles,
+              staffPermissions: resolved.staffPermissions,
+            })
+          );
+        } catch {
+          // Ignore sync failure if rules prevent self-update without matching assignment
+        }
+        return {
+          ...existing,
+          role: resolved.role,
+          assignedSegments: resolved.assignedSegments,
+          segmentRoles: resolved.segmentRoles ?? existing.segmentRoles,
+          staffPermissions: resolved.staffPermissions ?? existing.staffPermissions,
+        };
+      }
+    }
+
     return existing;
+  }
+
+  let assignedRole: UserRole = 'user';
+  let assignedSegments: string[] = [];
+  let segmentRoles: Record<string, string> | undefined;
+  let staffPermissions: string[] | undefined;
+
+  if (isMaster) {
+    assignedRole = 'master_admin';
+    assignedSegments = ['all'];
+  } else if (email) {
+    const resolved = await safeFetchRoleAssignment(email);
+    assignedRole = resolved.role;
+    assignedSegments = resolved.assignedSegments;
+    segmentRoles = resolved.segmentRoles;
+    staffPermissions = resolved.staffPermissions;
   }
 
   const validPhotoUrl =
@@ -86,29 +229,52 @@ async function resolveUserProfileFromFirebase(fbUser: User): Promise<UserProfile
       ? fbUser.photoURL
       : undefined;
 
+  const fallbackName = (fbUser.displayName || email.split('@')[0] || 'सूर्यपुंज सदस्य').slice(0, 100);
+
   const createdPayload = stripUndefined({
     uid: fbUser.uid,
     email,
-    displayName: (fbUser.displayName || 'सूर्यपुंज सदस्य').slice(0, 100),
+    displayName: fallbackName,
     photoURL: validPhotoUrl,
     role: assignedRole,
     assignedSegments,
+    segmentRoles,
+    staffPermissions,
     karmaDirectoryPaid: false,
     language: 'hi',
     createdAt: serverTimestamp(),
   });
-  await setDoc(userRef, createdPayload);
+
+  try {
+    await setDoc(userRef, createdPayload);
+  } catch (err) {
+    throw formatFirestoreAuthError(`users/${fbUser.uid} create`, err);
+  }
+
   return {
     uid: fbUser.uid,
     email,
-    displayName: (fbUser.displayName || 'सूर्यपुंज सदस्य').slice(0, 100),
+    displayName: fallbackName,
     photoURL: validPhotoUrl,
     role: assignedRole,
     assignedSegments,
+    segmentRoles,
+    staffPermissions,
     karmaDirectoryPaid: false,
     language: 'hi',
     createdAt: new Date().toISOString(),
   };
+}
+
+function resolveUserProfileFromFirebase(fbUser: User): Promise<UserProfile> {
+  const existingPromise = inFlightProfileResolutions.get(fbUser.uid);
+  if (existingPromise) return existingPromise;
+
+  const promise = resolveUserProfileInternal(fbUser).finally(() => {
+    inFlightProfileResolutions.delete(fbUser.uid);
+  });
+  inFlightProfileResolutions.set(fbUser.uid, promise);
+  return promise;
 }
 
 function resolveLocalRoleForEmail(email: string): { role: UserRole; assignedSegments: string[] } {
@@ -166,6 +332,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const profile = await resolveUserProfileFromFirebase(fbUser);
         setUser(profile);
+      } catch (err) {
+        console.error('Auth state profile sync failed:', err);
       } finally {
         setLoading(false);
       }
@@ -196,23 +364,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPendingAction(null);
   };
 
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = async (): Promise<UserProfile | null> => {
     if (!isFirebaseConfigured || !auth || !googleProvider) {
       signInPreviewEmail('member@gmail.com', 'सूर्यपुंज सदस्य');
-      return;
+      return null;
     }
     try {
       const res = await signInWithPopup(auth, googleProvider);
       const profile = await resolveUserProfileFromFirebase(res.user);
       setUser(profile);
       finishPending();
+      return profile;
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request') {
         await signInWithRedirect(auth, googleProvider);
-      } else {
-        throw err;
+        return null;
       }
+      throw err;
     }
   };
 
@@ -240,6 +409,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       karmaDirectoryPaid: existing?.karmaDirectoryPaid || resolved.role !== 'user',
       language: existing?.language || 'hi',
       createdAt: existing?.createdAt || new Date().toISOString(),
+      phone: existing?.phone,
+      state: existing?.state,
+      district: existing?.district,
+      city: existing?.city,
+      fullAddress: existing?.fullAddress,
+      interestedSegment: existing?.interestedSegment,
+      onboardingCompleted: existing?.onboardingCompleted,
     };
 
     existingUsers[uid] = profile;
@@ -247,6 +423,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(DEMO_USER_KEY, JSON.stringify(profile));
     setUser(profile);
     finishPending();
+  };
+
+  const completeUserOnboarding = async (payload: OnboardingPayload): Promise<UserProfile> => {
+    if (!user) throw new Error('Not signed in');
+    const cleanUpdates = {
+      displayName: payload.displayName.trim().slice(0, 100),
+      phone: payload.phone.trim().slice(0, 20),
+      state: payload.state.trim().slice(0, 100),
+      district: payload.district.trim().slice(0, 100),
+      city: payload.city.trim().slice(0, 120),
+      fullAddress: payload.fullAddress.trim().slice(0, 500),
+      interestedSegment: payload.interestedSegment.trim().slice(0, 80),
+      onboardingCompleted: true,
+    };
+
+    const updated: UserProfile = {
+      ...user,
+      ...cleanUpdates,
+    };
+
+    if (isFirebaseConfigured && db) {
+      await updateDoc(doc(db, 'users', user.uid), cleanUpdates);
+    } else {
+      const existingUsersRaw = localStorage.getItem(LOCAL_USERS_KEY);
+      const existingUsers: Record<string, UserProfile> = existingUsersRaw ? JSON.parse(existingUsersRaw) : {};
+      existingUsers[user.uid] = updated;
+      localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(existingUsers));
+      localStorage.setItem(DEMO_USER_KEY, JSON.stringify(updated));
+    }
+
+    setUser(updated);
+    return updated;
   };
 
   const refreshUserProfile = async () => {
@@ -276,6 +484,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isMasterAdmin ||
     (user?.role === 'admin' &&
       (user.assignedSegments.includes('karma') || user.assignedSegments.includes('all')));
+  const isStaffOrAdmin =
+    isMasterAdmin || user?.role === 'admin' || user?.role === 'staff';
+  const needsOnboarding = isUserOnboardingRequired(user);
 
   return (
     <AuthContext.Provider
@@ -288,10 +499,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         closeLoginModal,
         signInWithGoogle,
         signInPreviewEmail,
+        completeUserOnboarding,
         refreshUserProfile,
         signOut,
+        needsOnboarding,
         isMasterAdmin,
         isKarmaAdmin,
+        isStaffOrAdmin,
       }}
     >
       {children}

@@ -1,6 +1,8 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AuthGateModal } from './components/AuthGateModal';
-import { AuthProvider } from './context/AuthContext';
+import { UserOnboardingModal } from './components/UserOnboardingModal';
+import { AuthProvider, getStaffAdminLandingRoute, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { KarmaLayout } from './layouts/KarmaLayout';
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
@@ -10,15 +12,43 @@ import { KarmaFeedPage } from './pages/karma/KarmaFeedPage';
 import { KarmaFormsPage } from './pages/karma/KarmaFormsPage';
 import { KarmaVideosPage } from './pages/karma/KarmaVideosPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { SegmentWorkspacePage } from './pages/SegmentWorkspacePage';
+
+function RoleAutoRouter() {
+  const { user, loading, isStaffOrAdmin } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const autoRoutedUidRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (loading || !user) {
+      if (!user) autoRoutedUidRef.current = null;
+      return;
+    }
+    if (!isStaffOrAdmin) return;
+    if (autoRoutedUidRef.current === user.uid) return;
+    autoRoutedUidRef.current = user.uid;
+
+    if (location.pathname === '/') {
+      navigate(getStaffAdminLandingRoute(user), { replace: true });
+    }
+  }, [loading, user, isStaffOrAdmin, location.pathname, navigate]);
+
+  return null;
+}
 
 export function App() {
   return (
     <LanguageProvider>
       <AuthProvider>
         <BrowserRouter>
+          <RoleAutoRouter />
           <AuthGateModal />
+          <UserOnboardingModal />
           <Routes>
             <Route path="/" element={<HomePage />} />
+
+            <Route path="/segment/:segmentId" element={<SegmentWorkspacePage />} />
 
             <Route path="/karma" element={<KarmaLayout />}>
               <Route index element={<Navigate to="/karma/feed" replace />} />

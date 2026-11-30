@@ -182,7 +182,9 @@ service cloud.firestore {
       let allowed = [
         'uid', 'email', 'displayName', 'photoURL', 'role',
         'assignedSegments', 'segmentRoles', 'staffPermissions',
-        'karmaDirectoryPaid', 'language', 'createdAt'
+        'karmaDirectoryPaid', 'language', 'createdAt',
+        'phone', 'state', 'district', 'city', 'fullAddress',
+        'interestedSegment', 'onboardingCompleted'
       ];
       let required = [
         'uid', 'email', 'displayName', 'role',
@@ -203,7 +205,14 @@ service cloud.firestore {
         (!('staffPermissions' in data) || (data.staffPermissions is list && data.staffPermissions.size() <= 20)) &&
         data.karmaDirectoryPaid is bool &&
         data.language in ['hi', 'en'] &&
-        isValidTimestamp(data.createdAt);
+        isValidTimestamp(data.createdAt) &&
+        (!('phone' in data) || isBoundedString(data.phone, 10, 20)) &&
+        (!('state' in data) || isNonEmptyString(data.state, 100)) &&
+        (!('district' in data) || isNonEmptyString(data.district, 100)) &&
+        (!('city' in data) || isNonEmptyString(data.city, 120)) &&
+        (!('fullAddress' in data) || isNonEmptyString(data.fullAddress, 500)) &&
+        (!('interestedSegment' in data) || isNonEmptyString(data.interestedSegment, 80)) &&
+        (!('onboardingCompleted' in data) || data.onboardingCompleted is bool);
     }
 
     function hasMatchingRoleAssignment() {
@@ -498,7 +507,11 @@ service cloud.firestore {
         (
           (
             isOwner(uid) &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'language'])
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'language',
+              'phone', 'state', 'district', 'city', 'fullAddress',
+              'interestedSegment', 'onboardingCompleted'
+            ])
           ) ||
           (
             isOwner(uid) &&
