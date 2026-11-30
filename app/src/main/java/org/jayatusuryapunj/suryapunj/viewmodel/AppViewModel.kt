@@ -87,21 +87,26 @@ data class AppUiState(
     val attendanceSuccessMessage: String? = null,
     val adminBannerMessage: String? = null,
     val errorMessage: String? = null,
-    val busy: Boolean = false
+    val busy: Boolean = false,
+    val viewAsRole: UserRole? = null
 ) {
     val strings: AppStrings get() = Translations.forLanguage(lang)
-    val isMasterAdmin: Boolean
+    val realIsMasterAdmin: Boolean
         get() = user?.role == UserRole.MASTER_ADMIN || FirestoreSuryaPunjRepository.isMasterAdminEmail(user?.email)
+    val effectiveRole: UserRole
+        get() = if (realIsMasterAdmin && viewAsRole != null) viewAsRole else (user?.role ?: UserRole.USER)
+    val isMasterAdmin: Boolean
+        get() = effectiveRole == UserRole.MASTER_ADMIN
     val isAnyAdmin: Boolean
-        get() = isMasterAdmin || user?.role == UserRole.ADMIN
+        get() = isMasterAdmin || effectiveRole == UserRole.ADMIN
     val isStaff: Boolean
-        get() = user?.role == UserRole.STAFF
+        get() = effectiveRole == UserRole.STAFF
     val isStaffOrAdmin: Boolean
         get() = isAnyAdmin || isStaff
     val isKarmaAdmin: Boolean
         get() = isMasterAdmin || (
-            user?.role == UserRole.ADMIN &&
-                (user.assignedSegments.contains("karma") || user.assignedSegments.contains("all"))
+            effectiveRole == UserRole.ADMIN &&
+                (realIsMasterAdmin || user?.assignedSegments?.contains("karma") == true || user?.assignedSegments?.contains("all") == true)
             )
     val isDirectoryUnlocked: Boolean
         get() = (user?.karmaDirectoryPaid == true) || isKarmaAdmin
@@ -109,7 +114,7 @@ data class AppUiState(
     val needsOnboarding: Boolean
         get() {
             val u = user ?: return false
-            if (isStaffOrAdmin || u.role != UserRole.USER) return false
+            if (realIsMasterAdmin || isStaffOrAdmin || u.role != UserRole.USER) return false
             return !(
                 u.onboardingCompleted &&
                     !u.phone.isNullOrBlank() &&
@@ -391,6 +396,7 @@ class KarmaPortalViewModel(
     private val _transient = MutableStateFlow(PortalTransientUi())
     private val _lang = MutableStateFlow(repository.getSavedLanguage())
     private val _bootstrapReady = MutableStateFlow(false)
+    private val _viewAsRole = MutableStateFlow<UserRole?>(null)
 
     init {
         viewModelScope.launch {
@@ -522,9 +528,12 @@ class KarmaPortalViewModel(
         coreDataFlow,
         secondaryDataFlow,
         _lang,
-        _transient
-    ) { core, secondary, lang, ui ->
+        _transient,
+        _viewAsRole
+    ) { core, secondary, lang, ui, viewAs ->
         val (payments, roles, attendance) = secondary
+        val isRealMaster = core.user?.role == UserRole.MASTER_ADMIN ||
+            FirestoreSuryaPunjRepository.isMasterAdminEmail(core.user?.email ?: firebaseUser.email)
         AppUiState(
             loading = !_bootstrapReady.value,
             lang = lang,
@@ -541,7 +550,8 @@ class KarmaPortalViewModel(
             attendanceSuccessMessage = ui.attendanceSuccessMessage,
             adminBannerMessage = ui.adminBannerMessage,
             errorMessage = ui.errorMessage,
-            busy = ui.busy
+            busy = ui.busy,
+            viewAsRole = if (isRealMaster) viewAs else null
         )
     }.stateIn(
         scope = viewModelScope,
@@ -557,6 +567,12 @@ class KarmaPortalViewModel(
         viewModelScope.launch {
             repository.updateUserLanguage(language)
         }
+    }
+
+    fun setMasterViewAsRole(role: UserRole?) {
+        val current = uiState.value
+        if (!current.realIsMasterAdmin) return
+        _viewAsRole.value = if (role == UserRole.MASTER_ADMIN) null else role
     }
 
     fun clearSubmissionSuccess() {

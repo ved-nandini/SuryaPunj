@@ -58,11 +58,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.jayatusuryapunj.suryapunj.R
 import org.jayatusuryapunj.suryapunj.model.AttendanceType
+import org.jayatusuryapunj.suryapunj.model.FeedTag
 import org.jayatusuryapunj.suryapunj.model.GeneralEnquiryDetails
 import org.jayatusuryapunj.suryapunj.model.Language
 import org.jayatusuryapunj.suryapunj.model.MatrimonialDetails
+import org.jayatusuryapunj.suryapunj.model.ModerationStatus
 import org.jayatusuryapunj.suryapunj.model.SamajGauravDetails
 import org.jayatusuryapunj.suryapunj.model.StudentAwardDetails
+import org.jayatusuryapunj.suryapunj.model.UserRole
 import org.jayatusuryapunj.suryapunj.model.VideoSourceType
 import org.jayatusuryapunj.suryapunj.ui.components.SuryaTopBar
 import org.jayatusuryapunj.suryapunj.ui.components.sansthaDotPatternBackground
@@ -107,6 +110,29 @@ fun KarmaShellScreen(
         fallbackPhotoUri: Uri?,
         notes: String
     ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onSetViewAsRole: (UserRole?) -> Unit = {},
+    onVerifyPayment: (String, ModerationStatus) -> Unit = { _, _ -> },
+    onModerateSubmission: (String, ModerationStatus) -> Unit = { _, _ -> },
+    onModerateVideo: (String, ModerationStatus) -> Unit = { _, _ -> },
+    onCreatePost: (
+        titleHi: String,
+        titleEn: String,
+        bodyHi: String,
+        bodyEn: String,
+        tag: FeedTag,
+        location: String,
+        pinned: Boolean,
+        imageUri: Uri?
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onSaveMasterConfig: (upiId: String, feeInr: Int, qrUri: Uri?) -> Unit = { _, _, _ -> },
+    onSaveRole: (
+        email: String,
+        role: UserRole,
+        assignedSegments: List<String>,
+        segmentRoles: Map<String, String>,
+        staffPermissions: List<String>
+    ) -> Unit = { _, _, _, _, _ -> },
+    onDeleteRole: (String) -> Unit = {},
     onOpenAiAssistant: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(KarmaTab.FEED) }
@@ -363,6 +389,14 @@ fun KarmaShellScreen(
                             uiState = uiState,
                             onOpenAdmin = { onOpenAdmin(AdminTab.STAFF) },
                             onOpenSegment = onOpenSegment,
+                            onSetViewAsRole = onSetViewAsRole,
+                            onVerifyPayment = onVerifyPayment,
+                            onModerateSubmission = onModerateSubmission,
+                            onModerateVideo = onModerateVideo,
+                            onCreatePost = onCreatePost,
+                            onSaveMasterConfig = onSaveMasterConfig,
+                            onSaveRole = onSaveRole,
+                            onDeleteRole = onDeleteRole,
                             onSubmitStaffAttendance = onSubmitStaffAttendance,
                             onClearAttendanceNotice = onClearAttendanceNotice,
                             onSignOut = onSignOut,

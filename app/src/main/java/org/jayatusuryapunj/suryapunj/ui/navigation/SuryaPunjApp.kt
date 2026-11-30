@@ -323,6 +323,14 @@ private fun AuthenticatedPortalShell(
                 onSubmitEnquiry = portalViewModel::submitEnquiryForm,
                 onSubmitPayment = portalViewModel::submitDirectoryPayment,
                 onSubmitStaffAttendance = portalViewModel::submitStaffAttendance,
+                onSetViewAsRole = portalViewModel::setMasterViewAsRole,
+                onVerifyPayment = { id, status -> portalViewModel.verifyPayment(id, status) },
+                onModerateSubmission = portalViewModel::moderateSubmission,
+                onModerateVideo = portalViewModel::moderateVideo,
+                onCreatePost = portalViewModel::createFeedPost,
+                onSaveMasterConfig = portalViewModel::updateMasterConfig,
+                onSaveRole = portalViewModel::saveRoleAssignment,
+                onDeleteRole = portalViewModel::deleteRoleAssignment,
                 onOpenAiAssistant = onOpenAiAssistant
             )
         }

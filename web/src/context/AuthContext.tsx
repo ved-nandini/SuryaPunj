@@ -35,6 +35,10 @@ interface AuthContextValue {
   refreshUserProfile: () => Promise<void>;
   signOut: () => Promise<void>;
   needsOnboarding: boolean;
+  realIsMasterAdmin: boolean;
+  effectiveRole: UserRole;
+  viewAsRole: UserRole | null;
+  setViewAsRole: (role: UserRole | null) => void;
   isMasterAdmin: boolean;
   isKarmaAdmin: boolean;
   isStaffOrAdmin: boolean;
@@ -300,6 +304,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState<boolean>(true);
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const [viewAsRoleState, setViewAsRoleState] = useState<UserRole | null>(null);
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth || !db) {
@@ -476,17 +481,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await firebaseSignOut(auth);
     }
     localStorage.removeItem(DEMO_USER_KEY);
+    setViewAsRoleState(null);
     setUser(null);
   };
 
-  const isMasterAdmin = user?.role === 'master_admin' || isMasterAdminEmail(user?.email);
+  const realIsMasterAdmin = user?.role === 'master_admin' || isMasterAdminEmail(user?.email);
+  const viewAsRole = realIsMasterAdmin ? viewAsRoleState : null;
+  const effectiveRole: UserRole = viewAsRole ?? (user?.role || 'user');
+
+  const setViewAsRole = (role: UserRole | null) => {
+    if (!realIsMasterAdmin) return;
+    setViewAsRoleState(role === 'master_admin' ? null : role);
+  };
+
+  const isMasterAdmin = effectiveRole === 'master_admin';
   const isKarmaAdmin =
-    isMasterAdmin ||
-    (user?.role === 'admin' &&
-      (user.assignedSegments.includes('karma') || user.assignedSegments.includes('all')));
+    effectiveRole === 'master_admin' ||
+    (effectiveRole === 'admin' &&
+      (realIsMasterAdmin ||
+        Boolean(user?.assignedSegments.includes('karma') || user?.assignedSegments.includes('all'))));
   const isStaffOrAdmin =
-    isMasterAdmin || user?.role === 'admin' || user?.role === 'staff';
-  const needsOnboarding = isUserOnboardingRequired(user);
+    effectiveRole === 'master_admin' || effectiveRole === 'admin' || effectiveRole === 'staff';
+  const needsOnboarding = realIsMasterAdmin ? false : isUserOnboardingRequired(user);
 
   return (
     <AuthContext.Provider
@@ -503,6 +519,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         refreshUserProfile,
         signOut,
         needsOnboarding,
+        realIsMasterAdmin,
+        effectiveRole,
+        viewAsRole,
+        setViewAsRole,
         isMasterAdmin,
         isKarmaAdmin,
         isStaffOrAdmin,
