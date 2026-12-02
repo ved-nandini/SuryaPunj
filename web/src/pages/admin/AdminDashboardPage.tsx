@@ -614,7 +614,7 @@ export function AdminDashboardPage() {
                   className="space-y-3 rounded-3xl border border-amber-200 bg-white p-5 shadow-sm"
                 >
                   <h3 className="text-sm font-extrabold text-slate-900">
-                    {lang === 'hi' ? 'कर्मा होम फीड पर नई पोस्ट डालें' : 'Publish New Karma Feed Post'}
+                    {lang === 'hi' ? 'कर्म होम फीड पर नई पोस्ट डालें' : 'Publish New Karm Feed Post'}
                   </h3>
 
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -845,7 +845,7 @@ export function AdminDashboardPage() {
                       disabled={roleType === 'master_admin'}
                       className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500 disabled:opacity-50"
                     >
-                      <option value="karma">कर्मा (Karma)</option>
+                      <option value="karma">कर्म (Karm)</option>
                       {OTHER_SEGMENTS.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.nameHi}
