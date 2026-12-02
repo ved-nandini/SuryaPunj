@@ -1,5 +1,7 @@
 const { describe, it, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
+const firebase = require("firebase/compat/app");
+require("firebase/compat/firestore");
 const {
   initializeTestEnvironment,
   assertSucceeds,
@@ -10,6 +12,7 @@ const PROJECT_ID = "demo-no-project";
 const DATABASE_ID = "ai-studio-android-suryapun-27cb0042-77b2-435b-9ec8-049148b7688d";
 
 const pastDate = () => new Date(Date.now() - 1000);
+const serverTs = () => firebase.firestore.FieldValue.serverTimestamp();
 const SAMPLE_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==";
 
 let testEnv;
@@ -1019,6 +1022,351 @@ describe("SuryaPunj Firestore Security Rules", () => {
       karmaAdmin.collection("karmaSubmissions").doc("seed-pending").update({
         refCode: "TAMPERED",
         matrimonial: baseMatrimonial,
+      })
+    );
+  });
+
+  it("allows tightly constrained unauthenticated /register guest create on karmaSubmissions, blocks read/update/delete & spoofing, and allows Master Admin matrimonial refreshExisting updates", async () => {
+    const guest = dbFor(testEnv.unauthenticatedContext());
+    const master = dbFor(
+      testEnv.authenticatedContext("master-uid", {
+        email: "breakingnewswala.com@gmail.com",
+        email_verified: true,
+      })
+    );
+    const alice = dbFor(
+      testEnv.authenticatedContext("alice-uid", {
+        email: "alice@example.com",
+        email_verified: true,
+      })
+    );
+
+    const guestMatrimonial = {
+      submittedByRelation: "father",
+      gender: "groom",
+      candidateName: "गौरव सिंह परिहार",
+      dobOrAge: "12/04/1999",
+      height: "5.8 फीट",
+      complexion: "गोरा",
+      education: "B.Tech",
+      occupation: "Software Engineer",
+      gotraOrKul: "परिहार",
+      mamaGotra: "बैस",
+      monthlyIncome: "₹ 75,000",
+      fatherName: "श्री राजेंद्र सिंह परिहार",
+      motherName: "श्रीमती सुनीता परिहार",
+      cityState: "बुरहानपुर, म.प्र.",
+      contactPhone: "9827000111",
+      about: "संयुक्त परिवार",
+      photoUrl: SAMPLE_DATA_URI,
+    };
+
+    // 1. Public guest create ALLOWED for matrimonial with compressed data:image/... photoUrl
+    await assertSucceeds(
+      guest.collection("karmaSubmissions").doc("guest-mat-1").set({
+        refCode: "JSP-MAT-8001",
+        formType: "matrimonial",
+        submittedByUid: "public-guest",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "गौरव सिंह परिहार",
+        status: "pending",
+        createdAt: serverTs(),
+        matrimonial: guestMatrimonial,
+      })
+    );
+
+    // 2. Public guest create ALLOWED for matrimonial with https:// photoUrl and near-400KB data URI
+    const largeValidDataUri = "data:image/jpeg;base64," + "A".repeat(400000);
+    await assertSucceeds(
+      guest.collection("karmaSubmissions").doc("guest-mat-2").set({
+        refCode: "JSP-MAT-8002",
+        formType: "matrimonial",
+        submittedByUid: "public-guest",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "गौरव सिंह परिहार",
+        status: "pending",
+        createdAt: serverTs(),
+        matrimonial: {
+          ...guestMatrimonial,
+          photoUrl: largeValidDataUri,
+        },
+      })
+    );
+    await assertSucceeds(
+      guest.collection("karmaSubmissions").doc("guest-mat-3").set({
+        refCode: "JSP-MAT-8003",
+        formType: "matrimonial",
+        submittedByUid: "public-guest",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "गौरव सिंह परिहार",
+        status: "pending",
+        createdAt: serverTs(),
+        matrimonial: {
+          ...guestMatrimonial,
+          photoUrl: "https://example.com/photos/gaurav.jpg",
+        },
+      })
+    );
+
+    // 3. Public guest create ALLOWED for enquiry, meritorious_student, and samaj_gaurav
+    await assertSucceeds(
+      guest.collection("karmaSubmissions").doc("guest-enq-1").set({
+        refCode: "JSP-ENQ-8004",
+        formType: "enquiry",
+        submittedByUid: "public-guest",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "रमेश सिंह",
+        status: "pending",
+        createdAt: serverTs(),
+        enquiry: {
+          fullName: "रमेश सिंह",
+          phone: "9827000222",
+          city: "शाहपुर",
+          interest: "सम्मेलन सहयोग / स्वयंसेवक",
+          message: "मैं सम्मेलन में स्वयंसेवक के रूप में जुड़ना चाहता हूँ।",
+        },
+      })
+    );
+    await assertSucceeds(
+      guest.collection("karmaSubmissions").doc("guest-stu-1").set({
+        refCode: "JSP-EDU-8005",
+        formType: "meritorious_student",
+        submittedByUid: "public-guest",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "आदित्य ठाकुर",
+        status: "pending",
+        createdAt: serverTs(),
+        studentAward: {
+          studentName: "आदित्य ठाकुर",
+          className: "12th",
+          percentage: 91.2,
+          schoolName: "Surya Punj Educational Academy",
+          district: "बुरहानपुर",
+          parentName: "श्री सुरेश ठाकुर",
+          contactPhone: "9827000333",
+          marksheetUrl: SAMPLE_DATA_URI,
+        },
+      })
+    );
+    await assertSucceeds(
+      guest.collection("karmaSubmissions").doc("guest-grv-1").set({
+        refCode: "JSP-GRV-8006",
+        formType: "samaj_gaurav",
+        submittedByUid: "public-guest",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "डॉ. वीरेंद्र सिंह",
+        status: "pending",
+        createdAt: serverTs(),
+        samajGaurav: {
+          nomineeName: "डॉ. वीरेंद्र सिंह",
+          field: "शिक्षा एवं समाज सेवा",
+          district: "बुरहानपुर",
+          achievements: "ग्रामीण क्षेत्र में निःशुल्क शिक्षा एवं स्वास्थ्य शिविर आयोजन।",
+          contactPhone: "9827000444",
+        },
+      })
+    );
+
+    // 4. Public guest create DENIED for status == 'approved' or 'rejected'
+    await assertFails(
+      guest.collection("karmaSubmissions").doc("guest-bad-status").set({
+        refCode: "JSP-MAT-8010",
+        formType: "matrimonial",
+        submittedByUid: "public-guest",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "गौरव",
+        status: "approved",
+        createdAt: serverTs(),
+        matrimonial: guestMatrimonial,
+      })
+    );
+    await assertFails(
+      guest.collection("karmaSubmissions").doc("guest-bad-status-2").set({
+        refCode: "JSP-ENQ-8011",
+        formType: "enquiry",
+        submittedByUid: "public-guest",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "रमेश",
+        status: "rejected",
+        createdAt: serverTs(),
+        enquiry: {
+          fullName: "रमेश",
+          phone: "9827000222",
+          city: "शाहपुर",
+          interest: "स्वयंसेवक",
+          message: "संदेश",
+        },
+      })
+    );
+
+    // 5. Public guest create DENIED for spoofed uid / spoofed email / adminNote / backdated createdAt
+    await assertFails(
+      guest.collection("karmaSubmissions").doc("guest-spoof-uid").set({
+        refCode: "JSP-ENQ-8012",
+        formType: "enquiry",
+        submittedByUid: "alice-uid",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "Spoof",
+        status: "pending",
+        createdAt: serverTs(),
+        enquiry: {
+          fullName: "Spoof",
+          phone: "9827000222",
+          city: "Indore",
+          interest: "Test",
+          message: "Spoof uid",
+        },
+      })
+    );
+    await assertFails(
+      guest.collection("karmaSubmissions").doc("guest-spoof-email").set({
+        refCode: "JSP-ENQ-8013",
+        formType: "enquiry",
+        submittedByUid: "public-guest",
+        submittedByEmail: "alice@example.com",
+        submittedByName: "Spoof",
+        status: "pending",
+        createdAt: serverTs(),
+        enquiry: {
+          fullName: "Spoof",
+          phone: "9827000222",
+          city: "Indore",
+          interest: "Test",
+          message: "Spoof email",
+        },
+      })
+    );
+    await assertFails(
+      guest.collection("karmaSubmissions").doc("guest-admin-note").set({
+        refCode: "JSP-ENQ-8014",
+        formType: "enquiry",
+        submittedByUid: "public-guest",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "Note Inject",
+        status: "pending",
+        adminNote: "Auto verified",
+        createdAt: serverTs(),
+        enquiry: {
+          fullName: "Note Inject",
+          phone: "9827000222",
+          city: "Indore",
+          interest: "Test",
+          message: "Inject adminNote",
+        },
+      })
+    );
+    await assertFails(
+      guest.collection("karmaSubmissions").doc("guest-past-ts").set({
+        refCode: "JSP-ENQ-8015",
+        formType: "enquiry",
+        submittedByUid: "public-guest",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "Past Date",
+        status: "pending",
+        createdAt: pastDate(),
+        enquiry: {
+          fullName: "Past Date",
+          phone: "9827000222",
+          city: "Indore",
+          interest: "Test",
+          message: "Backdated createdAt",
+        },
+      })
+    );
+
+    // 6. Public guest matrimonial create DENIED when photoUrl is missing, empty, SVG, oversized, or internal path
+    const { photoUrl: _omitPhoto, ...matrimonialWithoutPhoto } = guestMatrimonial;
+    await assertFails(
+      guest.collection("karmaSubmissions").doc("guest-no-photo").set({
+        refCode: "JSP-MAT-8016",
+        formType: "matrimonial",
+        submittedByUid: "public-guest",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "No Photo",
+        status: "pending",
+        createdAt: serverTs(),
+        matrimonial: matrimonialWithoutPhoto,
+      })
+    );
+    for (const badPhoto of [
+      "",
+      "directory-photos/sno-002.jpg",
+      "data:image/svg+xml;base64,PHN2Zz4=",
+      "javascript:alert(1)",
+      "data:image/jpeg;base64," + "A".repeat(460000),
+    ]) {
+      await assertFails(
+        guest.collection("karmaSubmissions").doc("guest-bad-photo").set({
+          refCode: "JSP-MAT-8017",
+          formType: "matrimonial",
+          submittedByUid: "public-guest",
+          submittedByEmail: "guest-signup@suryapunj.org",
+          submittedByName: "Bad Photo",
+          status: "pending",
+          createdAt: serverTs(),
+          matrimonial: {
+            ...guestMatrimonial,
+            photoUrl: badPhoto,
+          },
+        })
+      );
+    }
+
+    // 7. Public guest read (get & list), update, and delete strictly DENIED (even on own guest doc)
+    await assertFails(guest.collection("karmaSubmissions").doc("guest-mat-1").get());
+    await assertFails(
+      guest.collection("karmaSubmissions").where("submittedByUid", "==", "public-guest").get()
+    );
+    await assertFails(
+      guest.collection("karmaSubmissions").doc("guest-mat-1").update({
+        status: "approved",
+      })
+    );
+    await assertFails(
+      guest.collection("karmaSubmissions").doc("guest-mat-1").update({
+        matrimonial: { ...guestMatrimonial, candidateName: "Tampered" },
+      })
+    );
+    await assertFails(guest.collection("karmaSubmissions").doc("guest-mat-1").delete());
+
+    // 8. Signed-in user CANNOT spoof public-guest uid/email
+    await assertFails(
+      alice.collection("karmaSubmissions").doc("alice-spoof-guest").set({
+        refCode: "JSP-ENQ-8018",
+        formType: "enquiry",
+        submittedByUid: "public-guest",
+        submittedByEmail: "guest-signup@suryapunj.org",
+        submittedByName: "Alice",
+        status: "pending",
+        createdAt: serverTs(),
+        enquiry: {
+          fullName: "Alice",
+          phone: "9827000555",
+          city: "Indore",
+          interest: "Test",
+          message: "Spoof guest while signed in",
+        },
+      })
+    );
+
+    // 9. Master Admin CAN update existing karmaSubmissions/{docId} with { matrimonial: ... } (refreshExisting sync)
+    await assertSucceeds(
+      master.collection("karmaSubmissions").doc("guest-mat-1").update({
+        matrimonial: {
+          ...guestMatrimonial,
+          serialNo: "98",
+          contactPhone: "9424018069, 8871339540, 9589499393",
+          photoUrl: SAMPLE_DATA_URI,
+        },
+      })
+    );
+    await assertSucceeds(
+      master.collection("karmaSubmissions").doc("guest-mat-1").update({
+        matrimonial: {
+          ...guestMatrimonial,
+          serialNo: "98",
+          photoUrl: "directory-photos/sno-098.jpg",
+        },
       })
     );
   });

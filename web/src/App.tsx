@@ -12,6 +12,7 @@ import { KarmaFeedPage } from './pages/karma/KarmaFeedPage';
 import { KarmaFormsPage } from './pages/karma/KarmaFormsPage';
 import { KarmaVideosPage } from './pages/karma/KarmaVideosPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { PublicRegisterPage } from './pages/PublicRegisterPage';
 import { SegmentWorkspacePage } from './pages/SegmentWorkspacePage';
 
 function RoleAutoRouter() {
@@ -47,6 +48,8 @@ export function App() {
           <UserOnboardingModal />
           <Routes>
             <Route path="/" element={<HomePage />} />
+            <Route path="/register" element={<PublicRegisterPage />} />
+            <Route path="/signup" element={<Navigate to="/register" replace />} />
 
             <Route path="/segment/:segmentId" element={<SegmentWorkspacePage />} />
 

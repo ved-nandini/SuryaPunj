@@ -35,15 +35,18 @@ export function MasterSpreadsheetImportBox({
     setSyncingSeed(true);
     setMessage(null);
     try {
-      const res = await syncDirectoryDatasetToFirestore({
-        uid: user.uid,
-        email: user.email,
-        displayName: user.displayName,
-      });
+      const res = await syncDirectoryDatasetToFirestore(
+        {
+          uid: user.uid,
+          email: user.email,
+          displayName: user.displayName,
+        },
+        { refreshExisting: true }
+      );
       setMessage(
         lang === 'hi'
-          ? `${res.total} में से ${res.createdCount} नए रिकॉर्ड्स डेटाबेस में सिंक हुए (${res.skippedCount} पहले से मौजूद थे)।`
-          : `Synced ${res.createdCount} new directory records to Firestore (${res.skippedCount} already existed out of ${res.total}).`
+          ? `${res.total} में से ${res.createdCount} नए व ${res.updatedCount} रिकॉर्ड्स अपडेट हुए (कस्टम फ़ोटो सुरक्षित रहे)।`
+          : `Synced ${res.createdCount} created and ${res.updatedCount} updated records (${res.skippedCount} unchanged out of ${res.total}).`
       );
       await onImported();
     } catch (err) {

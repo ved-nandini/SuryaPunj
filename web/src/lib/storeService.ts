@@ -30,7 +30,7 @@ import type {
   UserProfile,
   UserRole,
 } from '../types/models';
-import { db, hasStorageBucket, isFirebaseConfigured, storage } from './firebase';
+import { auth, db, hasStorageBucket, isFirebaseConfigured, storage } from './firebase';
 import { stripUndefined, toIsoString } from './firestoreUtils';
 
 const DRAWABLE_MEDIA_MAP: Record<string, string> = {
@@ -261,6 +261,21 @@ export async function fileToUploadUrl(file: File, storagePath: string): Promise<
     });
   }
   return URL.createObjectURL(file);
+}
+
+export async function uploadPublicOrUserRegistrationMedia(
+  file: File,
+  storagePath?: string
+): Promise<string> {
+  if (auth?.currentUser && isFirebaseConfigured && hasStorageBucket && storage && storagePath) {
+    const storageRef = ref(storage, storagePath);
+    await uploadBytes(storageRef, file);
+    return await getDownloadURL(storageRef);
+  }
+  if (file.type.startsWith('image/')) {
+    return await compressImageToDataUrl(file);
+  }
+  throw new Error('Only image files are supported for registration media uploads.');
 }
 
 // --- Config ---
@@ -616,21 +631,47 @@ export async function importMatrimonialEntriesBatch(
   return createdRecords;
 }
 
-export async function syncDirectoryDatasetToFirestore(syncedBy: {
-  uid: string;
-  email: string;
-  displayName: string;
-}): Promise<{ createdCount: number; skippedCount: number; total: number }> {
+export async function syncDirectoryDatasetToFirestore(
+  syncedBy: {
+    uid: string;
+    email: string;
+    displayName: string;
+  },
+  options?: { refreshExisting?: boolean }
+): Promise<{ createdCount: number; updatedCount: number; skippedCount: number; total: number }> {
+  const refreshExisting = Boolean(options?.refreshExisting);
   if (!isFirebaseConfigured || !db) {
     const existing = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
-    const existingIds = new Set(existing.map((s) => s.id));
-    const missing = SAMMELAN_DIRECTORY_2026.filter((e) => !existingIds.has(e.id));
-    if (missing.length > 0) {
-      writeLocal(LOCAL_KEYS.submissions, [...existing, ...missing]);
+    const byId = new Map(existing.map((s) => [s.id, s]));
+    const nextList = [...existing];
+    let createdCount = 0;
+    let updatedCount = 0;
+
+    for (const rec of SAMMELAN_DIRECTORY_2026) {
+      const cur = byId.get(rec.id);
+      if (!cur) {
+        nextList.push(rec);
+        createdCount++;
+      } else if (refreshExisting && rec.matrimonial) {
+        const curPhoto = cur.matrimonial?.photoUrl?.trim();
+        const keepCustom =
+          Boolean(curPhoto) &&
+          (/^https?:\/\//i.test(curPhoto!) || /^data:image\//i.test(curPhoto!));
+        const merged: MatrimonialDetails = {
+          ...cur.matrimonial,
+          ...rec.matrimonial,
+          photoUrl: keepCustom ? curPhoto : rec.matrimonial.photoUrl,
+        };
+        const idx = nextList.findIndex((s) => s.id === rec.id);
+        if (idx >= 0) nextList[idx] = { ...cur, matrimonial: merged };
+        updatedCount++;
+      }
     }
+    writeLocal(LOCAL_KEYS.submissions, nextList);
     return {
-      createdCount: missing.length,
-      skippedCount: SAMMELAN_DIRECTORY_2026.length - missing.length,
+      createdCount,
+      updatedCount,
+      skippedCount: SAMMELAN_DIRECTORY_2026.length - createdCount - updatedCount,
       total: SAMMELAN_DIRECTORY_2026.length,
     };
   }
@@ -639,42 +680,71 @@ export async function syncDirectoryDatasetToFirestore(syncedBy: {
   const existingSnap = await getDocs(
     query(collection(firestore, 'karmaSubmissions'), where('formType', '==', 'matrimonial'))
   );
-  const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+  const existingById = new Map(
+    existingSnap.docs.map((d) => [d.id, d.data() as Record<string, unknown>])
+  );
   const existingRefs = new Set(existingSnap.docs.map((d) => String(d.data().refCode || '')));
 
-  const toCreate = SAMMELAN_DIRECTORY_2026.filter(
-    (entry) => !existingIds.has(entry.id) && !existingRefs.has(entry.refCode)
-  );
+  const toWrite: { rec: KarmaSubmission; mode: 'create' | 'update'; existingPhoto?: string }[] = [];
+  for (const entry of SAMMELAN_DIRECTORY_2026) {
+    const existingDoc = existingById.get(entry.id);
+    if (!existingDoc && !existingRefs.has(entry.refCode)) {
+      toWrite.push({ rec: entry, mode: 'create' });
+    } else if (existingDoc && refreshExisting && entry.matrimonial) {
+      const prevMat = existingDoc.matrimonial as Record<string, unknown> | undefined;
+      const existingPhoto =
+        typeof prevMat?.photoUrl === 'string' ? prevMat.photoUrl.trim() : undefined;
+      toWrite.push({ rec: entry, mode: 'update', existingPhoto });
+    }
+  }
 
   const normalizedEmail = syncedBy.email.trim().toLowerCase();
   const normalizedName = syncedBy.displayName.trim().slice(0, 100) || 'Master Admin';
+  let createdCount = 0;
+  let updatedCount = 0;
 
-  for (let i = 0; i < toCreate.length; i += 40) {
-    const chunk = toCreate.slice(i, i + 40);
+  for (let i = 0; i < toWrite.length; i += 40) {
+    const chunk = toWrite.slice(i, i + 40);
     const batch = writeBatch(firestore);
-    for (const rec of chunk) {
-      const refDoc = doc(collection(firestore, 'karmaSubmissions'), rec.id);
-      batch.set(
-        refDoc,
-        stripUndefined({
-          refCode: rec.refCode,
-          formType: 'matrimonial',
-          submittedByUid: syncedBy.uid,
-          submittedByEmail: normalizedEmail,
-          submittedByName: normalizedName,
-          status: rec.status,
-          ...(rec.adminNote ? { adminNote: rec.adminNote } : {}),
-          createdAt: serverTimestamp(),
-          matrimonial: stripUndefined(rec.matrimonial as unknown as Record<string, unknown>),
-        })
-      );
+    for (const item of chunk) {
+      const refDoc = doc(collection(firestore, 'karmaSubmissions'), item.rec.id);
+      if (item.mode === 'create') {
+        batch.set(
+          refDoc,
+          stripUndefined({
+            refCode: item.rec.refCode,
+            formType: 'matrimonial',
+            submittedByUid: syncedBy.uid,
+            submittedByEmail: normalizedEmail,
+            submittedByName: normalizedName,
+            status: item.rec.status,
+            ...(item.rec.adminNote ? { adminNote: item.rec.adminNote } : {}),
+            createdAt: serverTimestamp(),
+            matrimonial: stripUndefined(item.rec.matrimonial as unknown as Record<string, unknown>),
+          })
+        );
+        createdCount++;
+      } else {
+        const keepCustom =
+          Boolean(item.existingPhoto) &&
+          (/^https?:\/\//i.test(item.existingPhoto!) || /^data:image\//i.test(item.existingPhoto!));
+        const mergedPhoto = keepCustom ? item.existingPhoto : item.rec.matrimonial?.photoUrl;
+        batch.update(refDoc, {
+          matrimonial: stripUndefined({
+            ...(item.rec.matrimonial as unknown as Record<string, unknown>),
+            photoUrl: mergedPhoto,
+          }),
+        });
+        updatedCount++;
+      }
     }
     await batch.commit();
   }
 
   return {
-    createdCount: toCreate.length,
-    skippedCount: SAMMELAN_DIRECTORY_2026.length - toCreate.length,
+    createdCount,
+    updatedCount,
+    skippedCount: SAMMELAN_DIRECTORY_2026.length - createdCount - updatedCount,
     total: SAMMELAN_DIRECTORY_2026.length,
   };
 }

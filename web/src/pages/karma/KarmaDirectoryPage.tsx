@@ -5,6 +5,7 @@ import {
   Copy,
   Lock,
   Search,
+  Share2,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -45,6 +46,7 @@ export function KarmaDirectoryPage() {
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
   const [submittingPayment, setSubmittingPayment] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedRegisterLink, setCopiedRegisterLink] = useState(false);
 
   // Directory filters & progressive reveal
   const [search, setSearch] = useState('');
@@ -150,6 +152,16 @@ export function KarmaDirectoryPage() {
   const latestPayment = userPayments[0];
   const hasPendingPayment = latestPayment?.status === 'pending';
 
+  const handleCopyRegisterLink = () => {
+    const shareUrl =
+      typeof window !== 'undefined' && window.location.origin
+        ? `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/+$/, '')}/register`
+        : 'https://suryapunj.org/register';
+    navigator.clipboard.writeText(shareUrl);
+    setCopiedRegisterLink(true);
+    setTimeout(() => setCopiedRegisterLink(false), 2000);
+  };
+
   const handleQuickModerate = async (sub: KarmaSubmission, nextStatus: ModerationStatus) => {
     setActionNotice(null);
     try {
@@ -184,7 +196,7 @@ export function KarmaDirectoryPage() {
     const q = search.toLowerCase();
     return (
       m.candidateName.toLowerCase().includes(q) ||
-      (m.serialNo || '').toLowerCase().includes(q) ||
+      (canManageDirectory && (m.serialNo || '').toLowerCase().includes(q)) ||
       m.fatherName.toLowerCase().includes(q) ||
       m.cityState.toLowerCase().includes(q) ||
       m.education.toLowerCase().includes(q) ||
@@ -225,6 +237,17 @@ export function KarmaDirectoryPage() {
               </div>
             </div>
             <p className="mt-3 text-xs leading-relaxed text-amber-50">{t.directory.lockedDesc}</p>
+            <div
+              data-testid="paywall-sla-badge"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-amber-300/60 bg-white/15 px-3 py-1 text-[11px] font-extrabold text-amber-100"
+            >
+              <Clock className="h-3.5 w-3.5 text-amber-200" />
+              <span>
+                {lang === 'hi'
+                  ? 'पेमेंट वेरिफिकेशन के बाद 2 घंटे के भीतर अनलॉक'
+                  : 'Unlocks live within 2 hours after payment verification'}
+              </span>
+            </div>
           </div>
 
           <div className="space-y-5 p-5">
@@ -362,9 +385,34 @@ export function KarmaDirectoryPage() {
               ? `लाइव (स्वीकृत): ${approvedCount} • समीक्षा लंबित: ${pendingCount} • कुल डेटाबेस: ${profiles.length}`
               : `Live: ${approvedCount} • Pending Review: ${pendingCount} • Total Database: ${profiles.length}`
             : lang === 'hi'
-              ? `कुल स्वीकृत प्रोफ़ाइल: ${approvedCount} • क्रमांक व पूर्ण पारिवारिक बायोडाटा सहित`
-              : `Verified Profiles: ${approvedCount} • Complete Serialized Family Biodata`}
+              ? `कुल स्वीकृत प्रोफ़ाइल: ${approvedCount} • पूर्ण पारिवारिक बायोडाटा सहित`
+              : `Verified Profiles: ${approvedCount} • Complete Family Biodata Directory`}
         </p>
+
+        {canManageDirectory && (
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopyRegisterLink}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-amber-300/60 bg-white/15 px-3 py-1.5 text-xs font-extrabold text-amber-100 transition hover:bg-white/25"
+            >
+              {copiedRegisterLink ? (
+                <Check className="h-3.5 w-3.5 text-emerald-300" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5 text-amber-200" />
+              )}
+              <span>
+                {copiedRegisterLink
+                  ? lang === 'hi'
+                    ? 'पब्लिक पंजीयन लिंक कॉपी हुआ!'
+                    : 'Public /register Link Copied!'
+                  : lang === 'hi'
+                    ? 'पब्लिक पंजीयन लिंक कॉपी करें (/register)'
+                    : 'Copy Public Registration Link (/register)'}
+              </span>
+            </button>
+          </div>
+        )}
 
         {actionNotice && (
           <div
