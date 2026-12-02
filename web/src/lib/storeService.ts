@@ -295,6 +295,22 @@ export async function fileToUploadUrl(file: File, storagePath: string): Promise<
   return URL.createObjectURL(file);
 }
 
+export async function uploadPublicOrUserRegistrationMedia(
+  file: File,
+  storagePath?: string
+): Promise<string> {
+  assertStagingWritable('uploadPublicOrUserRegistrationMedia');
+  if (auth?.currentUser && isFirebaseConfigured && hasStorageBucket && storage && storagePath) {
+    const storageRef = ref(storage, storagePath);
+    await uploadBytes(storageRef, file);
+    return await getDownloadURL(storageRef);
+  }
+  if (file.type.startsWith('image/')) {
+    return await compressImageToDataUrl(file);
+  }
+  throw new Error('Only image files are supported for registration media uploads.');
+}
+
 // --- Config ---
 export async function getKarmaConfig(): Promise<AppKarmaConfig> {
   if (isFirebaseConfigured && db) {
@@ -670,6 +686,108 @@ export async function importMatrimonialEntriesBatch(
   const existing = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
   writeLocal(LOCAL_KEYS.submissions, [...createdRecords, ...existing]);
   return createdRecords;
+}
+
+export async function syncDirectoryDatasetToFirestore(options?: {
+  refreshExisting?: boolean;
+}): Promise<{ created: number; updated: number; skipped: number }> {
+  assertStagingWritable('syncDirectoryDatasetToFirestore');
+  const refreshExisting = Boolean(options?.refreshExisting);
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  if (isFirebaseConfigured && db) {
+    const firestore = db;
+    const snap = await getDocs(
+      query(collection(firestore, 'karmaSubmissions'), where('formType', '==', 'matrimonial'))
+    );
+    const existingById = new Map<string, KarmaSubmission>();
+    snap.docs.forEach((d) => {
+      existingById.set(d.id, mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>));
+    });
+
+    const batch = writeBatch(firestore);
+    let ops = 0;
+
+    for (const item of SAMMELAN_DIRECTORY_2026) {
+      const existing = existingById.get(item.id);
+      const docRef = doc(firestore, 'karmaSubmissions', item.id);
+      if (!existing) {
+        batch.set(
+          docRef,
+          stripUndefined({
+            refCode: item.refCode,
+            formType: item.formType,
+            submittedByUid: item.submittedByUid,
+            submittedByEmail: item.submittedByEmail,
+            submittedByName: item.submittedByName,
+            status: item.status,
+            adminNote: item.adminNote,
+            createdAt: serverTimestamp(),
+            matrimonial: item.matrimonial
+              ? stripUndefined(item.matrimonial as unknown as Record<string, unknown>)
+              : undefined,
+          })
+        );
+        created++;
+        ops++;
+      } else if (refreshExisting && item.matrimonial) {
+        const existingPhoto = existing.matrimonial?.photoUrl?.trim();
+        const isCustomUploadedPhoto =
+          Boolean(existingPhoto) &&
+          (/^https?:\/\//i.test(existingPhoto!) || /^data:image\//i.test(existingPhoto!));
+        const mergedPhotoUrl = isCustomUploadedPhoto ? existingPhoto : item.matrimonial.photoUrl;
+        const nextMatrimonial = stripUndefined({
+          ...(existing.matrimonial || {}),
+          ...item.matrimonial,
+          photoUrl: mergedPhotoUrl,
+        } as unknown as Record<string, unknown>);
+        batch.update(docRef, { matrimonial: nextMatrimonial });
+        updated++;
+        ops++;
+      } else {
+        skipped++;
+      }
+    }
+
+    if (ops > 0) {
+      await batch.commit();
+    }
+    return { created, updated, skipped };
+  }
+
+  assertDemoFallbackAllowed('syncDirectoryDatasetToFirestore');
+  const current = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
+  const byId = new Map(current.map((s) => [s.id, s]));
+  const nextList = [...current];
+
+  for (const item of SAMMELAN_DIRECTORY_2026) {
+    const existing = byId.get(item.id);
+    if (!existing) {
+      nextList.push(item);
+      created++;
+    } else if (refreshExisting && item.matrimonial) {
+      const existingPhoto = existing.matrimonial?.photoUrl?.trim();
+      const isCustomUploadedPhoto =
+        Boolean(existingPhoto) &&
+        (/^https?:\/\//i.test(existingPhoto!) || /^data:image\//i.test(existingPhoto!));
+      const mergedMatrimonial: MatrimonialDetails = {
+        ...existing.matrimonial,
+        ...item.matrimonial,
+        photoUrl: isCustomUploadedPhoto ? existingPhoto : item.matrimonial.photoUrl,
+      };
+      const idx = nextList.findIndex((s) => s.id === item.id);
+      if (idx >= 0) {
+        nextList[idx] = { ...existing, matrimonial: mergedMatrimonial };
+      }
+      updated++;
+    } else {
+      skipped++;
+    }
+  }
+  writeLocal(LOCAL_KEYS.submissions, nextList);
+  return { created, updated, skipped };
 }
 
 // --- QR Payments ---

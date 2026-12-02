@@ -78,7 +78,7 @@ export const translations = {
       heading: 'विवाह योग्य युवक-युवती डायरेक्टरी',
       lockedTitle: 'डायरेक्टरी लॉक है (सदस्यता आवश्यक)',
       lockedDesc:
-        'पंजीकृत युवक-युवतियों की पूर्ण प्रोफाइल देखने के लिए QR कोड द्वारा सहयोग राशि जमा करें। एडमिन सत्यापन के तुरंत बाद डायरेक्टरी आपके लिए अनलॉक हो जाएगी।',
+        'पंजीकृत युवक-युवतियों की पूर्ण प्रोफाइल देखने के लिए QR कोड द्वारा सहयोग राशि जमा कर UTR और स्क्रीनशॉट भेजें। पेमेंट वेरिफिकेशन के बाद 2 घंटे के भीतर डायरेक्टरी आपके लिए लाइव अनलॉक हो जाएगी।',
       feeLabel: 'सहयोग / सदस्यता शुल्क',
       upiIdLabel: 'UPI ID',
       copyUpi: 'कॉपी करें',
@@ -88,9 +88,9 @@ export const translations = {
       submitPaymentBtn: 'पेमेंट विवरण वेरिफिकेशन हेतु भेजें',
       pendingTitle: 'वेरिफिकेशन लंबित है (Pending Approval)',
       pendingDesc:
-        'आपका पेमेंट विवरण एडमिन के पास सत्यापन हेतु पहुंच गया है। अप्रूवल होते ही डायरेक्टरी अपने-आप खुल जाएगी।',
+        'आपका पेमेंट विवरण एडमिन के पास सत्यापन हेतु पहुंच गया है। पेमेंट वेरिफिकेशन के बाद 2 घंटे के भीतर डायरेक्टरी अपने-आप अनलॉक हो जाएगी।',
       unlockedBadge: 'डायरेक्टरी अनलॉक (Verified)',
-      searchPlaceholder: 'क्रमांक, नाम, शहर, शिक्षा, गोत्र या मामा गोत्र खोजें...',
+      searchPlaceholder: 'नाम, पिता का नाम, शहर, शिक्षा, गोत्र या मामा गोत्र खोजें...',
       filterAll: 'सभी',
       filterGroom: 'युवक (वर)',
       filterBride: 'युवती (वधू)',
@@ -212,7 +212,7 @@ export const translations = {
       heading: 'Matrimonial Profile Directory',
       lockedTitle: 'Directory Locked (Verification Required)',
       lockedDesc:
-        'Pay the membership fee via UPI QR code below and submit your UTR & payment screenshot. Access unlocks immediately after Admin verification.',
+        'Pay the membership fee via UPI QR code below and submit your UTR & payment screenshot. Access unlocks within 2 hours after payment verification.',
       feeLabel: 'Directory Access Fee',
       upiIdLabel: 'UPI ID',
       copyUpi: 'Copy',
@@ -222,9 +222,9 @@ export const translations = {
       submitPaymentBtn: 'Submit Payment for Verification',
       pendingTitle: 'Verification Pending',
       pendingDesc:
-        'Your payment proof has been received and is awaiting Admin verification. The directory will unlock automatically once approved.',
+        'Your payment proof has been received and is awaiting Admin verification. The directory will unlock automatically within 2 hours after verification.',
       unlockedBadge: 'Directory Unlocked (Verified)',
-      searchPlaceholder: 'Search by serial, name, city, education, gotra or mama gotra...',
+      searchPlaceholder: 'Search by name, father name, city, education, gotra or mama gotra...',
       filterAll: 'All',
       filterGroom: 'Groom (Male)',
       filterBride: 'Bride (Female)',

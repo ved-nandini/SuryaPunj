@@ -74,13 +74,17 @@ export function HeritageBiodataCard({
     icon: typeof User;
     fullSpan?: boolean;
   }[] = [
-    {
-      key: 'mother',
-      labelHi: 'माता का नाम',
-      labelEn: 'Mother',
-      value: displayOrNA(m.motherName),
-      icon: Users,
-    },
+    ...(!isFieldMissingValue(m.motherName)
+      ? [
+          {
+            key: 'mother',
+            labelHi: 'माता का नाम',
+            labelEn: 'Mother',
+            value: displayOrNA(m.motherName),
+            icon: Users,
+          },
+        ]
+      : []),
     {
       key: 'dob',
       labelHi: 'जन्म तिथि',
@@ -148,16 +152,21 @@ export function HeritageBiodataCard({
   return (
     <article
       data-testid="heritage-biodata-card"
-      data-serial={serialBadge}
-      className="relative overflow-hidden rounded-3xl border-2 border-amber-400/80 bg-gradient-to-br from-[#fdf8eb] via-[#fbf2dc] to-[#f6e8c8] shadow-md transition hover:shadow-lg"
+      data-serial={canMasterEdit ? serialBadge : undefined}
+      className="relative flex h-full flex-col overflow-hidden rounded-3xl border-2 border-amber-400/80 bg-gradient-to-br from-[#fdf8eb] via-[#fbf2dc] to-[#f6e8c8] shadow-md transition hover:shadow-lg"
     >
       {/* Subtle Golden Inner Trim */}
       <div className="border-b border-amber-300/70 bg-gradient-to-r from-[#0b2c5d]/5 via-amber-100/60 to-[#0b2c5d]/5 px-4 py-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center rounded-lg border border-amber-500 bg-white px-2.5 py-0.5 text-[11px] font-black text-[#0b2c5d] shadow-xs">
-              {lang === 'hi' ? `क्रमांक ${serialBadge}` : `No. ${serialBadge}`}
-            </span>
+            {canMasterEdit && (
+              <span
+                data-testid="sheet-serial-badge"
+                className="inline-flex items-center rounded-lg border border-amber-500 bg-white px-2.5 py-0.5 text-[11px] font-black text-[#0b2c5d] shadow-xs"
+              >
+                {lang === 'hi' ? `क्रमांक ${serialBadge}` : `No. ${serialBadge}`}
+              </span>
+            )}
             <span
               className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-xs ${
                 isGroom ? 'bg-[#0b2c5d]' : 'bg-rose-800'
@@ -190,14 +199,19 @@ export function HeritageBiodataCard({
               </span>
             )}
           </div>
-          <span className="text-[10px] font-bold tracking-wide text-amber-900/75">
-            {submission.refCode}
-          </span>
+          {canMasterEdit && (
+            <span
+              data-testid="card-ref-code"
+              className="text-[10px] font-bold tracking-wide text-amber-900/75"
+            >
+              {submission.refCode}
+            </span>
+          )}
         </div>
       </div>
 
       {/* Main Content Area: Upper Hero (Photo + Name, Father, Gotra ONLY) + Lower Full-Width Details */}
-      <div className="space-y-3.5 p-4 sm:p-5">
+      <div className="flex-1 space-y-3.5 p-4 sm:p-5">
         {/* Top Hero Strip */}
         <div
           data-testid="card-hero-row"
@@ -205,7 +219,7 @@ export function HeritageBiodataCard({
             isPoster ? 'flex-col items-center sm:flex-row sm:items-center' : 'flex-row items-center'
           }`}
         >
-          {/* Portrait Container (4:5 Ratio) */}
+          {/* Portrait Container (4:5 Ratio — Edge-to-edge full bleed) */}
           <div
             className={`shrink-0 ${
               isPoster ? 'w-36 sm:w-40' : 'w-28 sm:w-32'
@@ -213,13 +227,16 @@ export function HeritageBiodataCard({
           >
             <div
               data-testid="biodata-photo-slot"
-              className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl border-2 border-amber-500/85 bg-gradient-to-b from-amber-50 via-[#fffaf0] to-amber-100/70 shadow-sm"
+              onClick={onPreview ? () => onPreview(submission) : undefined}
+              className={`relative aspect-[4/5] w-full overflow-hidden rounded-2xl border-2 border-amber-500/85 bg-[#fdf8eb] shadow-sm ${
+                onPreview ? 'cursor-pointer' : ''
+              }`}
             >
               {resolvedPhotoUrl ? (
                 <img
                   src={resolvedPhotoUrl}
                   alt={m.candidateName}
-                  className="h-full w-full object-cover object-top"
+                  className="h-full w-full scale-[1.03] object-cover object-top"
                   loading="lazy"
                 />
               ) : (
@@ -326,7 +343,7 @@ export function HeritageBiodataCard({
             </div>
           </dl>
 
-          {m.about && (
+          {m.about && (!/^शीट क्रमांक/i.test(m.about.trim()) || canMasterEdit) && (
             <p className="rounded-xl border border-amber-300/60 bg-white/75 px-3 py-2 text-xs leading-relaxed text-slate-700">
               {m.about}
             </p>
@@ -372,7 +389,7 @@ export function HeritageBiodataCard({
 
       {/* Card Footer Actions */}
       {(onPreview || canMasterEdit) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-300/70 bg-amber-100/50 px-3.5 py-2.5">
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-amber-300/70 bg-amber-100/50 px-3.5 py-2.5">
           {onPreview && (
             <button
               type="button"

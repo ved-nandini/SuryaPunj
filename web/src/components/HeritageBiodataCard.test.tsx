@@ -25,6 +25,7 @@ import {
 import { parseSpreadsheetRowsToMatrimonial } from '../lib/matrimonialImport';
 import { KarmaDirectoryPage } from '../pages/karma/KarmaDirectoryPage';
 import { KarmaFeedPage } from '../pages/karma/KarmaFeedPage';
+import { PublicRegisterPage } from '../pages/PublicRegisterPage';
 import type { KarmaSubmission } from '../types/models';
 import { HeritageBiodataCard } from './HeritageBiodataCard';
 import { MasterBiodataEditorModal } from './MasterBiodataEditorModal';
@@ -60,11 +61,12 @@ const SAMPLE_ENTRY: KarmaSubmission = {
     monthlyIncome: '₹ 73,000',
     cityState: '101 Harihar apartment, Nagpur 440027',
     contactPhone: '8275868121',
+    about: 'शीट क्रमांक (S.NO): 01',
   },
 };
 
 describe('Cream Heritage Matrimonial Directory, Excel Parser & Karm Home Feed', () => {
-  it('renders complete biodata fields with blank photo placeholder and gates edit action to Master Admin', () => {
+  it('hides missing motherName & internal sheet serials from End Users while showing them to Master Admin', () => {
     const onEdit = vi.fn();
     const { rerender } = render(
       <HeritageBiodataCard
@@ -75,7 +77,11 @@ describe('Cream Heritage Matrimonial Directory, Excel Parser & Karm Home Feed', 
       />
     );
 
-    expect(screen.getByText('क्रमांक 01')).toBeInTheDocument();
+    expect(screen.queryByText('क्रमांक 01')).not.toBeInTheDocument();
+    expect(screen.queryByText('JSP-MAT-9001')).not.toBeInTheDocument();
+    expect(screen.queryByText('शीट क्रमांक (S.NO): 01')).not.toBeInTheDocument();
+    expect(screen.queryByText('माता का नाम:')).not.toBeInTheDocument();
+
     const heroRow = screen.getByTestId('card-hero-row');
     expect(within(heroRow).getByText('श्री मुकुल सिंह गौर')).toBeInTheDocument();
     expect(within(heroRow).getByText('संजय सिंह गौर')).toBeInTheDocument();
@@ -97,6 +103,9 @@ describe('Cream Heritage Matrimonial Directory, Excel Parser & Karm Home Feed', 
         onEditByMaster={onEdit}
       />
     );
+    expect(screen.getByText('क्रमांक 01')).toBeInTheDocument();
+    expect(screen.getByText('JSP-MAT-9001')).toBeInTheDocument();
+    expect(screen.getByText('शीट क्रमांक (S.NO): 01')).toBeInTheDocument();
     const editBtn = screen.getByTestId('master-edit-biodata-btn');
     fireEvent.click(editBtn);
     expect(onEdit).toHaveBeenCalledWith(SAMPLE_ENTRY);
@@ -185,7 +194,9 @@ describe('Cream Heritage Matrimonial Directory, Excel Parser & Karm Home Feed', 
     for (const item of SAMMELAN_DIRECTORY_2026) {
       const m = item.matrimonial!;
       expect(m.candidateName).toMatch(/[\u0900-\u097F]/);
+      expect(m.candidateName.startsWith(m.gender === 'groom' ? 'कुंवर ' : 'कुमारी ')).toBe(true);
       expect(m.fatherName).toMatch(/[\u0900-\u097F]/);
+      expect(m.dobOrAge).not.toMatch(/बजे|प्रातः|दोपहर|सायं|रात्रि/);
       if (m.photoUrl) {
         expect(m.photoUrl).toMatch(/^directory-photos\/sno-\d{3}\.jpg$/);
       }
@@ -257,5 +268,72 @@ describe('Cream Heritage Matrimonial Directory, Excel Parser & Karm Home Feed', 
     const quickButtons = screen.getAllByTestId('quick-not-available-btn');
     fireEvent.click(quickButtons[3]); // set DOB to 'उपलब्ध नहीं है'
     expect(screen.getByTestId('editor-completeness-box')).toHaveTextContent('10 / 12');
+  });
+
+  it('shows 2-hour verification SLA on Directory Payment Paywall', async () => {
+    localStorage.setItem(
+      'suryapunj_demo_user',
+      JSON.stringify({
+        uid: 'end_user_qa',
+        email: 'user@example.com',
+        displayName: 'End User',
+        role: 'user',
+        assignedSegments: ['karma'],
+        karmaDirectoryPaid: false,
+        language: 'hi',
+        createdAt: new Date().toISOString(),
+        onboardingCompleted: true,
+      })
+    );
+
+    render(
+      <LanguageProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={['/karma/directory']}>
+            <Routes>
+              <Route path="/karma/directory" element={<KarmaDirectoryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AuthProvider>
+      </LanguageProvider>
+    );
+
+    expect(await screen.findByTestId('paywall-sla-badge')).toHaveTextContent('2 घंटे के भीतर');
+  });
+
+  it('allows no-login /register access with tickable subjects and compulsory matrimonial photo', async () => {
+    const origCreateObjectUrl = URL.createObjectURL;
+    const origRevokeObjectUrl = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:mock-preview');
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      render(
+        <LanguageProvider>
+          <AuthProvider>
+            <MemoryRouter initialEntries={['/register']}>
+              <Routes>
+                <Route path="/register" element={<PublicRegisterPage />} />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </LanguageProvider>
+      );
+
+      expect(screen.getByTestId('skip-login-btn')).toBeInTheDocument();
+      expect(screen.getByTestId('subject-option-matrimonial')).toHaveAttribute('aria-checked', 'true');
+
+      fireEvent.click(screen.getByTestId('subject-option-enquiry'));
+      expect(screen.getByTestId('subject-option-enquiry')).toHaveAttribute('aria-checked', 'true');
+
+      fireEvent.click(screen.getByTestId('subject-option-matrimonial'));
+      const formEl = screen.getByTestId('registration-submit-btn').closest('form')!;
+      fireEvent.submit(formEl);
+
+      expect(await screen.findByTestId('photo-required-error')).toBeInTheDocument();
+    } finally {
+      URL.createObjectURL = origCreateObjectUrl;
+      URL.revokeObjectURL = origRevokeObjectUrl;
+    }
   });
 });

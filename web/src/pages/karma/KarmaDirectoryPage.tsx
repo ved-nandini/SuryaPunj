@@ -4,7 +4,9 @@ import {
   Clock,
   Copy,
   Lock,
+  RefreshCw,
   Search,
+  Share2,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -16,6 +18,7 @@ import { MasterBiodataEditorModal } from '../../components/MasterBiodataEditorMo
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { computeBiodataCompleteness } from '../../lib/biodataCompleteness';
+import { isStagingReadOnly } from '../../lib/firebase';
 import {
   fileToUploadUrl,
   getKarmaConfig,
@@ -23,6 +26,7 @@ import {
   listUserPayments,
   moderateSubmission,
   submitKarmaPayment,
+  syncDirectoryDatasetToFirestore,
 } from '../../lib/storeService';
 import type {
   AppKarmaConfig,
@@ -44,6 +48,8 @@ export function KarmaDirectoryPage() {
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
   const [submittingPayment, setSubmittingPayment] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedRegisterLink, setCopiedRegisterLink] = useState(false);
+  const [syncingDataset, setSyncingDataset] = useState(false);
 
   // Directory filters & progressive reveal
   const [search, setSearch] = useState('');
@@ -149,6 +155,34 @@ export function KarmaDirectoryPage() {
   const latestPayment = userPayments[0];
   const hasPendingPayment = latestPayment?.status === 'pending';
 
+  const handleCopyRegisterLink = () => {
+    const baseUrl =
+      typeof window !== 'undefined' && window.location.origin
+        ? `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/+$/, '')}/register`
+        : 'https://suryapunj.org/register';
+    navigator.clipboard.writeText(baseUrl);
+    setCopiedRegisterLink(true);
+    setTimeout(() => setCopiedRegisterLink(false), 2000);
+  };
+
+  const handleRefreshDatasetSync = async () => {
+    setSyncingDataset(true);
+    setActionNotice(null);
+    try {
+      const res = await syncDirectoryDatasetToFirestore({ refreshExisting: true });
+      setActionNotice(
+        lang === 'hi'
+          ? `डायरेक्टरी डेटासेट सिंक पूर्ण: ${res.created} नए जुड़े, ${res.updated} अपडेट हुए (कस्टम फ़ोटो सुरक्षित रहे)।`
+          : `Dataset sync complete: ${res.created} created, ${res.updated} updated (custom photos preserved).`
+      );
+      await loadData();
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : 'Sync failed');
+    } finally {
+      setSyncingDataset(false);
+    }
+  };
+
   const handleQuickModerate = async (sub: KarmaSubmission, nextStatus: ModerationStatus) => {
     setActionNotice(null);
     try {
@@ -183,7 +217,7 @@ export function KarmaDirectoryPage() {
     const q = search.toLowerCase();
     return (
       m.candidateName.toLowerCase().includes(q) ||
-      (m.serialNo || '').toLowerCase().includes(q) ||
+      (canManageDirectory && (m.serialNo || '').toLowerCase().includes(q)) ||
       m.fatherName.toLowerCase().includes(q) ||
       m.cityState.toLowerCase().includes(q) ||
       m.education.toLowerCase().includes(q) ||
@@ -224,6 +258,17 @@ export function KarmaDirectoryPage() {
               </div>
             </div>
             <p className="mt-3 text-xs leading-relaxed text-amber-50">{t.directory.lockedDesc}</p>
+            <div
+              data-testid="paywall-sla-badge"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-amber-300/60 bg-white/15 px-3 py-1 text-[11px] font-extrabold text-amber-100"
+            >
+              <Clock className="h-3.5 w-3.5 text-amber-200" />
+              <span>
+                {lang === 'hi'
+                  ? 'पेमेंट वेरिफिकेशन के बाद 2 घंटे के भीतर अनलॉक'
+                  : 'Unlocks live within 2 hours after payment verification'}
+              </span>
+            </div>
           </div>
 
           <div className="space-y-5 p-5">
@@ -361,9 +406,54 @@ export function KarmaDirectoryPage() {
               ? `लाइव (स्वीकृत): ${approvedCount} • समीक्षा लंबित: ${pendingCount} • कुल डेटाबेस: ${profiles.length}`
               : `Live: ${approvedCount} • Pending Review: ${pendingCount} • Total Database: ${profiles.length}`
             : lang === 'hi'
-              ? `कुल स्वीकृत प्रोफ़ाइल: ${approvedCount} • क्रमांक व पूर्ण पारिवारिक बायोडाटा सहित`
-              : `Verified Profiles: ${approvedCount} • Complete Serialized Family Biodata`}
+              ? `कुल स्वीकृत प्रोफ़ाइल: ${approvedCount} • पूर्ण पारिवारिक बायोडाटा सहित`
+              : `Verified Profiles: ${approvedCount} • Complete Family Biodata Directory`}
         </p>
+
+        {canManageDirectory && (
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopyRegisterLink}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-amber-300/60 bg-white/15 px-3 py-1.5 text-xs font-extrabold text-amber-100 transition hover:bg-white/25"
+            >
+              {copiedRegisterLink ? (
+                <Check className="h-3.5 w-3.5 text-emerald-300" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5 text-amber-200" />
+              )}
+              <span>
+                {copiedRegisterLink
+                  ? lang === 'hi'
+                    ? 'पब्लिक पंजीयन लिंक कॉपी हुआ!'
+                    : 'Public /register Link Copied!'
+                  : lang === 'hi'
+                    ? 'पब्लिक पंजीयन लिंक कॉपी करें (/register)'
+                    : 'Copy Public Registration Link (/register)'}
+              </span>
+            </button>
+
+            {isMasterAdmin && !isStagingReadOnly && (
+              <button
+                type="button"
+                disabled={syncingDataset}
+                onClick={handleRefreshDatasetSync}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-[#0b2c5d] shadow-xs transition hover:bg-amber-300 disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncingDataset ? 'animate-spin' : ''}`} />
+                <span>
+                  {syncingDataset
+                    ? lang === 'hi'
+                      ? 'सिंक हो रहा है...'
+                      : 'Syncing...'
+                    : lang === 'hi'
+                      ? '97 प्रविष्टियाँ रिफ़्रेश सिंक'
+                      : 'Refresh Sync 97 Profiles'}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
 
         {actionNotice && (
           <div

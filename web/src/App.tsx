@@ -27,6 +27,9 @@ const KarmaVideosPage = lazy(() =>
 const ProfilePage = lazy(() =>
   import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage }))
 );
+const PublicRegisterPage = lazy(() =>
+  import('./pages/PublicRegisterPage').then((m) => ({ default: m.PublicRegisterPage }))
+);
 const SegmentWorkspacePage = lazy(() =>
   import('./pages/SegmentWorkspacePage').then((m) => ({ default: m.SegmentWorkspacePage }))
 );
@@ -108,6 +111,8 @@ function AppRoutesOrConfigError() {
       <Suspense fallback={<RouteLoadingFallback />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
+          <Route path="/register" element={<PublicRegisterPage />} />
+          <Route path="/signup" element={<Navigate to="/register" replace />} />
 
           <Route path="/segment/:segmentId" element={<SegmentWorkspacePage />} />
 
