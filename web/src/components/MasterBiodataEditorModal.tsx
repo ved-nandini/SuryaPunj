@@ -1,15 +1,96 @@
-import { Camera, CheckCircle2, Trash2, Upload, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Clock,
+  MessageCircle,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
+import {
+  computeBiodataCompleteness,
+  extractCallableTenDigitPhone,
+  isFieldMissingValue,
+  NOT_AVAILABLE_TEXT,
+} from '../lib/biodataCompleteness';
 import { isStagingReadOnly } from '../lib/firebase';
 import { fileToUploadUrl, updateMatrimonialEntryByAdmin } from '../lib/storeService';
-import type { KarmaSubmission, Language, MatrimonialDetails, ModerationStatus } from '../types/models';
+import type {
+  KarmaSubmission,
+  Language,
+  MatrimonialDetails,
+  ModerationStatus,
+} from '../types/models';
 
 export interface MasterBiodataEditorModalProps {
   submission: KarmaSubmission | null;
   lang: Language;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
+}
+
+type EditableTextKey =
+  | 'candidateName'
+  | 'fatherName'
+  | 'motherName'
+  | 'dobOrAge'
+  | 'height'
+  | 'complexion'
+  | 'gotraOrKul'
+  | 'mamaGotra'
+  | 'education'
+  | 'occupation'
+  | 'monthlyIncome'
+  | 'contactPhone'
+  | 'cityState';
+
+function EditableFieldWithNotAvailable({
+  label,
+  value,
+  placeholder,
+  required,
+  lang,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  required?: boolean;
+  lang: Language;
+  onChange: (nextVal: string) => void;
+}) {
+  const isNotAvail = value.trim() === NOT_AVAILABLE_TEXT;
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <label className="text-xs font-bold text-slate-700">{label}</label>
+        <button
+          type="button"
+          data-testid="quick-not-available-btn"
+          onClick={() => onChange(NOT_AVAILABLE_TEXT)}
+          className={`inline-flex min-h-11 items-center rounded-xl border px-2.5 py-1 text-[10px] font-extrabold transition ${
+            isNotAvail
+              ? 'border-amber-600 bg-amber-600 text-white'
+              : 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+          }`}
+        >
+          {lang === 'hi' ? NOT_AVAILABLE_TEXT : 'Not Available'}
+        </button>
+      </div>
+      <input
+        required={required}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className={`min-h-11 w-full rounded-xl border px-3 py-2 text-sm outline-none transition focus:border-amber-600 ${
+          isNotAvail
+            ? 'border-amber-300 bg-amber-50/40 font-semibold text-amber-900'
+            : 'border-slate-200 bg-white text-slate-900'
+        }`}
+      />
+    </div>
+  );
 }
 
 function MasterBiodataEditorForm({
@@ -27,10 +108,31 @@ function MasterBiodataEditorForm({
 }) {
   const [form, setForm] = useState<MatrimonialDetails>(() => ({ ...initialDetails }));
   const [status, setStatus] = useState<ModerationStatus>(submission.status);
+  const [adminNote, setAdminNote] = useState<string>(submission.adminNote || '');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | undefined>(initialDetails.photoUrl);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const completeness = computeBiodataCompleteness({
+    ...form,
+    photoUrl: previewUrl,
+  });
+
+  const callablePhone = extractCallableTenDigitPhone(form.contactPhone);
+  const waHref = callablePhone
+    ? `https://wa.me/91${callablePhone}?text=${encodeURIComponent(
+        `जयतु सूर्य पुंज जन कल्याण संस्था — क्षत्रिय राजपूत एकता सम्मेलन 2026।\nनमस्ते, ${form.candidateName} की विवाह परिचय निर्देशिका प्रोफ़ाइल (Ref: ${submission.refCode}) हेतु कृपया निम्न जानकारी भेजें:\n${
+          completeness.missingLabelsHi.length > 0
+            ? completeness.missingLabelsHi.join(', ')
+            : 'जानकारी सत्यापन'
+        }`
+      )}`
+    : null;
+
+  const setField = (key: EditableTextKey, val: string) => {
+    setForm((prev) => ({ ...prev, [key]: val }));
+  };
 
   const handleFileChange = (file: File | null) => {
     setPhotoFile(file);
@@ -41,8 +143,7 @@ function MasterBiodataEditorForm({
     }
   };
 
-  const handleSave = async (e: FormEvent) => {
-    e.preventDefault();
+  const saveWithStatus = async (targetStatus: ModerationStatus) => {
     setSaving(true);
     setError(null);
     try {
@@ -59,7 +160,8 @@ function MasterBiodataEditorForm({
           ...form,
           photoUrl: nextPhotoUrl || undefined,
         },
-        status
+        targetStatus,
+        adminNote.trim()
       );
       await onSaved();
       onClose();
@@ -70,18 +172,25 @@ function MasterBiodataEditorForm({
     }
   };
 
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await saveWithStatus(status);
+  };
+
   return (
     <form
-      onSubmit={handleSave}
-      className="max-h-[88dvh] overflow-y-auto rounded-3xl border-2 border-amber-300 bg-white"
+      onSubmit={handleSubmit}
+      className="max-h-[90dvh] overflow-y-auto rounded-3xl border-2 border-amber-300 bg-white"
     >
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-amber-200 bg-gradient-to-r from-[#0b2c5d] to-[#133c7a] px-5 py-3.5 text-white">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-            Master Admin • {submission.refCode}
+            Admin & Master Admin • {submission.refCode}
           </span>
           <h2 id="master-biodata-editor-title" className="text-sm font-extrabold sm:text-base">
-            {lang === 'hi' ? 'वर/वधू फ़ोटो व बायोडाटा संपादित करें' : 'Edit Portrait Photo & Biodata'}
+            {lang === 'hi'
+              ? 'बायोडाटा संपादन, फ़ोटो अपलोड व अप्रूवल'
+              : 'Edit Biodata, Photo & Approval'}
           </h2>
         </div>
         <button
@@ -95,11 +204,56 @@ function MasterBiodataEditorForm({
       </div>
 
       <div className="space-y-4 p-5">
+        {/* Live Completeness Ratio Bar */}
+        <div
+          data-testid="editor-completeness-box"
+          className="rounded-2xl border border-amber-300 bg-[#fdf8eb] p-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-[#0b2c5d]">
+              {lang === 'hi'
+                ? `प्रोफ़ाइल पूर्णता अनुपात: ${completeness.filled} / ${completeness.total} फ़ील्ड`
+                : `Profile Completeness: ${completeness.filled} / ${completeness.total} fields`}
+            </span>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-black ${
+                completeness.isComplete
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-amber-500 text-amber-950'
+              }`}
+            >
+              {completeness.percent}% {lang === 'hi' ? 'पूर्ण' : 'Complete'}
+            </span>
+          </div>
+          <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-amber-200/70">
+            <div
+              className={`h-full transition-all duration-300 ${
+                completeness.isComplete ? 'bg-emerald-600' : 'bg-[#0b2c5d]'
+              }`}
+              style={{ width: `${completeness.percent}%` }}
+            />
+          </div>
+          {completeness.missingLabelsHi.length > 0 ? (
+            <p className="mt-2 text-[11px] font-bold text-amber-900">
+              {lang === 'hi' ? 'लंबित / अपूर्ण जानकारी: ' : 'Pending / Missing: '}
+              <span className="font-semibold text-red-800">
+                {(lang === 'hi' ? completeness.missingLabelsHi : completeness.missingLabelsEn).join(', ')}
+              </span>
+            </p>
+          ) : (
+            <p className="mt-2 text-[11px] font-bold text-emerald-800">
+              {lang === 'hi'
+                ? 'सभी 12 मुख्य फ़ील्ड 100% पूर्ण हैं — लाइव करने हेतु तैयार!'
+                : 'All 12 core fields are 100% filled — ready to publish!'}
+            </p>
+          )}
+        </div>
+
         {isStagingReadOnly && (
           <div className="rounded-2xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-800">
             {lang === 'hi'
-              ? 'स्टेजिंग रीड-ओनली मोड: यहाँ सैंपल एडिट फ़ॉर्म देख सकते हैं, लाइव डेटा में सेव प्रोडक्शन से होगा।'
-              : 'Staging Read-Only mode: Editing form preview only; saving to Production is disabled.'}
+              ? 'स्टेजिंग रीड-ओनली मोड: यहाँ फॉर्म प्रीव्यू उपलब्ध है; लाइव सेव केवल प्रोडक्शन एडमिन से होगा।'
+              : 'Staging Read-Only mode: Form preview only; live writes occur on Production.'}
           </div>
         )}
 
@@ -109,26 +263,26 @@ function MasterBiodataEditorForm({
           </div>
         )}
 
-        {/* 4:5 Portrait Upload Area */}
-        <div className="flex flex-col items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50/50 p-4 sm:flex-row">
+        {/* 4:5 Portrait Upload & WhatsApp Outreach */}
+        <div className="flex flex-col items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50/40 p-4 sm:flex-row">
           <div className="aspect-[4/5] w-28 shrink-0 overflow-hidden rounded-2xl border-2 border-amber-400 bg-white shadow-sm">
-            {previewUrl ? (
+            {previewUrl && !isFieldMissingValue(previewUrl) ? (
               <img
                 src={resolveDirectoryPhotoUrl(previewUrl)}
                 alt={form.candidateName}
                 className="h-full w-full object-cover object-top"
               />
             ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center text-center text-amber-800">
-                <Camera className="h-6 w-6" />
-                <span className="mt-1 text-[10px] font-bold">4:5 Photo</span>
+              <div className="flex h-full w-full flex-col items-center justify-center p-2 text-center text-amber-900">
+                <Upload className="h-5 w-5" />
+                <span className="mt-1 text-[10px] font-extrabold">{NOT_AVAILABLE_TEXT}</span>
               </div>
             )}
           </div>
 
           <div className="flex-1 space-y-2 text-center sm:text-left">
             <p className="text-xs font-extrabold text-slate-900">
-              {lang === 'hi' ? 'प्रोफ़ाइल फ़ोटो (4:5 पोर्ट्रेट)' : 'Candidate Portrait Photo (4:5)'}
+              {lang === 'hi' ? 'प्रोफ़ाइल फ़ोटो (4:5 पोर्ट्रेट)' : 'Portrait Photo (4:5)'}
             </p>
             <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
               <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-[#0b2c5d] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#133c7a]">
@@ -154,10 +308,22 @@ function MasterBiodataEditorForm({
                   <span>{lang === 'hi' ? 'फ़ोटो हटाएँ' : 'Clear Photo'}</span>
                 </button>
               )}
+              {waHref && (
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100"
+                >
+                  <MessageCircle className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>{lang === 'hi' ? 'WhatsApp से जानकारी माँगें' : 'Request via WhatsApp'}</span>
+                </a>
+              )}
             </div>
           </div>
         </div>
 
+        {/* Editable Fields with Quick "उपलब्ध नहीं है" Pills */}
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-bold text-slate-700">
@@ -173,7 +339,7 @@ function MasterBiodataEditorForm({
 
           <div>
             <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'वर / वधू व स्थिति' : 'Category & Status'}
+              {lang === 'hi' ? 'वर / वधू व अप्रूवल स्थिति' : 'Category & Approval'}
             </label>
             <div className="grid grid-cols-2 gap-2">
               <select
@@ -189,169 +355,115 @@ function MasterBiodataEditorForm({
                 onChange={(e) => setStatus(e.target.value as ModerationStatus)}
                 className="min-h-11 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold outline-none focus:border-amber-600"
               >
-                <option value="approved">Approved</option>
-                <option value="pending">Pending</option>
-                <option value="rejected">Rejected</option>
+                <option value="approved">{lang === 'hi' ? 'स्वीकृत (Approved)' : 'Approved'}</option>
+                <option value="pending">{lang === 'hi' ? 'लंबित (Pending)' : 'Pending'}</option>
+                <option value="rejected">{lang === 'hi' ? 'अस्वीकृत (Rejected)' : 'Rejected'}</option>
               </select>
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'पूरा नाम *' : 'Full Name *'}
-            </label>
-            <input
-              required
-              value={form.candidateName}
-              onChange={(e) => setForm({ ...form, candidateName: e.target.value })}
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'पिता का नाम *' : "Father's Name *"}
-            </label>
-            <input
-              required
-              value={form.fatherName}
-              onChange={(e) => setForm({ ...form, fatherName: e.target.value })}
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'माता का नाम' : "Mother's Name"}
-            </label>
-            <input
-              value={form.motherName}
-              onChange={(e) => setForm({ ...form, motherName: e.target.value })}
-              placeholder="—"
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'जन्म तिथि *' : 'DOB / Age *'}
-            </label>
-            <input
-              required
-              value={form.dobOrAge}
-              onChange={(e) => setForm({ ...form, dobOrAge: e.target.value })}
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'कद (ऊंचाई)' : 'Height'}
-            </label>
-            <input
-              value={form.height}
-              onChange={(e) => setForm({ ...form, height: e.target.value })}
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'रंग (Complexion)' : 'Complexion'}
-            </label>
-            <input
-              value={form.complexion || ''}
-              onChange={(e) => setForm({ ...form, complexion: e.target.value })}
-              placeholder="गोरा"
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'गोत्र *' : 'Gotra *'}
-            </label>
-            <input
-              required
-              value={form.gotraOrKul}
-              onChange={(e) => setForm({ ...form, gotraOrKul: e.target.value })}
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'मामा का गोत्र' : 'Mama Gotra'}
-            </label>
-            <input
-              value={form.mamaGotra || ''}
-              onChange={(e) => setForm({ ...form, mamaGotra: e.target.value })}
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'शिक्षा *' : 'Education *'}
-            </label>
-            <input
-              required
-              value={form.education}
-              onChange={(e) => setForm({ ...form, education: e.target.value })}
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'व्यवसाय *' : 'Occupation *'}
-            </label>
-            <input
-              required
-              value={form.occupation}
-              onChange={(e) => setForm({ ...form, occupation: e.target.value })}
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'मासिक आय' : 'Monthly Income'}
-            </label>
-            <input
-              value={form.monthlyIncome || ''}
-              onChange={(e) => setForm({ ...form, monthlyIncome: e.target.value })}
-              placeholder="₹ 50,000"
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'अभिभावक नं. *' : 'Guardian Phone(s) *'}
-            </label>
-            <input
-              required
-              value={form.contactPhone}
-              onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="mb-1 block text-xs font-bold text-slate-700">
-            {lang === 'hi' ? 'घर का पता *' : 'Full Home Address *'}
-          </label>
-          <input
+          <EditableFieldWithNotAvailable
+            label={lang === 'hi' ? 'पूरा नाम *' : 'Full Name *'}
+            value={form.candidateName}
             required
-            value={form.cityState}
-            onChange={(e) => setForm({ ...form, cityState: e.target.value })}
-            className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
+            lang={lang}
+            onChange={(v) => setField('candidateName', v)}
+          />
+          <EditableFieldWithNotAvailable
+            label={lang === 'hi' ? 'पिता का नाम *' : "Father's Name *"}
+            value={form.fatherName}
+            required
+            lang={lang}
+            onChange={(v) => setField('fatherName', v)}
+          />
+          <EditableFieldWithNotAvailable
+            label={lang === 'hi' ? 'माता का नाम' : "Mother's Name"}
+            value={form.motherName}
+            lang={lang}
+            onChange={(v) => setField('motherName', v)}
+          />
+          <EditableFieldWithNotAvailable
+            label={lang === 'hi' ? 'जन्म तिथि *' : 'DOB / Age *'}
+            value={form.dobOrAge}
+            required
+            lang={lang}
+            onChange={(v) => setField('dobOrAge', v)}
+          />
+          <EditableFieldWithNotAvailable
+            label={lang === 'hi' ? 'कद (ऊंचाई)' : 'Height'}
+            value={form.height}
+            lang={lang}
+            onChange={(v) => setField('height', v)}
+          />
+          <EditableFieldWithNotAvailable
+            label={lang === 'hi' ? 'रंग (Complexion)' : 'Complexion'}
+            value={form.complexion || ''}
+            lang={lang}
+            onChange={(v) => setField('complexion', v)}
+          />
+          <EditableFieldWithNotAvailable
+            label={lang === 'hi' ? 'गोत्र *' : 'Gotra *'}
+            value={form.gotraOrKul}
+            required
+            lang={lang}
+            onChange={(v) => setField('gotraOrKul', v)}
+          />
+          <EditableFieldWithNotAvailable
+            label={lang === 'hi' ? 'मामा का गोत्र' : 'Mama Gotra'}
+            value={form.mamaGotra || ''}
+            lang={lang}
+            onChange={(v) => setField('mamaGotra', v)}
+          />
+          <EditableFieldWithNotAvailable
+            label={lang === 'hi' ? 'शिक्षा *' : 'Education *'}
+            value={form.education}
+            required
+            lang={lang}
+            onChange={(v) => setField('education', v)}
+          />
+          <EditableFieldWithNotAvailable
+            label={lang === 'hi' ? 'व्यवसाय *' : 'Occupation *'}
+            value={form.occupation}
+            required
+            lang={lang}
+            onChange={(v) => setField('occupation', v)}
+          />
+          <EditableFieldWithNotAvailable
+            label={lang === 'hi' ? 'मासिक आय' : 'Monthly Income'}
+            value={form.monthlyIncome || ''}
+            lang={lang}
+            onChange={(v) => setField('monthlyIncome', v)}
+          />
+          <EditableFieldWithNotAvailable
+            label={lang === 'hi' ? 'अभिभावक नं. *' : 'Guardian Phone(s) *'}
+            value={form.contactPhone}
+            required
+            lang={lang}
+            onChange={(v) => setField('contactPhone', v)}
           />
         </div>
 
-        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+        <EditableFieldWithNotAvailable
+          label={lang === 'hi' ? 'घर का पता *' : 'Full Home Address *'}
+          value={form.cityState}
+          required
+          lang={lang}
+          onChange={(v) => setField('cityState', v)}
+        />
+
+        <div>
+          <label className="mb-1 block text-xs font-bold text-slate-700">
+            {lang === 'hi' ? 'एडमिन सत्यापन नोट (केवल टीम हेतु)' : 'Admin Verification Note'}
+          </label>
+          <input
+            value={adminNote}
+            onChange={(e) => setAdminNote(e.target.value)}
+            placeholder={lang === 'hi' ? 'लंबित जानकारी का विवरण...' : 'Verification note...'}
+            className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 outline-none focus:border-amber-600"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
           <button
             type="button"
             onClick={onClose}
@@ -360,8 +472,18 @@ function MasterBiodataEditorForm({
             {lang === 'hi' ? 'रद्द करें' : 'Cancel'}
           </button>
           <button
-            type="submit"
+            type="button"
             disabled={saving || isStagingReadOnly}
+            onClick={() => void saveWithStatus('pending')}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-4 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+          >
+            <Clock className="h-4 w-4" />
+            <span>{lang === 'hi' ? 'पेंडिंग में सहेजें' : 'Save as Pending'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={saving || isStagingReadOnly}
+            onClick={() => void saveWithStatus('approved')}
             className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2 text-xs font-extrabold text-white shadow hover:bg-emerald-800 disabled:opacity-50"
           >
             <CheckCircle2 className="h-4 w-4" />
@@ -371,8 +493,8 @@ function MasterBiodataEditorForm({
                   ? 'सहेजा जा रहा है...'
                   : 'Saving...'
                 : lang === 'hi'
-                  ? 'बदलाव सहेजें'
-                  : 'Save Changes'}
+                  ? 'अप्रूव कर लाइव करें'
+                  : 'Approve & Go Live'}
             </span>
           </button>
         </div>

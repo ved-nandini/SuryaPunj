@@ -47,16 +47,22 @@ export function KarmaFeedPage() {
   const mapUrl =
     'https://www.google.com/maps/search/?api=1&query=Swastik+Mangal+Parisar+Shahpur+Burhanpur+MP';
 
-  const groomCount = SAMMELAN_DIRECTORY_2026.filter((s) => s.matrimonial?.gender === 'groom').length;
-  const brideCount = SAMMELAN_DIRECTORY_2026.filter((s) => s.matrimonial?.gender === 'bride').length;
+  const approvedDirectory = SAMMELAN_DIRECTORY_2026.filter((s) => s.status === 'approved');
+  const pendingDirectoryCount = SAMMELAN_DIRECTORY_2026.filter((s) => s.status === 'pending').length;
+  const groomCount = approvedDirectory.filter((s) => s.matrimonial?.gender === 'groom').length;
+  const brideCount = approvedDirectory.filter((s) => s.matrimonial?.gender === 'bride').length;
 
   const sammelanPillars = [
     {
       id: 'vivah',
       titleHi: 'विवाह परिचय सम्मेलन एवं निर्देशिका',
       titleEn: 'Matrimonial Introduction & Directory',
-      descHi: `कुल ${SAMMELAN_DIRECTORY_2026.length} सत्यापित बायोडाटा (वर: ${groomCount}, वधू: ${brideCount}) — क्रीम हेरिटेज निर्देशिका व पूर्ण पारिवारिक विवरण सहित।`,
-      descEn: `${SAMMELAN_DIRECTORY_2026.length} verified biodata profiles (Grooms: ${groomCount}, Brides: ${brideCount}) in our Cream Heritage Directory.`,
+      descHi: isKarmaAdmin
+        ? `${approvedDirectory.length} लाइव बायोडाटा (वर: ${groomCount}, वधू: ${brideCount}) एवं ${pendingDirectoryCount} समीक्षा लंबित।`
+        : `कुल ${approvedDirectory.length} सत्यापित बायोडाटा (वर: ${groomCount}, वधू: ${brideCount}) — क्रीम हेरिटेज निर्देशिका में उपलब्ध।`,
+      descEn: isKarmaAdmin
+        ? `${approvedDirectory.length} live biodata (Grooms: ${groomCount}, Brides: ${brideCount}) + ${pendingDirectoryCount} pending verification.`
+        : `${approvedDirectory.length} verified biodata profiles (Grooms: ${groomCount}, Brides: ${brideCount}) in our Cream Heritage Directory.`,
       icon: HeartHandshake,
       accent: 'border-rose-200 bg-rose-50/70 text-rose-900',
     },

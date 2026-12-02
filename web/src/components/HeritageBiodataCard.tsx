@@ -2,6 +2,8 @@ import {
   Briefcase,
   Calendar,
   Camera,
+  CheckCircle2,
+  Clock,
   Eye,
   GraduationCap,
   Home,
@@ -15,6 +17,11 @@ import {
   Users,
 } from 'lucide-react';
 import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
+import {
+  computeBiodataCompleteness,
+  isFieldMissingValue,
+  NOT_AVAILABLE_TEXT,
+} from '../lib/biodataCompleteness';
 import type { KarmaSubmission, Language } from '../types/models';
 
 export interface HeritageBiodataCardProps {
@@ -25,6 +32,8 @@ export interface HeritageBiodataCardProps {
   canMasterEdit?: boolean;
   onPreview?: (submission: KarmaSubmission) => void;
   onEditByMaster?: (submission: KarmaSubmission) => void;
+  onApproveByAdmin?: (submission: KarmaSubmission) => void;
+  onHoldByAdmin?: (submission: KarmaSubmission) => void;
 }
 
 export function HeritageBiodataCard({
@@ -35,6 +44,8 @@ export function HeritageBiodataCard({
   canMasterEdit = false,
   onPreview,
   onEditByMaster,
+  onApproveByAdmin,
+  onHoldByAdmin,
 }: HeritageBiodataCardProps) {
   const m = submission.matrimonial;
   if (!m) return null;
@@ -48,7 +59,12 @@ export function HeritageBiodataCard({
   const phoneParts = (m.contactPhone || '')
     .split(/[,/]/)
     .map((p) => p.trim())
-    .filter(Boolean);
+    .filter((p) => p && !isFieldMissingValue(p));
+
+  const displayOrNA = (val?: string) =>
+    isFieldMissingValue(val) ? (lang === 'hi' ? NOT_AVAILABLE_TEXT : 'Not Available') : (val || '').trim();
+
+  const completeness = computeBiodataCompleteness(m);
 
   const biodataRows: {
     key: string;
@@ -62,63 +78,63 @@ export function HeritageBiodataCard({
       key: 'father',
       labelHi: 'पिता का नाम',
       labelEn: 'Father',
-      value: m.fatherName || '—',
+      value: displayOrNA(m.fatherName),
       icon: User,
     },
     {
       key: 'mother',
       labelHi: 'माता का नाम',
       labelEn: 'Mother',
-      value: m.motherName?.trim() || '—',
+      value: displayOrNA(m.motherName),
       icon: Users,
     },
     {
       key: 'dob',
       labelHi: 'जन्म तिथि',
       labelEn: 'DOB / Age',
-      value: m.dobOrAge || '—',
+      value: displayOrNA(m.dobOrAge),
       icon: Calendar,
     },
     {
       key: 'height',
       labelHi: 'कद (ऊंचाई)',
       labelEn: 'Height',
-      value: m.height || '—',
+      value: displayOrNA(m.height),
       icon: Ruler,
     },
     {
       key: 'complexion',
       labelHi: 'रंग',
       labelEn: 'Complexion',
-      value: m.complexion?.trim() || '—',
+      value: displayOrNA(m.complexion),
       icon: Sparkles,
     },
     {
       key: 'gotra',
       labelHi: 'गोत्र',
       labelEn: 'Gotra',
-      value: m.gotraOrKul || '—',
+      value: displayOrNA(m.gotraOrKul),
       icon: Sun,
     },
     {
       key: 'mamaGotra',
       labelHi: 'मामा का गोत्र',
       labelEn: 'Mama Gotra',
-      value: m.mamaGotra?.trim() || '—',
+      value: displayOrNA(m.mamaGotra),
       icon: Home,
     },
     {
       key: 'education',
       labelHi: 'शिक्षा',
       labelEn: 'Education',
-      value: m.education || '—',
+      value: displayOrNA(m.education),
       icon: GraduationCap,
     },
     {
       key: 'occupation',
       labelHi: 'व्यवसाय',
       labelEn: 'Occupation',
-      value: m.occupation || '—',
+      value: displayOrNA(m.occupation),
       icon: Briefcase,
       fullSpan: true,
     },
@@ -126,14 +142,14 @@ export function HeritageBiodataCard({
       key: 'income',
       labelHi: 'मासिक आय',
       labelEn: 'Monthly Income',
-      value: m.monthlyIncome?.trim() || '—',
+      value: displayOrNA(m.monthlyIncome),
       icon: IndianRupee,
     },
     {
       key: 'address',
       labelHi: 'घर का पता',
       labelEn: 'Address',
-      value: m.cityState || '—',
+      value: displayOrNA(m.cityState),
       icon: MapPin,
       fullSpan: true,
     },
@@ -163,6 +179,30 @@ export function HeritageBiodataCard({
             >
               {categoryLabel}
             </span>
+            {canMasterEdit && (
+              <span
+                data-testid="card-status-badge"
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                  submission.status === 'approved'
+                    ? 'bg-emerald-700 text-white'
+                    : submission.status === 'rejected'
+                      ? 'bg-red-700 text-white'
+                      : 'bg-amber-400 text-amber-950'
+                }`}
+              >
+                {submission.status === 'approved'
+                  ? lang === 'hi'
+                    ? 'स्वीकृत / लाइव'
+                    : 'Approved'
+                  : submission.status === 'rejected'
+                    ? lang === 'hi'
+                      ? 'अस्वीकृत'
+                      : 'Rejected'
+                    : lang === 'hi'
+                      ? 'अप्रूवल लंबित'
+                      : 'Pending'}
+              </span>
+            )}
           </div>
           <span className="text-[10px] font-bold tracking-wide text-amber-900/75">
             {submission.refCode}
@@ -259,7 +299,9 @@ export function HeritageBiodataCard({
                     </a>
                   ))
                 ) : (
-                  <span>—</span>
+                  <span className="font-semibold text-amber-900">
+                    {lang === 'hi' ? NOT_AVAILABLE_TEXT : 'Not Available'}
+                  </span>
                 )}
               </dd>
             </div>
@@ -272,6 +314,42 @@ export function HeritageBiodataCard({
           )}
         </div>
       </div>
+
+      {/* Admin Verification & Completeness Ratio Strip */}
+      {canMasterEdit && (
+        <div
+          data-testid="card-completeness-strip"
+          className="border-t border-amber-300/60 bg-white/80 px-3.5 py-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-extrabold text-[#0b2c5d]">
+              {lang === 'hi'
+                ? `पूर्णता: ${completeness.filled}/${completeness.total} (${completeness.percent}%)`
+                : `Completeness: ${completeness.filled}/${completeness.total} (${completeness.percent}%)`}
+            </span>
+            {completeness.missingLabelsHi.length > 0 && (
+              <span className="text-[11px] font-bold text-amber-900">
+                {lang === 'hi' ? 'बाक़ी: ' : 'Pending: '}
+                {(lang === 'hi' ? completeness.missingLabelsHi : completeness.missingLabelsEn).join(', ')}
+              </span>
+            )}
+          </div>
+          <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-amber-100">
+            <div
+              className={`h-full transition-all ${
+                completeness.isComplete ? 'bg-emerald-600' : 'bg-amber-500'
+              }`}
+              style={{ width: `${completeness.percent}%` }}
+            />
+          </div>
+          {submission.adminNote && (
+            <p className="mt-1.5 text-[11px] font-semibold text-red-800">
+              {lang === 'hi' ? 'सत्यापन नोट: ' : 'Note: '}
+              {submission.adminNote}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Card Footer Actions */}
       {(onPreview || canMasterEdit) && (
@@ -287,27 +365,60 @@ export function HeritageBiodataCard({
             </button>
           )}
 
-          {canMasterEdit && onEditByMaster && (
-            <button
-              type="button"
-              data-testid="master-edit-biodata-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                onEditByMaster(submission);
-              }}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0b2c5d] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#133c7a]"
-            >
-              <Camera className="h-3.5 w-3.5 text-amber-300" />
-              <span>
-                {m.photoUrl
-                  ? lang === 'hi'
-                    ? 'फ़ोटो / विवरण बदलें'
-                    : 'Edit Photo / Biodata'
-                  : lang === 'hi'
-                    ? 'फ़ोटो जोड़ें / संपादित करें'
-                    : 'Add Photo / Edit'}
-              </span>
-            </button>
+          {canMasterEdit && (
+            <div className="flex flex-wrap items-center gap-2">
+              {submission.status !== 'approved' && onApproveByAdmin && (
+                <button
+                  type="button"
+                  data-testid="admin-approve-card-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onApproveByAdmin(submission);
+                  }}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>{lang === 'hi' ? 'अप्रूव कर लाइव करें' : 'Approve & Publish'}</span>
+                </button>
+              )}
+
+              {submission.status === 'approved' && onHoldByAdmin && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onHoldByAdmin(submission);
+                  }}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-400 bg-white px-3 py-2 text-xs font-bold text-amber-900 shadow-xs transition hover:bg-amber-50"
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  <span>{lang === 'hi' ? 'पेंडिंग रखें' : 'Move to Pending'}</span>
+                </button>
+              )}
+
+              {onEditByMaster && (
+                <button
+                  type="button"
+                  data-testid="master-edit-biodata-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEditByMaster(submission);
+                  }}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0b2c5d] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#133c7a]"
+                >
+                  <Camera className="h-3.5 w-3.5 text-amber-300" />
+                  <span>
+                    {m.photoUrl
+                      ? lang === 'hi'
+                        ? 'संपादित करें / फ़ोटो'
+                        : 'Edit / Photo'
+                      : lang === 'hi'
+                        ? 'संपादित करें / फ़ोटो जोड़ें'
+                        : 'Edit / Add Photo'}
+                  </span>
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}

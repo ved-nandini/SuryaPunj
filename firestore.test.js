@@ -511,8 +511,12 @@ describe("SuryaPunj Firestore Security Rules", () => {
     await assertFails(regularUser.collection("staffAttendance").doc("att-1").get());
     await assertFails(regularUser.collection("staffAttendance").get());
 
-    // Both Segment Admin and Master Admin CAN list all staffAttendance records
-    await assertSucceeds(segmentAdmin.collection("staffAttendance").get());
+    // Project-scoped Segment Admin CAN query staffAttendance within assigned segments, but NOT unfiltered across all projects
+    await assertFails(segmentAdmin.collection("staffAttendance").get());
+    await assertSucceeds(
+      segmentAdmin.collection("staffAttendance").where("segmentId", "in", ["sea", "mothers-lap"]).get()
+    );
+    // Master Admin CAN list all staffAttendance records across all segments
     await assertSucceeds(master.collection("staffAttendance").get());
   });
 
@@ -710,6 +714,313 @@ describe("SuryaPunj Firestore Security Rules", () => {
         .where("formType", "==", "matrimonial")
         .where("status", "==", "approved")
         .get()
+    );
+  });
+
+  it("allows Master Admin and Karma Admin to edit and approve matrimonial biodata while blocking regular users and non-matrimonial payload edits", async () => {
+    const master = dbFor(
+      testEnv.authenticatedContext("master-uid", {
+        email: "breakingnewswala.com@gmail.com",
+        email_verified: true,
+      })
+    );
+    const karmaAdmin = dbFor(
+      testEnv.authenticatedContext("kadmin-uid", {
+        email: "kadmin@example.com",
+        email_verified: true,
+      })
+    );
+    const seaAdmin = dbFor(
+      testEnv.authenticatedContext("sea-admin-uid", {
+        email: "seaadmin@example.com",
+        email_verified: true,
+      })
+    );
+    const alice = dbFor(
+      testEnv.authenticatedContext("alice-uid", {
+        email: "alice@example.com",
+        email_verified: true,
+      })
+    );
+
+    // Seed Master Admin, Karma Admin, SEA Admin, and regular user Alice
+    await assertSucceeds(
+      master.collection("users").doc("master-uid").set({
+        uid: "master-uid",
+        email: "breakingnewswala.com@gmail.com",
+        displayName: "Master Admin",
+        role: "master_admin",
+        assignedSegments: ["all"],
+        karmaDirectoryPaid: false,
+        language: "hi",
+        createdAt: pastDate(),
+      })
+    );
+    await assertSucceeds(
+      master.collection("roleAssignments").doc("kadmin@example.com").set({
+        email: "kadmin@example.com",
+        role: "admin",
+        assignedSegments: ["karma"],
+        updatedAt: pastDate(),
+      })
+    );
+    await assertSucceeds(
+      karmaAdmin.collection("users").doc("kadmin-uid").set({
+        uid: "kadmin-uid",
+        email: "kadmin@example.com",
+        displayName: "Karma Admin",
+        role: "admin",
+        assignedSegments: ["karma"],
+        karmaDirectoryPaid: false,
+        language: "hi",
+        createdAt: pastDate(),
+      })
+    );
+    await assertSucceeds(
+      master.collection("roleAssignments").doc("seaadmin@example.com").set({
+        email: "seaadmin@example.com",
+        role: "admin",
+        assignedSegments: ["sea"],
+        updatedAt: pastDate(),
+      })
+    );
+    await assertSucceeds(
+      seaAdmin.collection("users").doc("sea-admin-uid").set({
+        uid: "sea-admin-uid",
+        email: "seaadmin@example.com",
+        displayName: "SEA Admin",
+        role: "admin",
+        assignedSegments: ["sea"],
+        karmaDirectoryPaid: false,
+        language: "en",
+        createdAt: pastDate(),
+      })
+    );
+    await assertSucceeds(
+      alice.collection("users").doc("alice-uid").set({
+        uid: "alice-uid",
+        email: "alice@example.com",
+        displayName: "Alice",
+        role: "user",
+        assignedSegments: [],
+        karmaDirectoryPaid: false,
+        language: "hi",
+        createdAt: pastDate(),
+      })
+    );
+
+    const initialMatrimonial = {
+      submittedByRelation: "father",
+      gender: "bride",
+      candidateName: "Kavya Tomar",
+      dobOrAge: "24",
+      height: "उपलब्ध नहीं है",
+      education: "उपलब्ध नहीं है",
+      occupation: "उपलब्ध नहीं है",
+      gotraOrKul: "तोमर",
+      fatherName: "Rajendra Tomar",
+      motherName: "उपलब्ध नहीं है",
+      cityState: "Burhanpur, MP",
+      contactPhone: "9827000001",
+    };
+
+    // Alice submits pending matrimonial biodata with placeholder strings & missing photo
+    await assertSucceeds(
+      alice.collection("karmaSubmissions").doc("mat-1").set({
+        refCode: "JSP-MAT-9001",
+        formType: "matrimonial",
+        submittedByUid: "alice-uid",
+        submittedByEmail: "alice@example.com",
+        submittedByName: "Alice",
+        status: "pending",
+        createdAt: pastDate(),
+        matrimonial: initialMatrimonial,
+      })
+    );
+
+    // Alice submits a non-matrimonial (meritorious_student) entry
+    await assertSucceeds(
+      alice.collection("karmaSubmissions").doc("stu-1").set({
+        refCode: "JSP-STU-9002",
+        formType: "meritorious_student",
+        submittedByUid: "alice-uid",
+        submittedByEmail: "alice@example.com",
+        submittedByName: "Alice",
+        status: "pending",
+        createdAt: pastDate(),
+        studentAward: {
+          studentName: "Rohan",
+          className: "12th",
+          percentage: 92.5,
+          schoolName: "SEA",
+          district: "Burhanpur",
+          parentName: "Suresh",
+          contactPhone: "9827000002",
+        },
+      })
+    );
+
+    // Regular user (Alice) CANNOT edit or approve her own matrimonial entry
+    await assertFails(
+      alice.collection("karmaSubmissions").doc("mat-1").update({
+        matrimonial: { ...initialMatrimonial, education: "MBA" },
+        status: "approved",
+      })
+    );
+    await assertFails(
+      alice.collection("karmaSubmissions").doc("mat-1").update({
+        status: "approved",
+      })
+    );
+
+    // SEA Admin CANNOT edit or approve Karma matrimonial entry
+    await assertFails(
+      seaAdmin.collection("karmaSubmissions").doc("mat-1").update({
+        matrimonial: { ...initialMatrimonial, education: "MBA" },
+        status: "approved",
+      })
+    );
+
+    // Karma Admin CAN edit pending matrimonial placeholders, add photoUrl, and keep pending or approve
+    await assertSucceeds(
+      karmaAdmin.collection("karmaSubmissions").doc("mat-1").update({
+        matrimonial: {
+          ...initialMatrimonial,
+          height: "5'4\"",
+          education: "MBA (Finance)",
+          occupation: "Bank Analyst",
+          motherName: "Sunita Tomar",
+          photoUrl: SAMPLE_DATA_URI,
+        },
+        status: "pending",
+        adminNote: "Updated missing details before approval",
+      })
+    );
+    await assertSucceeds(
+      karmaAdmin.collection("karmaSubmissions").doc("mat-1").update({
+        status: "approved",
+      })
+    );
+
+    // Karma Admin CAN also edit an already-approved matrimonial entry & set status back to pending or keep approved
+    await assertSucceeds(
+      karmaAdmin.collection("karmaSubmissions").doc("mat-1").update({
+        matrimonial: {
+          ...initialMatrimonial,
+          height: "5'5\"",
+          education: "MBA (Finance)",
+          occupation: "Senior Analyst",
+          motherName: "Sunita Tomar",
+          photoUrl: SAMPLE_DATA_URI,
+        },
+        status: "approved",
+      })
+    );
+
+    // Karma Admin CAN edit matrimonial fields without explicitly passing status or adminNote
+    await assertSucceeds(
+      karmaAdmin.collection("karmaSubmissions").doc("mat-1").update({
+        matrimonial: {
+          ...initialMatrimonial,
+          height: "5'5\"",
+          education: "MBA (Finance)",
+          occupation: "Principal Analyst",
+          motherName: "Sunita Tomar",
+          photoUrl: SAMPLE_DATA_URI,
+        },
+      })
+    );
+
+    // Karma Admin CANNOT save invalid matrimonial schema (e.g., empty candidateName or extraneous field)
+    await assertFails(
+      karmaAdmin.collection("karmaSubmissions").doc("mat-1").update({
+        matrimonial: {
+          ...initialMatrimonial,
+          candidateName: "",
+        },
+        status: "approved",
+      })
+    );
+    await assertFails(
+      karmaAdmin.collection("karmaSubmissions").doc("mat-1").update({
+        matrimonial: {
+          ...initialMatrimonial,
+          extraField: "not_allowed",
+        },
+        status: "approved",
+      })
+    );
+
+    // Master Admin CAN also edit and update matrimonial entry
+    await assertSucceeds(
+      master.collection("karmaSubmissions").doc("mat-1").update({
+        matrimonial: {
+          ...initialMatrimonial,
+          height: "5'5\"",
+          education: "MBA (Finance)",
+          occupation: "Lead Analyst",
+          motherName: "Sunita Tomar",
+          photoUrl: SAMPLE_DATA_URI,
+        },
+        status: "rejected",
+        adminNote: "Needs verification",
+      })
+    );
+
+    // Karma Admin CANNOT modify immutable fields on matrimonial submission
+    await assertFails(
+      karmaAdmin.collection("karmaSubmissions").doc("mat-1").update({
+        matrimonial: {
+          ...initialMatrimonial,
+          education: "MBA",
+        },
+        refCode: "JSP-MAT-HACK",
+      })
+    );
+    await assertFails(
+      karmaAdmin.collection("karmaSubmissions").doc("mat-1").update({
+        matrimonial: {
+          ...initialMatrimonial,
+          education: "MBA",
+        },
+        submittedByUid: "kadmin-uid",
+      })
+    );
+    await assertFails(
+      karmaAdmin.collection("karmaSubmissions").doc("mat-1").update({
+        matrimonial: {
+          ...initialMatrimonial,
+          education: "MBA",
+        },
+        formType: "enquiry",
+      })
+    );
+
+    // Karma Admin CANNOT edit payload of non-matrimonial forms (only status in ['approved', 'rejected'] & adminNote)
+    await assertFails(
+      karmaAdmin.collection("karmaSubmissions").doc("stu-1").update({
+        studentAward: {
+          studentName: "Rohan",
+          className: "12th",
+          percentage: 99,
+          schoolName: "SEA",
+          district: "Burhanpur",
+          parentName: "Suresh",
+          contactPhone: "9827000002",
+        },
+        status: "approved",
+      })
+    );
+    await assertFails(
+      karmaAdmin.collection("karmaSubmissions").doc("stu-1").update({
+        status: "pending",
+      })
+    );
+    await assertSucceeds(
+      karmaAdmin.collection("karmaSubmissions").doc("stu-1").update({
+        status: "approved",
+        adminNote: "Verified marksheet",
+      })
     );
   });
 });

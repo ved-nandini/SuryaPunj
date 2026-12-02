@@ -922,7 +922,7 @@ service cloud.firestore {
         )
       ) && isValidKarmaSubmission(request.resource.data);
 
-      allow update: if isValidId(submissionId) && isSignedIn() && (
+      allow update: if isValidId(submissionId) && isSignedIn() && isKarmaAdmin() && (
         (
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote']) &&
           request.resource.data.status in ['approved', 'rejected'] &&
@@ -930,15 +930,14 @@ service cloud.firestore {
             'refCode', 'formType', 'submittedByUid', 'submittedByEmail',
             'submittedByName', 'createdAt',
             'matrimonial', 'studentAward', 'samajGaurav', 'enquiry'
-          ]) &&
-          isKarmaAdmin()
+          ])
         ) || (
           resource.data.formType == 'matrimonial' &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['matrimonial', 'status', 'adminNote']) &&
+          request.resource.data.status in ['approved', 'pending', 'rejected'] &&
           areImmutableFieldsUnchanged([
             'submittedByUid', 'submittedByEmail', 'createdAt', 'formType', 'refCode'
-          ]) &&
-          isMasterAdmin()
+          ])
         )
       ) && isValidKarmaSubmission(request.resource.data);
 

@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { OTHER_SEGMENTS } from '../data/organizations';
+import { computeBiodataCompleteness } from '../lib/biodataCompleteness';
 import { MasterBiodataEditorModal } from './MasterBiodataEditorModal';
 import { MasterSpreadsheetImportBox } from './MasterSpreadsheetImportBox';
 import {
@@ -363,6 +364,7 @@ export function InlineAdminPanel() {
                           : s.enquiry
                             ? `${s.enquiry.city} • ${s.enquiry.phone} — ${s.enquiry.message}`
                             : '';
+                  const comp = s.matrimonial ? computeBiodataCompleteness(s.matrimonial) : null;
                   return (
                     <div
                       key={s.id}
@@ -375,6 +377,18 @@ export function InlineAdminPanel() {
                           </span>
                           <h4 className="text-sm font-extrabold text-slate-900">{title}</h4>
                           <p className="text-xs text-slate-600">{summary}</p>
+                          {comp && (
+                            <p className="mt-1 text-[11px] font-bold text-[#0b2c5d]">
+                              {lang === 'hi'
+                                ? `पूर्णता: ${comp.filled}/${comp.total} (${comp.percent}%)`
+                                : `Completeness: ${comp.filled}/${comp.total} (${comp.percent}%)`}
+                              {comp.missingLabelsHi.length > 0 &&
+                                ` • ${lang === 'hi' ? 'बाक़ी' : 'Pending'}: ${(lang === 'hi'
+                                  ? comp.missingLabelsHi
+                                  : comp.missingLabelsEn
+                                ).join(', ')}`}
+                            </p>
+                          )}
                         </div>
                         <span
                           className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
@@ -389,7 +403,7 @@ export function InlineAdminPanel() {
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {isMasterAdmin && s.formType === 'matrimonial' && s.matrimonial && (
+                        {(isKarmaAdmin || isMasterAdmin) && s.formType === 'matrimonial' && s.matrimonial && (
                           <button
                             type="button"
                             onClick={() => setEditingSubmission(s)}
@@ -763,7 +777,7 @@ export function InlineAdminPanel() {
         </>
       )}
 
-      {isMasterAdmin && (
+      {(isKarmaAdmin || isMasterAdmin) && (
         <MasterBiodataEditorModal
           submission={editingSubmission}
           lang={lang}

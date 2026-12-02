@@ -21,6 +21,7 @@ import { MasterSpreadsheetImportBox } from '../../components/MasterSpreadsheetIm
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { OTHER_SEGMENTS } from '../../data/organizations';
+import { computeBiodataCompleteness } from '../../lib/biodataCompleteness';
 import {
   createKarmaFeedPost,
   deleteRoleAssignment,
@@ -422,19 +423,36 @@ export function AdminDashboardPage() {
                         </span>
                       </div>
 
-                      {sub.matrimonial && (
-                        <div className="mt-2 space-y-0.5 text-xs text-slate-700">
-                          <p className="text-sm font-extrabold text-slate-900">
-                            {sub.matrimonial.candidateName} ({sub.matrimonial.gender === 'groom' ? 'वर' : 'वधू'})
-                          </p>
-                          <p>
-                            {sub.matrimonial.dobOrAge} • {sub.matrimonial.education} • {sub.matrimonial.occupation}
-                          </p>
-                          <p>
-                            {sub.matrimonial.gotraOrKul} • {sub.matrimonial.cityState} • 📞 {sub.matrimonial.contactPhone}
-                          </p>
-                        </div>
-                      )}
+                      {sub.matrimonial && (() => {
+                        const comp = computeBiodataCompleteness(sub.matrimonial);
+                        return (
+                          <div className="mt-2 space-y-1 text-xs text-slate-700">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-extrabold text-slate-900">
+                                {sub.matrimonial.candidateName} ({sub.matrimonial.gender === 'groom' ? 'वर' : 'वधू'})
+                              </p>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                                  comp.isComplete
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : 'bg-amber-100 text-amber-950'
+                                }`}
+                              >
+                                {comp.percent}% ({comp.filled}/{comp.total})
+                              </span>
+                            </div>
+                            <p>
+                              {sub.matrimonial.dobOrAge} • {sub.matrimonial.education} • {sub.matrimonial.occupation}
+                            </p>
+                            <p>
+                              {sub.matrimonial.gotraOrKul} • {sub.matrimonial.cityState} • 📞 {sub.matrimonial.contactPhone}
+                            </p>
+                            {sub.adminNote && (
+                              <p className="font-semibold text-red-800">{sub.adminNote}</p>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {sub.studentAward && (
                         <div className="mt-2 space-y-0.5 text-xs text-slate-700">
@@ -465,7 +483,7 @@ export function AdminDashboardPage() {
                         </div>
                       )}
 
-                      {isMasterAdmin && sub.formType === 'matrimonial' && sub.matrimonial && (
+                      {(isKarmaAdmin || isMasterAdmin) && sub.formType === 'matrimonial' && sub.matrimonial && (
                         <div className="mt-3">
                           <button
                             type="button"
@@ -878,7 +896,7 @@ export function AdminDashboardPage() {
         )}
       </main>
 
-      {isMasterAdmin && (
+      {(isKarmaAdmin || isMasterAdmin) && (
         <MasterBiodataEditorModal
           submission={editingSubmission}
           lang={lang}

@@ -18,11 +18,16 @@ import {
   DIRECTORY_CSV_AUDIT_REPORT,
   SAMMELAN_DIRECTORY_2026,
 } from '../data/sammelanDirectory2026';
+import {
+  computeBiodataCompleteness,
+  NOT_AVAILABLE_TEXT,
+} from '../lib/biodataCompleteness';
 import { parseSpreadsheetRowsToMatrimonial } from '../lib/matrimonialImport';
 import { KarmaDirectoryPage } from '../pages/karma/KarmaDirectoryPage';
 import { KarmaFeedPage } from '../pages/karma/KarmaFeedPage';
 import type { KarmaSubmission } from '../types/models';
 import { HeritageBiodataCard } from './HeritageBiodataCard';
+import { MasterBiodataEditorModal } from './MasterBiodataEditorModal';
 
 afterEach(() => {
   cleanup();
@@ -164,8 +169,13 @@ describe('Cream Heritage Matrimonial Directory, Excel Parser & Karm Home Feed', 
     expect(screen.getByText('समाज गौरव सम्मान समारोह')).toBeInTheDocument();
   });
 
-  it('validates SAMMELAN_DIRECTORY_2026 Hindi standardization, valid portraits, and S.NO exception audit report', () => {
-    expect(SAMMELAN_DIRECTORY_2026.length).toBeGreaterThanOrEqual(80);
+  it('validates SAMMELAN_DIRECTORY_2026 Hindi standardization, Not Available fields, pending queue, and completeness helper', () => {
+    expect(SAMMELAN_DIRECTORY_2026.length).toBe(97);
+    const approved = SAMMELAN_DIRECTORY_2026.filter((s) => s.status === 'approved');
+    const pending = SAMMELAN_DIRECTORY_2026.filter((s) => s.status === 'pending');
+    expect(approved.length).toBe(74);
+    expect(pending.length).toBe(23);
+
     for (const item of SAMMELAN_DIRECTORY_2026) {
       const m = item.matrimonial!;
       expect(m.candidateName).toMatch(/[\u0900-\u097F]/);
@@ -175,6 +185,71 @@ describe('Cream Heritage Matrimonial Directory, Excel Parser & Karm Home Feed', 
       }
       expect(m.contactPhone).not.toMatch(/e\+/i);
     }
+
+    const partialComp = computeBiodataCompleteness({
+      ...SAMPLE_ENTRY.matrimonial!,
+      dobOrAge: NOT_AVAILABLE_TEXT,
+      monthlyIncome: NOT_AVAILABLE_TEXT,
+      photoUrl: undefined,
+    });
+    expect(partialComp.filled).toBe(9);
+    expect(partialComp.total).toBe(12);
+    expect(partialComp.percent).toBe(75);
+    expect(partialComp.missingLabelsHi).toEqual(['जन्म तिथि', 'मासिक आय', 'फ़ोटो']);
     expect(DIRECTORY_CSV_AUDIT_REPORT.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it('allows Admin to filter pending records with completeness % while End Users see only approved records', async () => {
+    localStorage.setItem(
+      'suryapunj_demo_user',
+      JSON.stringify({
+        uid: 'master_qa',
+        email: 'suryapunj.official@gmail.com',
+        displayName: 'Master QA',
+        role: 'master_admin',
+        assignedSegments: ['all'],
+        karmaDirectoryPaid: true,
+        language: 'hi',
+        createdAt: new Date().toISOString(),
+        onboardingCompleted: true,
+      })
+    );
+
+    render(
+      <LanguageProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={['/karma/directory']}>
+            <Routes>
+              <Route path="/karma/directory" element={<KarmaDirectoryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AuthProvider>
+      </LanguageProvider>
+    );
+
+    const statusBar = await screen.findByTestId('admin-status-filter-row');
+    expect(statusBar).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /लंबित \(23\)/ }));
+    expect(screen.getAllByTestId('admin-approve-card-btn').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByTestId('card-completeness-strip').length).toBeGreaterThanOrEqual(1);
+  }, 15000);
+
+  it('supports one-click "उपलब्ध नहीं है" fill toggle inside Editor Modal', () => {
+    HTMLDialogElement.prototype.showModal = vi.fn();
+    HTMLDialogElement.prototype.close = vi.fn();
+
+    render(
+      <MasterBiodataEditorModal
+        submission={SAMPLE_ENTRY}
+        lang="hi"
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('editor-completeness-box')).toHaveTextContent('11 / 12');
+    const quickButtons = screen.getAllByTestId('quick-not-available-btn');
+    fireEvent.click(quickButtons[3]); // set DOB to 'उपलब्ध नहीं है'
+    expect(screen.getByTestId('editor-completeness-box')).toHaveTextContent('10 / 12');
   });
 });

@@ -15,14 +15,21 @@ import { HeritageBiodataCard } from '../../components/HeritageBiodataCard';
 import { MasterBiodataEditorModal } from '../../components/MasterBiodataEditorModal';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { computeBiodataCompleteness } from '../../lib/biodataCompleteness';
 import {
   fileToUploadUrl,
   getKarmaConfig,
-  listApprovedMatrimonialDirectory,
+  listDirectorySubmissions,
   listUserPayments,
+  moderateSubmission,
   submitKarmaPayment,
 } from '../../lib/storeService';
-import type { AppKarmaConfig, KarmaPayment, KarmaSubmission } from '../../types/models';
+import type {
+  AppKarmaConfig,
+  KarmaPayment,
+  KarmaSubmission,
+  ModerationStatus,
+} from '../../types/models';
 
 export function KarmaDirectoryPage() {
   const { lang, t } = useLanguage();
@@ -41,13 +48,16 @@ export function KarmaDirectoryPage() {
   // Directory filters & progressive reveal
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'all' | 'groom' | 'bride'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'incomplete'>('all');
   const [photoPendingOnly, setPhotoPendingOnly] = useState(false);
   const [visibleCount, setVisibleCount] = useState(20);
   const [selectedProfile, setSelectedProfile] = useState<KarmaSubmission | null>(null);
   const [editingProfile, setEditingProfile] = useState<KarmaSubmission | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const detailDialogRef = useRef<HTMLDialogElement>(null);
 
-  const isUnlocked = Boolean(user?.karmaDirectoryPaid || isKarmaAdmin);
+  const canManageDirectory = Boolean(isKarmaAdmin || isMasterAdmin);
+  const isUnlocked = Boolean(user?.karmaDirectoryPaid || canManageDirectory);
 
   const loadData = async () => {
     if (!user) return;
@@ -57,8 +67,8 @@ export function KarmaDirectoryPage() {
       const [cfg, pays] = await Promise.all([getKarmaConfig(), listUserPayments(user.uid)]);
       setConfig(cfg);
       setUserPayments(pays);
-      if (user.karmaDirectoryPaid || isKarmaAdmin) {
-        const dir = await listApprovedMatrimonialDirectory();
+      if (user.karmaDirectoryPaid || canManageDirectory) {
+        const dir = await listDirectorySubmissions(canManageDirectory);
         setProfiles(dir);
       }
     } finally {
@@ -76,7 +86,7 @@ export function KarmaDirectoryPage() {
   useEffect(() => {
     if (!currentUid) return;
     let active = true;
-    const paidOrAdmin = paidFlag || isKarmaAdmin;
+    const paidOrAdmin = paidFlag || canManageDirectory;
     void (async () => {
       try {
         await refreshProfileRef.current();
@@ -85,7 +95,7 @@ export function KarmaDirectoryPage() {
         setConfig(cfg);
         setUserPayments(pays);
         if (paidOrAdmin) {
-          const dir = await listApprovedMatrimonialDirectory();
+          const dir = await listDirectorySubmissions(canManageDirectory);
           if (active) setProfiles(dir);
         }
       } finally {
@@ -95,7 +105,7 @@ export function KarmaDirectoryPage() {
     return () => {
       active = false;
     };
-  }, [currentUid, paidFlag, isKarmaAdmin]);
+  }, [currentUid, paidFlag, canManageDirectory]);
 
   useEffect(() => {
     const dialog = detailDialogRef.current;
@@ -139,9 +149,34 @@ export function KarmaDirectoryPage() {
   const latestPayment = userPayments[0];
   const hasPendingPayment = latestPayment?.status === 'pending';
 
+  const handleQuickModerate = async (sub: KarmaSubmission, nextStatus: ModerationStatus) => {
+    setActionNotice(null);
+    try {
+      await moderateSubmission(sub.id, nextStatus, sub.adminNote);
+      setActionNotice(
+        nextStatus === 'approved'
+          ? lang === 'hi'
+            ? `${sub.matrimonial?.candidateName} को स्वीकृत (लाइव) कर दिया गया।`
+            : `${sub.matrimonial?.candidateName} approved and published.`
+          : lang === 'hi'
+            ? `${sub.matrimonial?.candidateName} को पेंडिंग समीक्षा कतार में रखा गया।`
+            : `${sub.matrimonial?.candidateName} moved to pending review.`
+      );
+      await loadData();
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : 'Action failed');
+    }
+  };
+
   const filteredProfiles = profiles.filter((p) => {
     const m = p.matrimonial;
     if (!m) return false;
+    if (!canManageDirectory && p.status !== 'approved') return false;
+    if (canManageDirectory) {
+      if (statusFilter === 'pending' && p.status !== 'pending') return false;
+      if (statusFilter === 'approved' && p.status !== 'approved') return false;
+      if (statusFilter === 'incomplete' && computeBiodataCompleteness(m).isComplete) return false;
+    }
     if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
     if (photoPendingOnly && m.photoUrl) return false;
     if (!search.trim()) return true;
@@ -159,6 +194,11 @@ export function KarmaDirectoryPage() {
   });
 
   const missingPhotoCount = profiles.filter((p) => !p.matrimonial?.photoUrl).length;
+  const approvedCount = profiles.filter((p) => p.status === 'approved').length;
+  const pendingCount = profiles.filter((p) => p.status === 'pending').length;
+  const incompleteCount = profiles.filter(
+    (p) => !computeBiodataCompleteness(p.matrimonial).isComplete
+  ).length;
 
   if (loading) {
     return <div className="h-64 animate-pulse rounded-3xl bg-amber-100/60" />;
@@ -316,10 +356,23 @@ export function KarmaDirectoryPage() {
           {lang === 'hi' ? 'विवाह परिचय निर्देशिका' : 'Vivah Parichay Nirdeshika'}
         </h2>
         <p className="mt-1 text-center text-xs text-slate-100">
-          {lang === 'hi'
-            ? `कुल स्वीकृत प्रोफ़ाइल: ${profiles.length} • क्रमांक व पूर्ण पारिवारिक बायोडाटा सहित`
-            : `Verified Profiles: ${profiles.length} • Complete Serialized Family Biodata`}
+          {canManageDirectory
+            ? lang === 'hi'
+              ? `लाइव (स्वीकृत): ${approvedCount} • समीक्षा लंबित: ${pendingCount} • कुल डेटाबेस: ${profiles.length}`
+              : `Live: ${approvedCount} • Pending Review: ${pendingCount} • Total Database: ${profiles.length}`
+            : lang === 'hi'
+              ? `कुल स्वीकृत प्रोफ़ाइल: ${approvedCount} • क्रमांक व पूर्ण पारिवारिक बायोडाटा सहित`
+              : `Verified Profiles: ${approvedCount} • Complete Serialized Family Biodata`}
         </p>
+
+        {actionNotice && (
+          <div
+            role="status"
+            className="mt-3 rounded-xl border border-amber-300 bg-white/95 px-3 py-2 text-center text-xs font-extrabold text-[#0b2c5d]"
+          >
+            {actionNotice}
+          </div>
+        )}
 
         {/* Search & Filters */}
         <div className="mt-4 space-y-2.5 rounded-2xl bg-white/95 p-3 text-slate-900 shadow-inner">
@@ -333,6 +386,32 @@ export function KarmaDirectoryPage() {
               className="min-h-11 w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-amber-600"
             />
           </div>
+
+          {canManageDirectory && (
+            <div data-testid="admin-status-filter-row" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {(
+                [
+                  ['all', lang === 'hi' ? `सभी (${profiles.length})` : `All (${profiles.length})`],
+                  ['pending', lang === 'hi' ? `लंबित (${pendingCount})` : `Pending (${pendingCount})`],
+                  ['approved', lang === 'hi' ? `स्वीकृत (${approvedCount})` : `Approved (${approvedCount})`],
+                  ['incomplete', lang === 'hi' ? `अपूर्ण <100% (${incompleteCount})` : `Incomplete (${incompleteCount})`],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setStatusFilter(val)}
+                  className={`min-h-11 rounded-xl border px-2 py-2 text-xs font-extrabold transition ${
+                    statusFilter === val
+                      ? 'border-amber-700 bg-amber-600 text-white'
+                      : 'border-amber-200 bg-amber-50/70 text-amber-950 hover:bg-amber-100'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="grid flex-1 grid-cols-3 gap-2">
@@ -358,7 +437,7 @@ export function KarmaDirectoryPage() {
               ))}
             </div>
 
-            {isMasterAdmin && (
+            {canManageDirectory && (
               <button
                 type="button"
                 onClick={() => setPhotoPendingOnly((prev) => !prev)}
@@ -387,7 +466,7 @@ export function KarmaDirectoryPage() {
       ) : (
         <>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {(search.trim() || photoPendingOnly
+            {(search.trim() || photoPendingOnly || statusFilter !== 'all'
               ? filteredProfiles
               : filteredProfiles.slice(0, visibleCount)
             ).map((item, idx) => (
@@ -397,14 +476,16 @@ export function KarmaDirectoryPage() {
                 indexNumber={idx}
                 lang={lang}
                 variant="directory"
-                canMasterEdit={isMasterAdmin}
+                canMasterEdit={canManageDirectory}
                 onPreview={setSelectedProfile}
                 onEditByMaster={setEditingProfile}
+                onApproveByAdmin={(sub) => void handleQuickModerate(sub, 'approved')}
+                onHoldByAdmin={(sub) => void handleQuickModerate(sub, 'pending')}
               />
             ))}
           </div>
 
-          {!search.trim() && !photoPendingOnly && visibleCount < filteredProfiles.length && (
+          {!search.trim() && !photoPendingOnly && statusFilter === 'all' && visibleCount < filteredProfiles.length && (
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <button
                 type="button"
@@ -469,18 +550,26 @@ export function KarmaDirectoryPage() {
               submission={selectedProfile}
               lang={lang}
               variant="poster"
-              canMasterEdit={isMasterAdmin}
+              canMasterEdit={canManageDirectory}
               onEditByMaster={(sub) => {
                 setSelectedProfile(null);
                 setEditingProfile(sub);
+              }}
+              onApproveByAdmin={(sub) => {
+                setSelectedProfile(null);
+                void handleQuickModerate(sub, 'approved');
+              }}
+              onHoldByAdmin={(sub) => {
+                setSelectedProfile(null);
+                void handleQuickModerate(sub, 'pending');
               }}
             />
           </div>
         )}
       </dialog>
 
-      {/* Master Admin Photo & Biodata Editor Modal */}
-      {isMasterAdmin && (
+      {/* Admin & Master Admin Photo, Not-Available & Approval Modal */}
+      {canManageDirectory && (
         <MasterBiodataEditorModal
           submission={editingProfile}
           lang={lang}

@@ -17,6 +17,7 @@ import { httpsCallable } from 'firebase/functions';
 import sammelanFlyer from '../assets/media/sammelan_flyer.jpg';
 import sammelanPoster from '../assets/media/sammelan_poster.jpg';
 import { SAMMELAN_DIRECTORY_2026 } from '../data/sammelanDirectory2026';
+import { NOT_AVAILABLE_TEXT } from './biodataCompleteness';
 import type {
   AdminRoleAssignment,
   AppKarmaConfig,
@@ -121,7 +122,7 @@ const LOCAL_KEYS = {
   config: 'suryapunj_karma_config',
   feed: 'suryapunj_karma_feed',
   videos: 'suryapunj_karma_videos',
-  submissions: 'suryapunj_karma_submissions_2026_v1',
+  submissions: 'suryapunj_karma_submissions_2026_v2',
   payments: 'suryapunj_karma_payments',
   users: 'suryapunj_users',
   roleAssignments: 'suryapunj_role_assignments',
@@ -214,38 +215,7 @@ const SEED_VIDEOS: KarmaVideo[] = [
   },
 ];
 
-const SEED_SUBMISSIONS: KarmaSubmission[] = [
-  ...SAMMELAN_DIRECTORY_2026,
-  {
-    id: 'seed-sub-pending-demo',
-    refCode: 'JSP-MAT-9999',
-    formType: 'matrimonial',
-    submittedByUid: 'demo-user-01',
-    submittedByEmail: 'member.demo@gmail.com',
-    submittedByName: 'डेमो सदस्य',
-    status: 'pending',
-    createdAt: '2026-11-27T18:00:00+05:30',
-    matrimonial: {
-      serialNo: '82',
-      submittedByRelation: 'self',
-      gender: 'groom',
-      candidateName: 'श्री आदित्य सिंह चौहान',
-      dobOrAge: '19/05/1999',
-      height: '5.11 फीट',
-      complexion: 'गोरा',
-      education: 'बी.ई. (सिविल इंजीनियरिंग)',
-      occupation: 'इंफ्रास्ट्रक्चर कंसल्टेंट, भोपाल',
-      gotraOrKul: 'वत्स',
-      mamaGotra: 'बैस',
-      monthlyIncome: '₹ 60,000',
-      fatherName: 'श्री सुरेंद्र सिंह चौहान',
-      motherName: 'श्रीमती मीना देवी चौहान',
-      cityState: 'अरेरा कॉलोनी, भोपाल (मध्य प्रदेश)',
-      contactPhone: '+91 93001 XXXXX',
-      about: 'एडमिन वेरिफिकेशन हेतु लंबित सैंपल प्रोफाइल।',
-    },
-  },
-];
+const SEED_SUBMISSIONS: KarmaSubmission[] = [...SAMMELAN_DIRECTORY_2026];
 
 function readLocal<T>(key: string, fallback: T): T {
   try {
@@ -558,6 +528,29 @@ export async function listApprovedMatrimonialDirectory(): Promise<KarmaSubmissio
     .sort(compareSerialNumbers);
 }
 
+export async function listDirectorySubmissions(
+  includeUnapproved: boolean
+): Promise<KarmaSubmission[]> {
+  if (!includeUnapproved) {
+    return listApprovedMatrimonialDirectory();
+  }
+  if (isFirebaseConfigured && db) {
+    const q = query(
+      collection(db, 'karmaSubmissions'),
+      where('formType', '==', 'matrimonial'),
+      orderBy('createdAt', 'desc')
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
+      .sort(compareSerialNumbers);
+  }
+  assertDemoFallbackAllowed('listDirectorySubmissions');
+  return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
+    .filter((s) => s.formType === 'matrimonial')
+    .sort(compareSerialNumbers);
+}
+
 export async function moderateSubmission(id: string, status: ModerationStatus, adminNote?: string): Promise<void> {
   assertStagingWritable('moderateSubmission');
   if (isFirebaseConfigured && db) {
@@ -575,12 +568,21 @@ export async function moderateSubmission(id: string, status: ModerationStatus, a
 export async function updateMatrimonialEntryByAdmin(
   id: string,
   matrimonial: MatrimonialDetails,
-  status?: ModerationStatus
+  status?: ModerationStatus,
+  adminNote?: string
 ): Promise<void> {
   assertStagingWritable('updateMatrimonialEntryByAdmin');
   const cleanedMatrimonial = stripUndefined({
     ...matrimonial,
-    motherName: matrimonial.motherName?.trim() || '—',
+    fatherName: matrimonial.fatherName?.trim() || NOT_AVAILABLE_TEXT,
+    motherName: matrimonial.motherName?.trim() || NOT_AVAILABLE_TEXT,
+    dobOrAge: matrimonial.dobOrAge?.trim() || NOT_AVAILABLE_TEXT,
+    height: matrimonial.height?.trim() || NOT_AVAILABLE_TEXT,
+    education: matrimonial.education?.trim() || NOT_AVAILABLE_TEXT,
+    gotraOrKul: matrimonial.gotraOrKul?.trim() || NOT_AVAILABLE_TEXT,
+    occupation: matrimonial.occupation?.trim() || NOT_AVAILABLE_TEXT,
+    cityState: matrimonial.cityState?.trim() || NOT_AVAILABLE_TEXT,
+    contactPhone: matrimonial.contactPhone?.trim() || NOT_AVAILABLE_TEXT,
   });
   if (isFirebaseConfigured && db) {
     await updateDoc(
@@ -588,6 +590,7 @@ export async function updateMatrimonialEntryByAdmin(
       stripUndefined({
         matrimonial: cleanedMatrimonial,
         ...(status ? { status } : {}),
+        ...(adminNote !== undefined ? { adminNote } : {}),
       })
     );
     return;
@@ -602,6 +605,7 @@ export async function updateMatrimonialEntryByAdmin(
             ...s,
             matrimonial: { ...cleanedMatrimonial },
             ...(status ? { status } : {}),
+            ...(adminNote !== undefined ? { adminNote } : {}),
           }
         : s
     )
