@@ -23,6 +23,7 @@ import type {
   KarmaPayment,
   KarmaSubmission,
   KarmaVideo,
+  MatrimonialDetails,
   ModerationStatus,
   SegmentNotice,
   StaffAttendanceRecord,
@@ -167,6 +168,20 @@ const SEED_FEED: KarmaFeedPost[] = [
     authorName: 'आयोजन समिति, शाहपुर',
     createdAt: '2026-11-25T16:30:00+05:30',
   },
+  {
+    id: 'seed-feed-3',
+    titleHi: 'विवाह परिचय निर्देशिका 2026 — बायोडाटा, मेधावी छात्र एवं समाज गौरव नियम',
+    titleEn: 'Vivah Parichay Nirdeshika 2026 — Registration & Honour Guidelines',
+    bodyHi:
+      '1) विवाह परिचय निर्देशिका: वर-वधू का पूरा बायोडाटा (जन्मतिथि, कद, रंग, गोत्र, मामा का गोत्र, शिक्षा, व्यवसाय, मासिक आय व अभिभावक नंबर) पंजीयन फॉर्म से जमा करें। डिजिटल निर्देशिका में फ़ोटो एडिट मास्टर एडमिन द्वारा भी अद्यतन की जाती है।\n2) मेधावी छात्र सम्मान: कक्षा 10वीं व 12वीं में 75% या उससे अधिक अंक प्राप्त विद्यार्थियों की अंकसूची अपलोड करें।\n3) समाज गौरव सम्मान: समाज सेवा, शिक्षा, प्रशासन, कृषि व उद्यम में विशिष्ट योगदान देने वालों का नामांकन करें।',
+    bodyEn:
+      '1) Matrimonial Directory: Submit full biodata (DOB, height, complexion, gotra, mama gotra, education, occupation, income, guardian phone). Photos can also be added/updated cleanly by Master Admin.\n2) Meritorious Student Awards: Upload 10th/12th marksheet with 75%+ marks.\n3) Samaj Gaurav Honour: Nominate achievers in social service, education, administration, agriculture, or enterprise.',
+    tag: 'announcement',
+    location: 'स्वास्तिक मंगल परिसर, महात्मा ज्योतिबा फुले चौक, शाहपुर',
+    pinned: true,
+    authorName: 'जयतु सूर्य पुंज संस्था एवं क्षत्रिय राजपूत एकता मंच, बुरहानपुर',
+    createdAt: '2026-11-29T11:00:00+05:30',
+  },
 ];
 
 const SEED_VIDEOS: KarmaVideo[] = [
@@ -209,19 +224,23 @@ const SEED_SUBMISSIONS: KarmaSubmission[] = [
     status: 'approved',
     createdAt: '2026-11-21T12:00:00+05:30',
     matrimonial: {
+      serialNo: '01',
       submittedByRelation: 'father',
       gender: 'groom',
-      candidateName: 'हर्षवर्धन सिंह सिसोदिया',
-      dobOrAge: '26 वर्ष (14/08/2000)',
-      height: '5\' 10"',
+      candidateName: 'श्री हर्षवर्धन सिंह सिसोदिया',
+      dobOrAge: '14/08/2000',
+      height: '5.10 फीट',
+      complexion: 'गोरा',
       education: 'B.Tech (Computer Science), M.B.A.',
-      occupation: 'Software Manager, Indore',
-      gotraOrKul: 'सिसोदिया / वशिष्ठ गोत्र',
+      occupation: 'Software Manager (MNC IT Company)',
+      gotraOrKul: 'सिसोदिया / वशिष्ठ',
+      mamaGotra: 'चौहान',
+      monthlyIncome: '₹ 85,000',
       fatherName: 'श्री प्रताप सिंह सिसोदिया',
       motherName: 'श्रीमती रेखा कुंवर सिसोदिया',
-      cityState: 'इंदौर, मध्य प्रदेश',
+      cityState: 'इंदौर, मध्य प्रदेश (पैतृक निवास: शाहपुर, बुरहानपुर)',
       contactPhone: '+91 98270 XXXXX',
-      about: 'सुसंस्कृत संयुक्त परिवार, पैतृक निवास बुरहानपुर।',
+      about: 'सुसंस्कृत संयुक्त परिवार — फ़ोटो मास्टर एडमिन द्वारा अपलोड हेतु लंबित।',
     },
   },
   {
@@ -234,17 +253,21 @@ const SEED_SUBMISSIONS: KarmaSubmission[] = [
     status: 'approved',
     createdAt: '2026-11-23T14:15:00+05:30',
     matrimonial: {
+      serialNo: '02',
       submittedByRelation: 'father',
       gender: 'bride',
-      candidateName: 'अन्विता कुंवर पवार',
-      dobOrAge: '24 वर्ष (03/03/2002)',
-      height: '5\' 5"',
+      candidateName: 'कु. अन्विता कुंवर पवार',
+      dobOrAge: '03/03/2002',
+      height: '5.5 फीट',
+      complexion: 'गोरा',
       education: 'M.Sc., B.Ed.',
-      occupation: 'Lecturer / Educator, Burhanpur',
-      gotraOrKul: 'पवार / भारद्वाज गोत्र',
+      occupation: 'Lecturer / Educator',
+      gotraOrKul: 'भारद्वाज',
+      mamaGotra: 'सूर्यवंशी',
+      monthlyIncome: '₹ 42,000',
       fatherName: 'श्री वीरेंद्र सिंह पवार',
       motherName: 'श्रीमती गायत्री देवी पवार',
-      cityState: 'बुरहानपुर, मध्य प्रदेश',
+      cityState: 'वार्ड नं. 9, बुरहानपुर (मध्य प्रदेश)',
       contactPhone: '+91 94250 XXXXX',
       about: 'पारिवारिक मूल्यों व आधुनिक शिक्षा का संतुलित संगम।',
     },
@@ -259,17 +282,21 @@ const SEED_SUBMISSIONS: KarmaSubmission[] = [
     status: 'pending',
     createdAt: '2026-11-27T18:00:00+05:30',
     matrimonial: {
+      serialNo: '03',
       submittedByRelation: 'self',
       gender: 'groom',
-      candidateName: 'आदित्य सिंह चौहान',
-      dobOrAge: '27 वर्ष (19/05/1999)',
-      height: '5\' 11"',
+      candidateName: 'श्री आदित्य सिंह चौहान',
+      dobOrAge: '19/05/1999',
+      height: '5.11 फीट',
+      complexion: 'गोरा',
       education: 'B.E. Civil Engineering',
-      occupation: 'Infrastructure Consultant, Bhopal',
-      gotraOrKul: 'चौहान / वत्स गोत्र',
+      occupation: 'Infrastructure Consultant',
+      gotraOrKul: 'वत्स',
+      mamaGotra: 'बैस',
+      monthlyIncome: '₹ 60,000',
       fatherName: 'श्री सुरेंद्र सिंह चौहान',
       motherName: 'श्रीमती मीना देवी चौहान',
-      cityState: 'भोपाल, मध्य प्रदेश',
+      cityState: 'अरेरा कॉलोनी, भोपाल (मध्य प्रदेश)',
       contactPhone: '+91 93001 XXXXX',
       about: 'एडमिन वेरिफिकेशन हेतु लंबित सैंपल प्रोफाइल।',
     },
@@ -557,6 +584,17 @@ export async function listAllSubmissionsForAdmin(): Promise<KarmaSubmission[]> {
   );
 }
 
+function compareSerialNumbers(a: KarmaSubmission, b: KarmaSubmission): number {
+  const sa = Number.parseInt(a.matrimonial?.serialNo || '', 10);
+  const sb = Number.parseInt(b.matrimonial?.serialNo || '', 10);
+  const hasA = Number.isFinite(sa);
+  const hasB = Number.isFinite(sb);
+  if (hasA && hasB && sa !== sb) return sa - sb;
+  if (hasA && !hasB) return -1;
+  if (!hasA && hasB) return 1;
+  return b.createdAt.localeCompare(a.createdAt);
+}
+
 export async function listApprovedMatrimonialDirectory(): Promise<KarmaSubmission[]> {
   if (isFirebaseConfigured && db) {
     const q = query(
@@ -566,12 +604,14 @@ export async function listApprovedMatrimonialDirectory(): Promise<KarmaSubmissio
       orderBy('createdAt', 'desc')
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>));
+    return snap.docs
+      .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
+      .sort(compareSerialNumbers);
   }
   assertDemoFallbackAllowed('listApprovedMatrimonialDirectory');
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
     .filter((s) => s.formType === 'matrimonial' && s.status === 'approved')
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    .sort(compareSerialNumbers);
 }
 
 export async function moderateSubmission(id: string, status: ModerationStatus, adminNote?: string): Promise<void> {
@@ -586,6 +626,102 @@ export async function moderateSubmission(id: string, status: ModerationStatus, a
     LOCAL_KEYS.submissions,
     list.map((s) => (s.id === id ? { ...s, status, adminNote } : s))
   );
+}
+
+export async function updateMatrimonialEntryByAdmin(
+  id: string,
+  matrimonial: MatrimonialDetails,
+  status?: ModerationStatus
+): Promise<void> {
+  assertStagingWritable('updateMatrimonialEntryByAdmin');
+  const cleanedMatrimonial = stripUndefined({
+    ...matrimonial,
+    motherName: matrimonial.motherName?.trim() || '—',
+  });
+  if (isFirebaseConfigured && db) {
+    await updateDoc(
+      doc(db, 'karmaSubmissions', id),
+      stripUndefined({
+        matrimonial: cleanedMatrimonial,
+        ...(status ? { status } : {}),
+      })
+    );
+    return;
+  }
+  assertDemoFallbackAllowed('updateMatrimonialEntryByAdmin');
+  const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
+  writeLocal(
+    LOCAL_KEYS.submissions,
+    list.map((s) =>
+      s.id === id
+        ? {
+            ...s,
+            matrimonial: { ...cleanedMatrimonial },
+            ...(status ? { status } : {}),
+          }
+        : s
+    )
+  );
+}
+
+export async function importMatrimonialEntriesBatch(
+  entries: MatrimonialDetails[],
+  importedBy: { uid: string; email: string; displayName: string },
+  startingSerial = 1
+): Promise<KarmaSubmission[]> {
+  assertStagingWritable('importMatrimonialEntriesBatch');
+  const now = Date.now();
+  const createdRecords: KarmaSubmission[] = entries.map((entry, idx) => {
+    const serialNo =
+      entry.serialNo?.trim() || String(startingSerial + idx).padStart(2, '0');
+    const refCode = `JSP-MAT-${String(2000 + idx).padStart(4, '0')}`;
+    const normalized: MatrimonialDetails = {
+      ...entry,
+      serialNo,
+      motherName: entry.motherName?.trim() || '—',
+      photoUrl: entry.photoUrl?.trim() || undefined,
+    };
+    return {
+      id: `excel-mat-${now}-${idx}`,
+      refCode,
+      formType: 'matrimonial',
+      submittedByUid: importedBy.uid,
+      submittedByEmail: importedBy.email,
+      submittedByName: importedBy.displayName,
+      status: 'approved',
+      createdAt: new Date(now + idx).toISOString(),
+      matrimonial: normalized,
+    };
+  });
+
+  if (isFirebaseConfigured && db) {
+    const firestore = db;
+    const batch = writeBatch(firestore);
+    createdRecords.forEach((rec) => {
+      const refDoc = doc(collection(firestore, 'karmaSubmissions'));
+      batch.set(
+        refDoc,
+        stripUndefined({
+          refCode: rec.refCode,
+          formType: rec.formType,
+          submittedByUid: rec.submittedByUid,
+          submittedByEmail: rec.submittedByEmail,
+          submittedByName: rec.submittedByName,
+          status: rec.status,
+          createdAt: serverTimestamp(),
+          matrimonial: stripUndefined(rec.matrimonial as unknown as Record<string, unknown>),
+        })
+      );
+      rec.id = refDoc.id;
+    });
+    await batch.commit();
+    return createdRecords;
+  }
+
+  assertDemoFallbackAllowed('importMatrimonialEntriesBatch');
+  const existing = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
+  writeLocal(LOCAL_KEYS.submissions, [...createdRecords, ...existing]);
+  return createdRecords;
 }
 
 // --- QR Payments ---

@@ -1,19 +1,18 @@
 import {
-  Briefcase,
+  Camera,
   Check,
   Clock,
   Copy,
-  GraduationCap,
   Lock,
-  MapPin,
-  Phone,
   Search,
   ShieldCheck,
+  Sparkles,
   Upload,
-  User,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { HeritageBiodataCard } from '../../components/HeritageBiodataCard';
+import { MasterBiodataEditorModal } from '../../components/MasterBiodataEditorModal';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
@@ -27,7 +26,7 @@ import type { AppKarmaConfig, KarmaPayment, KarmaSubmission } from '../../types/
 
 export function KarmaDirectoryPage() {
   const { lang, t } = useLanguage();
-  const { user, isKarmaAdmin, refreshUserProfile } = useAuth();
+  const { user, isKarmaAdmin, isMasterAdmin, refreshUserProfile } = useAuth();
   const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [userPayments, setUserPayments] = useState<KarmaPayment[]>([]);
   const [profiles, setProfiles] = useState<KarmaSubmission[]>([]);
@@ -42,7 +41,9 @@ export function KarmaDirectoryPage() {
   // Directory filters
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'all' | 'groom' | 'bride'>('all');
+  const [photoPendingOnly, setPhotoPendingOnly] = useState(false);
   const [selectedProfile, setSelectedProfile] = useState<KarmaSubmission | null>(null);
+  const [editingProfile, setEditingProfile] = useState<KarmaSubmission | null>(null);
   const detailDialogRef = useRef<HTMLDialogElement>(null);
 
   const isUnlocked = Boolean(user?.karmaDirectoryPaid || isKarmaAdmin);
@@ -66,13 +67,18 @@ export function KarmaDirectoryPage() {
 
   const currentUid = user?.uid;
   const paidFlag = Boolean(user?.karmaDirectoryPaid);
+  const refreshProfileRef = useRef(refreshUserProfile);
+  useEffect(() => {
+    refreshProfileRef.current = refreshUserProfile;
+  }, [refreshUserProfile]);
+
   useEffect(() => {
     if (!currentUid) return;
     let active = true;
     const paidOrAdmin = paidFlag || isKarmaAdmin;
     void (async () => {
       try {
-        await refreshUserProfile();
+        await refreshProfileRef.current();
         const [cfg, pays] = await Promise.all([getKarmaConfig(), listUserPayments(currentUid)]);
         if (!active) return;
         setConfig(cfg);
@@ -136,16 +142,22 @@ export function KarmaDirectoryPage() {
     const m = p.matrimonial;
     if (!m) return false;
     if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
+    if (photoPendingOnly && m.photoUrl) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
       m.candidateName.toLowerCase().includes(q) ||
+      (m.serialNo || '').toLowerCase().includes(q) ||
+      m.fatherName.toLowerCase().includes(q) ||
       m.cityState.toLowerCase().includes(q) ||
       m.education.toLowerCase().includes(q) ||
       m.gotraOrKul.toLowerCase().includes(q) ||
+      (m.mamaGotra || '').toLowerCase().includes(q) ||
       m.occupation.toLowerCase().includes(q)
     );
   });
+
+  const missingPhotoCount = profiles.filter((p) => !p.matrimonial?.photoUrl).length;
 
   if (loading) {
     return <div className="h-64 animate-pulse rounded-3xl bg-amber-100/60" />;
@@ -190,7 +202,8 @@ export function KarmaDirectoryPage() {
                 {latestPayment?.status === 'rejected' && (
                   <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
                     <strong>{lang === 'hi' ? 'पिछला भुगतान अस्वीकृत:' : 'Previous payment rejected:'}</strong>{' '}
-                    {latestPayment.adminNote || (lang === 'hi' ? 'कृपया सही विवरण पुनः भेजें।' : 'Please resubmit valid proof.')}
+                    {latestPayment.adminNote ||
+                      (lang === 'hi' ? 'कृपया सही विवरण पुनः भेजें।' : 'Please resubmit valid proof.')}
                   </div>
                 )}
 
@@ -215,7 +228,7 @@ export function KarmaDirectoryPage() {
                       <button
                         type="button"
                         onClick={handleCopyUpi}
-                        className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-50"
+                        className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-50"
                       >
                         {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
                         <span>{copied ? t.directory.copied : t.directory.copyUpi}</span>
@@ -224,7 +237,7 @@ export function KarmaDirectoryPage() {
 
                     <a
                       href={upiDeepLink}
-                      className="mt-3 inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white shadow hover:bg-amber-700 sm:hidden"
+                      className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white shadow hover:bg-amber-700 sm:hidden"
                     >
                       {lang === 'hi' ? 'UPI ऐप से भुगतान करें' : 'Open UPI App to Pay'}
                     </a>
@@ -242,11 +255,11 @@ export function KarmaDirectoryPage() {
                       value={utrNumber}
                       onChange={(e) => setUtrNumber(e.target.value)}
                       placeholder="e.g. 432910847291"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-amber-500"
+                      className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-amber-500"
                     />
                   </div>
 
-                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/40 p-4 text-center hover:bg-amber-50">
+                  <label className="flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/40 p-4 text-center hover:bg-amber-50">
                     <Upload className="mb-1 h-5 w-5 text-amber-700" />
                     <span className="text-xs font-bold text-amber-950">
                       {screenshotFile ? screenshotFile.name : `${t.directory.screenshotLabel} *`}
@@ -263,7 +276,7 @@ export function KarmaDirectoryPage() {
                   <button
                     type="submit"
                     disabled={submittingPayment}
-                    className="w-full rounded-2xl bg-gradient-to-r from-amber-600 to-red-800 py-3.5 text-sm font-extrabold text-white shadow-md hover:brightness-105 disabled:opacity-60"
+                    className="min-h-11 w-full rounded-2xl bg-gradient-to-r from-amber-600 to-red-800 py-3.5 text-sm font-extrabold text-white shadow-md hover:brightness-105 disabled:opacity-60"
                   >
                     {submittingPayment
                       ? lang === 'hi'
@@ -280,118 +293,123 @@ export function KarmaDirectoryPage() {
     );
   }
 
-  // UNLOCKED VERIFIED DIRECTORY VIEW
+  // UNLOCKED ROYAL CREAM HERITAGE DIRECTORY VIEW
   return (
     <div className="space-y-4">
-      <div className="rounded-3xl border border-emerald-200 bg-white p-4 shadow-sm">
+      {/* Official Royal Sammelan Nirdeshika Header */}
+      <section className="overflow-hidden rounded-3xl border-2 border-amber-400/80 bg-gradient-to-br from-[#0b2c5d] via-[#133c7a] to-[#0b2c5d] p-5 text-white shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-extrabold text-slate-900 sm:text-lg">{t.directory.heading}</h2>
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-extrabold text-emerald-900">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+          <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/60 bg-amber-400/20 px-3 py-0.5 text-[11px] font-extrabold text-amber-200">
+            <Sparkles className="h-3 w-3" />
+            {lang === 'hi'
+              ? 'कर्म • क्षत्रिय राजपूत एकता सम्मेलन 2026'
+              : 'Karm • Kshatriya Rajput Ekta Sammelan 2026'}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] font-extrabold text-emerald-100 ring-1 ring-emerald-300/50">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
             {t.directory.unlockedBadge}
           </span>
         </div>
 
-        {/* Search + Gender Filters */}
-        <div className="mt-3 space-y-2.5">
+        <h2 className="mt-2.5 text-center text-xl font-black tracking-wide text-amber-300 sm:text-2xl">
+          {lang === 'hi' ? 'विवाह परिचय निर्देशिका' : 'Vivah Parichay Nirdeshika'}
+        </h2>
+        <p className="mt-1 text-center text-xs text-slate-100">
+          {lang === 'hi'
+            ? `कुल स्वीकृत प्रोफ़ाइल: ${profiles.length} • क्रमांक व पूर्ण पारिवारिक बायोडाटा सहित`
+            : `Verified Profiles: ${profiles.length} • Complete Serialized Family Biodata`}
+        </p>
+
+        {/* Search & Filters */}
+        <div className="mt-4 space-y-2.5 rounded-2xl bg-white/95 p-3 text-slate-900 shadow-inner">
           <div className="relative">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Search className="absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t.directory.searchPlaceholder}
-              className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-amber-500"
+              className="min-h-11 w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-amber-600"
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                ['all', t.directory.filterAll],
-                ['groom', t.directory.filterGroom],
-                ['bride', t.directory.filterBride],
-              ] as const
-            ).map(([val, label]) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="grid flex-1 grid-cols-3 gap-2">
+              {(
+                [
+                  ['all', t.directory.filterAll],
+                  ['groom', t.directory.filterGroom],
+                  ['bride', t.directory.filterBride],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setGenderFilter(val)}
+                  className={`min-h-11 rounded-xl border px-2 py-2 text-xs font-extrabold transition ${
+                    genderFilter === val
+                      ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-amber-400'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {isMasterAdmin && (
               <button
-                key={val}
                 type="button"
-                onClick={() => setGenderFilter(val)}
-                className={`rounded-xl border py-1.5 text-xs font-bold transition ${
-                  genderFilter === val
-                    ? 'border-amber-600 bg-amber-600 text-white'
-                    : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300'
+                onClick={() => setPhotoPendingOnly((prev) => !prev)}
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                  photoPendingOnly
+                    ? 'border-amber-700 bg-amber-600 text-white'
+                    : 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
                 }`}
               >
-                {label}
+                <Camera className="h-3.5 w-3.5" />
+                <span>
+                  {lang === 'hi'
+                    ? `फ़ोटो प्रतीक्षित (${missingPhotoCount})`
+                    : `Photo Pending (${missingPhotoCount})`}
+                </span>
               </button>
-            ))}
+            )}
           </div>
         </div>
-      </div>
+      </section>
 
       {filteredProfiles.length === 0 ? (
-        <div className="rounded-3xl border border-amber-200 bg-white p-10 text-center text-sm text-slate-500">
+        <div className="rounded-3xl border-2 border-amber-300 bg-[#fdf8eb] p-10 text-center text-sm font-bold text-slate-600">
           {t.directory.empty}
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {filteredProfiles.map((item) => {
-            const m = item.matrimonial!;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSelectedProfile(item)}
-                className="flex flex-col rounded-3xl border border-amber-200 bg-white p-4 text-left shadow-sm transition hover:border-amber-400 hover:shadow-md"
-              >
-                <div className="flex items-start gap-3">
-                  {m.photoUrl ? (
-                    <img
-                      src={m.photoUrl}
-                      alt={m.candidateName}
-                      className="h-16 w-16 shrink-0 rounded-2xl border border-amber-100 object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-800">
-                      <User className="h-7 w-7" />
-                    </div>
-                  )}
-
-                  <div className="min-w-0 flex-1">
-                    <span
-                      className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                        m.gender === 'groom' ? 'bg-blue-100 text-blue-900' : 'bg-rose-100 text-rose-900'
-                      }`}
-                    >
-                      {m.gender === 'groom' ? t.directory.filterGroom : t.directory.filterBride}
-                    </span>
-                    <h3 className="mt-1 truncate text-sm font-extrabold text-slate-900">{m.candidateName}</h3>
-                    <p className="text-xs font-medium text-amber-800">{m.dobOrAge}</p>
-                  </div>
-                </div>
-
-                <div className="mt-3 space-y-1 border-t border-amber-100 pt-2.5 text-xs text-slate-600">
-                  <p className="flex items-center gap-1.5 truncate">
-                    <GraduationCap className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                    <span>{m.education}</span>
-                  </p>
-                  <p className="flex items-center gap-1.5 truncate">
-                    <Briefcase className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                    <span>{m.occupation}</span>
-                  </p>
-                  <p className="flex items-center gap-1.5 truncate">
-                    <MapPin className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                    <span>{m.cityState}</span>
-                  </p>
-                </div>
-              </button>
-            );
-          })}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {filteredProfiles.map((item, idx) => (
+            <HeritageBiodataCard
+              key={item.id}
+              submission={item}
+              indexNumber={idx}
+              lang={lang}
+              variant="directory"
+              canMasterEdit={isMasterAdmin}
+              onPreview={setSelectedProfile}
+              onEditByMaster={setEditingProfile}
+            />
+          ))}
         </div>
       )}
 
-      {/* Biodata Detail Dialog */}
+      {/* Official Organizers Footer Banner Matching Heritage Posters */}
+      <footer className="rounded-3xl border-2 border-amber-400/70 bg-gradient-to-r from-[#0b2c5d] via-[#133c7a] to-[#0b2c5d] px-4 py-3.5 text-center text-white shadow-md">
+        <p className="text-xs font-extrabold text-amber-200 sm:text-sm">
+          {lang === 'hi'
+            ? 'आयोजक — जयतु सूर्य पुंज जन कल्याण बहुआयामी संस्था, शाहपुर एवं क्षत्रिय राजपूत एकता मंच, जिला बुरहानपुर'
+            : 'Organizers — Jayatu Surya Punj Jan Kalyan Sanstha, Shahpur & Kshatriya Rajput Ekta Manch, Dist. Burhanpur'}
+        </p>
+      </footer>
+
+      {/* Vertical Cream Poster Detail Preview Dialog */}
       <dialog
         ref={detailDialogRef}
         aria-labelledby="profile-detail-title"
@@ -399,82 +417,48 @@ export function KarmaDirectoryPage() {
           e.preventDefault();
           setSelectedProfile(null);
         }}
-        className="w-full max-w-md rounded-3xl bg-white p-0 shadow-2xl"
+        className="w-full max-w-xl rounded-3xl bg-transparent p-0 shadow-2xl"
       >
-        {selectedProfile?.matrimonial && (
-          <div className="max-h-[85dvh] overflow-y-auto rounded-3xl border border-amber-200 bg-white p-5">
-            <div className="flex items-start justify-between gap-2 border-b border-amber-100 pb-3">
-              <div>
-                <span className="text-[11px] font-bold text-amber-700">{selectedProfile.refCode}</span>
-                <h1 id="profile-detail-title" className="text-lg font-extrabold text-slate-900">
-                  {selectedProfile.matrimonial.candidateName}
-                </h1>
-              </div>
+        {selectedProfile && (
+          <div className="max-h-[90dvh] overflow-y-auto rounded-3xl bg-white p-2 sm:p-3">
+            <div className="mb-2 flex items-center justify-between gap-2 px-2 pt-1">
+              <h1 id="profile-detail-title" className="text-sm font-black text-[#0b2c5d]">
+                {lang === 'hi'
+                  ? 'विवाह परिचय निर्देशिका — पूर्ण कार्ड प्रीव्यू'
+                  : 'Vivah Parichay — Full Poster Preview'}
+              </h1>
               <button
                 type="button"
                 onClick={() => setSelectedProfile(null)}
-                className="rounded-full bg-slate-100 p-1.5 text-slate-600 hover:bg-slate-200"
+                aria-label={lang === 'hi' ? 'बंद करें' : 'Close'}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-
-            <dl className="mt-4 space-y-2.5 text-xs sm:text-sm">
-              <div className="flex justify-between gap-3 border-b border-slate-100 pb-1.5">
-                <dt className="font-semibold text-slate-500">{lang === 'hi' ? 'आयु / जन्मतिथि' : 'Age / DOB'}</dt>
-                <dd className="text-right font-bold text-slate-900">{selectedProfile.matrimonial.dobOrAge}</dd>
-              </div>
-              {selectedProfile.matrimonial.height && (
-                <div className="flex justify-between gap-3 border-b border-slate-100 pb-1.5">
-                  <dt className="font-semibold text-slate-500">{lang === 'hi' ? 'ऊंचाई' : 'Height'}</dt>
-                  <dd className="text-right font-bold text-slate-900">{selectedProfile.matrimonial.height}</dd>
-                </div>
-              )}
-              <div className="flex justify-between gap-3 border-b border-slate-100 pb-1.5">
-                <dt className="font-semibold text-slate-500">{lang === 'hi' ? 'गोत्र / कुल' : 'Gotra / Kul'}</dt>
-                <dd className="text-right font-bold text-slate-900">{selectedProfile.matrimonial.gotraOrKul}</dd>
-              </div>
-              <div className="flex justify-between gap-3 border-b border-slate-100 pb-1.5">
-                <dt className="font-semibold text-slate-500">{lang === 'hi' ? 'शिक्षा' : 'Education'}</dt>
-                <dd className="text-right font-bold text-slate-900">{selectedProfile.matrimonial.education}</dd>
-              </div>
-              <div className="flex justify-between gap-3 border-b border-slate-100 pb-1.5">
-                <dt className="font-semibold text-slate-500">{lang === 'hi' ? 'व्यवसाय' : 'Occupation'}</dt>
-                <dd className="text-right font-bold text-slate-900">{selectedProfile.matrimonial.occupation}</dd>
-              </div>
-              <div className="flex justify-between gap-3 border-b border-slate-100 pb-1.5">
-                <dt className="font-semibold text-slate-500">{lang === 'hi' ? 'पिता' : 'Father'}</dt>
-                <dd className="text-right font-bold text-slate-900">{selectedProfile.matrimonial.fatherName}</dd>
-              </div>
-              <div className="flex justify-between gap-3 border-b border-slate-100 pb-1.5">
-                <dt className="font-semibold text-slate-500">{lang === 'hi' ? 'माता' : 'Mother'}</dt>
-                <dd className="text-right font-bold text-slate-900">{selectedProfile.matrimonial.motherName}</dd>
-              </div>
-              <div className="flex justify-between gap-3 border-b border-slate-100 pb-1.5">
-                <dt className="font-semibold text-slate-500">{lang === 'hi' ? 'शहर व राज्य' : 'Location'}</dt>
-                <dd className="text-right font-bold text-slate-900">{selectedProfile.matrimonial.cityState}</dd>
-              </div>
-              <div className="flex justify-between gap-3 border-b border-slate-100 pb-1.5">
-                <dt className="font-semibold text-slate-500">{lang === 'hi' ? 'संपर्क' : 'Phone'}</dt>
-                <dd className="text-right font-extrabold text-amber-800">
-                  <a
-                    href={`tel:${selectedProfile.matrimonial.contactPhone}`}
-                    className="inline-flex items-center gap-1 hover:underline"
-                  >
-                    <Phone className="h-3.5 w-3.5" />
-                    {selectedProfile.matrimonial.contactPhone}
-                  </a>
-                </dd>
-              </div>
-              {selectedProfile.matrimonial.about && (
-                <div className="rounded-2xl bg-amber-50 p-3 text-xs leading-relaxed text-slate-700">
-                  {selectedProfile.matrimonial.about}
-                </div>
-              )}
-            </dl>
+            <HeritageBiodataCard
+              submission={selectedProfile}
+              lang={lang}
+              variant="poster"
+              canMasterEdit={isMasterAdmin}
+              onEditByMaster={(sub) => {
+                setSelectedProfile(null);
+                setEditingProfile(sub);
+              }}
+            />
           </div>
         )}
       </dialog>
+
+      {/* Master Admin Photo & Biodata Editor Modal */}
+      {isMasterAdmin && (
+        <MasterBiodataEditorModal
+          submission={editingProfile}
+          lang={lang}
+          onClose={() => setEditingProfile(null)}
+          onSaved={loadData}
+        />
+      )}
     </div>
   );
 }

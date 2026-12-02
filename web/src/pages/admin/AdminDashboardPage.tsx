@@ -1,4 +1,5 @@
 import {
+  Camera,
   CheckCircle2,
   ClipboardList,
   IndianRupee,
@@ -15,6 +16,8 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AppResponsiveShell } from '../../components/AppResponsiveShell';
+import { MasterBiodataEditorModal } from '../../components/MasterBiodataEditorModal';
+import { MasterSpreadsheetImportBox } from '../../components/MasterSpreadsheetImportBox';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { OTHER_SEGMENTS } from '../../data/organizations';
@@ -63,6 +66,7 @@ export function AdminDashboardPage() {
   const [payments, setPayments] = useState<KarmaPayment[]>([]);
   const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [roles, setRoles] = useState<AdminRoleAssignment[]>([]);
+  const [editingSubmission, setEditingSubmission] = useState<KarmaSubmission | null>(null);
 
   // New Feed Post form
   const [postTitleHi, setPostTitleHi] = useState('');
@@ -384,6 +388,13 @@ export function AdminDashboardPage() {
             {/* 2. SUBMISSIONS (MATRIMONIAL / STUDENT / GAURAV / ENQUIRY) */}
             {activeTab === 'submissions' && (
               <section className="space-y-3">
+                {isMasterAdmin && (
+                  <MasterSpreadsheetImportBox
+                    lang={lang}
+                    existingCount={submissions.filter((s) => s.formType === 'matrimonial').length}
+                    onImported={loadAll}
+                  />
+                )}
                 {submissions.length === 0 ? (
                   <div className="rounded-3xl border border-amber-200 bg-white p-8 text-center text-sm text-slate-500">
                     {t.admin.emptyQueue}
@@ -451,6 +462,27 @@ export function AdminDashboardPage() {
                             {sub.enquiry.fullName} ({sub.enquiry.city})
                           </p>
                           <p>{sub.enquiry.message}</p>
+                        </div>
+                      )}
+
+                      {isMasterAdmin && sub.formType === 'matrimonial' && sub.matrimonial && (
+                        <div className="mt-3">
+                          <button
+                            type="button"
+                            onClick={() => setEditingSubmission(sub)}
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0b2c5d] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#133c7a]"
+                          >
+                            <Camera className="h-3.5 w-3.5 text-amber-300" />
+                            <span>
+                              {sub.matrimonial.photoUrl
+                                ? lang === 'hi'
+                                  ? 'फ़ोटो / बायोडाटा संपादित करें'
+                                  : 'Edit Photo / Biodata'
+                                : lang === 'hi'
+                                  ? 'फ़ोटो जोड़ें / संपादित करें'
+                                  : 'Add Photo / Edit'}
+                            </span>
+                          </button>
                         </div>
                       )}
 
@@ -845,6 +877,15 @@ export function AdminDashboardPage() {
           </>
         )}
       </main>
+
+      {isMasterAdmin && (
+        <MasterBiodataEditorModal
+          submission={editingSubmission}
+          lang={lang}
+          onClose={() => setEditingSubmission(null)}
+          onSaved={loadAll}
+        />
+      )}
     </AppResponsiveShell>
   );
 }

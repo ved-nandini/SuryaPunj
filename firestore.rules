@@ -1,23 +1,27 @@
 rules_version = '2';
 
 // ===============================================================
-// SuryaPunj Android App — Zero-Trust Firestore Security Rules
+// SuryaPunj — Zero-Trust Multi-Project Firestore Security Rules
 // ===============================================================
+//
+// Named Firestore Database:
+//   ai-studio-android-suryapun-27cb0042-77b2-435b-9ec8-049148b7688d
 //
 // Bootstrapped Master Admins (verified Google email required):
 //   - breakingnewswala.com@gmail.com
 //   - suryapunj.official@gmail.com
 //   - riturajtomarorchha@gmail.com
 //
-// Collections:
-//   - /users/{uid}
-//   - /roleAssignments/{email}
-//   - /staffAttendance/{attendanceId}
-//   - /appConfig/{docId}
-//   - /karmaFeed/{postId}
-//   - /karmaVideos/{videoId}
-//   - /karmaSubmissions/{submissionId}
-//   - /karmaPayments/{paymentId}
+// Primary Roles:
+//   - master_admin (institution-wide authority)
+//   - admin        (project-scoped admin; Principal is admin + designation 'principal')
+//   - staff        (project-scoped staff with explicit staffPermissions)
+//   - user         (member / parent / citizen)
+//
+// Isolated Project Namespaces:
+//   - karma        (Karma Sammelan production portal)
+//   - sea          (Surya Punj Educational Academy — MP Board)
+//   - mothers-lap  (Mother's Lap International School)
 // ===============================================================
 
 service cloud.firestore {
@@ -78,32 +82,106 @@ service cloud.firestore {
     function isMasterAdmin() {
       return isSignedIn() && (
         isDesignatedMasterAdminEmail() ||
-        ('role' in request.auth.token && request.auth.token.role == 'master_admin') ||
+        (hasVerifiedEmail() && 'role' in request.auth.token && request.auth.token.role == 'master_admin') ||
         (userExists() && currentUserData().role == 'master_admin')
       );
     }
 
-    function isAnyAdmin() {
+    // Active non-master Project Admin with explicit assignedSegments (excluding 'all')
+    function isActiveProjectAdmin() {
+      return userExists() &&
+        currentUserData().role == 'admin' &&
+        currentUserData().assignedSegments is list &&
+        currentUserData().assignedSegments.size() > 0 &&
+        !('all' in currentUserData().assignedSegments);
+    }
+
+    function isProjectAdmin(projectId) {
       return isMasterAdmin() || (
+        isActiveProjectAdmin() &&
+        projectId in currentUserData().assignedSegments
+      );
+    }
+
+    function isAnyAdminForSegments(targetSegments) {
+      return isMasterAdmin() || (
+        isActiveProjectAdmin() &&
+        targetSegments is list &&
+        targetSegments.size() > 0 &&
+        !('all' in targetSegments) &&
+        currentUserData().assignedSegments.hasAny(targetSegments)
+      );
+    }
+
+    function canManageTargetSegments(targetSegments) {
+      return isMasterAdmin() || (
+        isActiveProjectAdmin() &&
+        targetSegments is list &&
+        targetSegments.size() > 0 &&
+        !('all' in targetSegments) &&
+        currentUserData().assignedSegments.hasAll(targetSegments)
+      );
+    }
+
+    function isProjectStaff(projectId) {
+      return userExists() &&
+        currentUserData().role == 'staff' &&
+        currentUserData().assignedSegments is list &&
+        projectId in currentUserData().assignedSegments;
+    }
+
+    function isProjectMember(projectId) {
+      return isMasterAdmin() ||
+        isProjectAdmin(projectId) ||
+        isProjectStaff(projectId);
+    }
+
+    function isProjectStaffWithPermission(projectId, permissionKey) {
+      return isProjectStaff(projectId) &&
+        'staffPermissions' in currentUserData() &&
+        currentUserData().staffPermissions is list &&
+        permissionKey in currentUserData().staffPermissions;
+    }
+
+    function canUserDocCreateAttendance(u, data) {
+      return (u.role == 'master_admin' && data.userRole == 'master_admin') || (
+        u.role in ['staff', 'admin'] &&
+        data.userRole == u.role &&
+        u.assignedSegments is list &&
+        data.segmentId in u.assignedSegments &&
+        (
+          u.role == 'admin' ||
+          (
+            'staffPermissions' in u &&
+            u.staffPermissions is list &&
+            'attendance' in u.staffPermissions
+          )
+        )
+      );
+    }
+
+    function canCreateStaffAttendance(data) {
+      let masterByToken = isDesignatedMasterAdminEmail() ||
+        (hasVerifiedEmail() && 'role' in request.auth.token && request.auth.token.role == 'master_admin');
+      return (masterByToken && data.userRole == 'master_admin') || (
         userExists() &&
-        currentUserData().role == 'admin'
+        canUserDocCreateAttendance(currentUserData(), data)
       );
     }
 
     function isStaffOrAdmin() {
-      return isAnyAdmin() || (
+      return isMasterAdmin() || (
         userExists() &&
-        currentUserData().role == 'staff'
+        currentUserData().role in ['admin', 'staff']
       );
     }
 
     function isKarmaAdmin() {
-      return isMasterAdmin() || (
-        userExists() &&
-        currentUserData().role == 'admin' &&
-        currentUserData().assignedSegments is list &&
-        ('karma' in currentUserData().assignedSegments || 'all' in currentUserData().assignedSegments)
-      );
+      return isProjectAdmin('karma');
+    }
+
+    function isKarmaStaffWithFeedPermission() {
+      return isProjectStaffWithPermission('karma', 'notices_feed');
     }
 
     function hasPaidKarmaDirectory() {
@@ -174,13 +252,25 @@ service cloud.firestore {
       return status in ['pending', 'approved', 'rejected'];
     }
 
+    function isValidPermissionList(perms) {
+      return perms is list &&
+        perms.size() <= 20 &&
+        perms.hasOnly([
+          'attendance',
+          'academics_classes',
+          'admissions_forms',
+          'notices_feed',
+          'reports_records'
+        ]);
+    }
+
     // ===============================================================
     // Domain Validators
     // ===============================================================
 
     function isValidUser(data, uid) {
       let allowed = [
-        'uid', 'email', 'displayName', 'photoURL', 'role',
+        'uid', 'email', 'displayName', 'photoURL', 'role', 'designation',
         'assignedSegments', 'segmentRoles', 'staffPermissions',
         'karmaDirectoryPaid', 'language', 'createdAt',
         'phone', 'state', 'district', 'city', 'fullAddress',
@@ -200,9 +290,10 @@ service cloud.firestore {
           (isValidHttpUrl(data.photoURL) && data.photoURL.size() <= 1000)
         ) &&
         isValidRole(data.role) &&
+        (!('designation' in data) || isBoundedString(data.designation, 0, 120)) &&
         data.assignedSegments is list && data.assignedSegments.size() <= 20 &&
         (!('segmentRoles' in data) || (data.segmentRoles is map && data.segmentRoles.size() <= 20)) &&
-        (!('staffPermissions' in data) || (data.staffPermissions is list && data.staffPermissions.size() <= 20)) &&
+        (!('staffPermissions' in data) || isValidPermissionList(data.staffPermissions)) &&
         data.karmaDirectoryPaid is bool &&
         data.language in ['hi', 'en'] &&
         isValidTimestamp(data.createdAt) &&
@@ -216,14 +307,31 @@ service cloud.firestore {
     }
 
     function hasMatchingRoleAssignment() {
+      let emailPath = /databases/$(database)/documents/roleAssignments/$(request.auth.token.email.lower());
       return hasVerifiedEmail() &&
-        exists(/databases/$(database)/documents/roleAssignments/$(request.auth.token.email.lower())) &&
-        request.resource.data.role == get(/databases/$(database)/documents/roleAssignments/$(request.auth.token.email.lower())).data.role &&
-        request.resource.data.assignedSegments == get(/databases/$(database)/documents/roleAssignments/$(request.auth.token.email.lower())).data.assignedSegments;
+        exists(emailPath) &&
+        matchesRoleAssignmentMap(get(emailPath).data);
+    }
+
+    function matchesRoleAssignmentMap(ra) {
+      return request.resource.data.role == ra.role &&
+        request.resource.data.assignedSegments == ra.assignedSegments &&
+        (
+          (!('segmentRoles' in ra) && (!('segmentRoles' in request.resource.data) || request.resource.data.segmentRoles.size() == 0)) ||
+          ('segmentRoles' in ra && 'segmentRoles' in request.resource.data && request.resource.data.segmentRoles == ra.segmentRoles)
+        ) &&
+        (
+          (!('staffPermissions' in ra) && (!('staffPermissions' in request.resource.data) || request.resource.data.staffPermissions.size() == 0)) ||
+          ('staffPermissions' in ra && 'staffPermissions' in request.resource.data && request.resource.data.staffPermissions == ra.staffPermissions)
+        ) &&
+        (
+          (!('designation' in ra) && !('designation' in request.resource.data)) ||
+          ('designation' in ra && 'designation' in request.resource.data && request.resource.data.designation == ra.designation)
+        );
     }
 
     function isValidRoleAssignment(data, emailId) {
-      let allowed = ['email', 'role', 'assignedSegments', 'segmentRoles', 'staffPermissions', 'updatedAt'];
+      let allowed = ['email', 'role', 'designation', 'assignedSegments', 'segmentRoles', 'staffPermissions', 'updatedAt'];
       let required = ['email', 'role', 'assignedSegments', 'updatedAt'];
       return hasOnlyAllowedFields(data, allowed) &&
         hasRequiredFields(data, required) &&
@@ -231,9 +339,10 @@ service cloud.firestore {
         data.email == emailId &&
         data.email == emailId.lower() &&
         isValidRole(data.role) &&
+        (!('designation' in data) || isBoundedString(data.designation, 0, 120)) &&
         data.assignedSegments is list && data.assignedSegments.size() <= 20 &&
-        (!('segmentRoles' in data) || (data.segmentRoles is map && data.segmentRoles.size() <= 20)) &&
-        (!('staffPermissions' in data) || (data.staffPermissions is list && data.staffPermissions.size() <= 20)) &&
+        (!('segmentRoles' in data) || (data.segmentRoles is map && data.segmentRoles.size() <= 20 && (data.assignedSegments.hasAll(data.segmentRoles.keys()) || 'all' in data.assignedSegments))) &&
+        (!('staffPermissions' in data) || isValidPermissionList(data.staffPermissions)) &&
         isValidTimestamp(data.updatedAt);
     }
 
@@ -331,8 +440,9 @@ service cloud.firestore {
 
     function isValidMatrimonialDetails(m) {
       let allowed = [
-        'submittedByRelation', 'gender', 'candidateName', 'dobOrAge', 'height',
-        'education', 'occupation', 'gotraOrKul', 'fatherName', 'motherName',
+        'serialNo', 'submittedByRelation', 'gender', 'candidateName', 'dobOrAge',
+        'height', 'complexion', 'education', 'occupation', 'gotraOrKul',
+        'mamaGotra', 'monthlyIncome', 'fatherName', 'motherName',
         'cityState', 'contactPhone', 'about', 'photoUrl'
       ];
       let required = [
@@ -343,16 +453,20 @@ service cloud.firestore {
       return m is map &&
         hasOnlyAllowedFields(m, allowed) &&
         hasRequiredFields(m, required) &&
+        isValidOptionalStringInMap(m, 'serialNo', 24) &&
         m.submittedByRelation in ['self', 'father', 'mother', 'relative'] &&
         m.gender in ['groom', 'bride'] &&
         isNonEmptyString(m.candidateName, 120) &&
         isNonEmptyString(m.dobOrAge, 80) &&
         isBoundedString(m.height, 0, 40) &&
+        isValidOptionalStringInMap(m, 'complexion', 60) &&
         isNonEmptyString(m.education, 200) &&
         isNonEmptyString(m.occupation, 200) &&
         isNonEmptyString(m.gotraOrKul, 120) &&
+        isValidOptionalStringInMap(m, 'mamaGotra', 100) &&
+        isValidOptionalStringInMap(m, 'monthlyIncome', 80) &&
         isNonEmptyString(m.fatherName, 120) &&
-        isNonEmptyString(m.motherName, 120) &&
+        m.motherName is string && m.motherName.size() <= 100 &&
         isNonEmptyString(m.cityState, 150) &&
         isNonEmptyString(m.contactPhone, 30) &&
         isValidOptionalStringInMap(m, 'about', 2000) &&
@@ -471,14 +585,94 @@ service cloud.firestore {
         (!('reviewedAt' in data) || isValidTimestamp(data.reviewedAt));
     }
 
+    function isValidSegmentNotice(data, projectId) {
+      let allowed = [
+        'projectId', 'titleHi', 'titleEn', 'bodyHi', 'bodyEn',
+        'location', 'authorUid', 'authorName', 'authorRole', 'createdAt'
+      ];
+      let required = [
+        'projectId', 'titleHi', 'titleEn', 'bodyHi', 'bodyEn',
+        'authorUid', 'authorName', 'authorRole', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        data.projectId == projectId &&
+        isNonEmptyString(data.titleHi, 200) &&
+        isNonEmptyString(data.titleEn, 200) &&
+        isNonEmptyString(data.bodyHi, 5000) &&
+        isNonEmptyString(data.bodyEn, 5000) &&
+        isValidOptionalStringInMap(data, 'location', 200) &&
+        data.authorUid == request.auth.uid &&
+        isNonEmptyString(data.authorName, 100) &&
+        data.authorRole in ['staff', 'admin', 'master_admin'] &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSegmentEnquiry(data, projectId) {
+      let allowed = [
+        'projectId', 'refCode', 'submittedByUid', 'submittedByEmail',
+        'fullName', 'phone', 'city', 'interest', 'message', 'status', 'createdAt'
+      ];
+      let required = [
+        'projectId', 'refCode', 'submittedByUid', 'submittedByEmail',
+        'fullName', 'phone', 'city', 'message', 'status', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        data.projectId == projectId &&
+        isNonEmptyString(data.refCode, 30) &&
+        data.submittedByUid == request.auth.uid &&
+        isValidEmail(data.submittedByEmail) &&
+        isNonEmptyString(data.fullName, 120) &&
+        isNonEmptyString(data.phone, 30) &&
+        isNonEmptyString(data.city, 120) &&
+        isValidOptionalStringInMap(data, 'interest', 200) &&
+        isNonEmptyString(data.message, 3000) &&
+        data.status == 'pending' &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function canAdminUpdateUser(adminData, affected) {
+      return adminData.role == 'admin' &&
+        adminData.assignedSegments is list &&
+        adminData.assignedSegments.size() > 0 &&
+        !('all' in adminData.assignedSegments) &&
+        (
+          (
+            'karma' in adminData.assignedSegments &&
+            affected.hasOnly(['karmaDirectoryPaid']) &&
+            request.resource.data.karmaDirectoryPaid == true
+          ) ||
+          (
+            resource.data.role in ['user', 'staff'] &&
+            request.resource.data.role in ['user', 'staff'] &&
+            !('all' in request.resource.data.assignedSegments) &&
+            (
+              (resource.data.role == 'user' && resource.data.assignedSegments.size() == 0) ||
+              (resource.data.assignedSegments.size() > 0 && adminData.assignedSegments.hasAll(resource.data.assignedSegments))
+            ) &&
+            (
+              (request.resource.data.role == 'user' && request.resource.data.assignedSegments.size() == 0) ||
+              (request.resource.data.assignedSegments.size() > 0 && adminData.assignedSegments.hasAll(request.resource.data.assignedSegments))
+            ) &&
+            affected.hasOnly(['role', 'designation', 'assignedSegments', 'segmentRoles', 'staffPermissions'])
+          )
+        );
+    }
+
     // ===============================================================
-    // Collection Rules
+    // Shared Core Collections
     // ===============================================================
 
-    // 1. Users Collection (PII-isolated)
+    // 1. Users Collection (PII-isolated & project-scoped)
     match /users/{uid} {
-      allow get: if isValidId(uid) && (isOwner(uid) || isAnyAdmin());
-      allow list: if isAnyAdmin();
+      allow get: if isValidId(uid) && (
+        isOwner(uid) ||
+        isMasterAdmin() ||
+        isAnyAdminForSegments(resource.data.assignedSegments)
+      );
+      allow list: if isMasterAdmin() ||
+        isAnyAdminForSegments(resource.data.assignedSegments);
 
       allow create: if isValidId(uid) && isSignedIn() &&
         isValidUser(request.resource.data, uid) &&
@@ -494,65 +688,78 @@ service cloud.firestore {
                 request.resource.data.role == 'master_admin' &&
                 request.resource.data.assignedSegments == ['all']
               ) ||
-              (request.resource.data.role == 'user' && request.resource.data.assignedSegments.size() == 0) ||
+              (
+                request.resource.data.role == 'user' &&
+                request.resource.data.assignedSegments.size() == 0 &&
+                (!('segmentRoles' in request.resource.data) || request.resource.data.segmentRoles.size() == 0) &&
+                (!('staffPermissions' in request.resource.data) || request.resource.data.staffPermissions.size() == 0) &&
+                !('designation' in request.resource.data)
+              ) ||
               hasMatchingRoleAssignment()
             )
           ) ||
           isMasterAdmin()
         );
 
-      allow update: if isValidId(uid) && isSignedIn() &&
-        isValidUser(request.resource.data, uid) &&
+      allow update: if isValidId(uid) && isOwner(uid) &&
         areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) &&
-        (
-          (
-            isOwner(uid) &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'displayName', 'photoURL', 'language',
-              'phone', 'state', 'district', 'city', 'fullAddress',
-              'interestedSegment', 'onboardingCompleted'
-            ])
-          ) ||
-          (
-            isOwner(uid) &&
-            hasMatchingRoleAssignment() &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'assignedSegments', 'segmentRoles', 'staffPermissions'])
-          ) ||
-          (
-            isKarmaAdmin() &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['karmaDirectoryPaid']) &&
-            request.resource.data.karmaDirectoryPaid == true
-          ) ||
-          (
-            isAnyAdmin() &&
-            !isMasterAdmin() &&
-            resource.data.role in ['user', 'staff'] &&
-            request.resource.data.role in ['user', 'staff'] &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'assignedSegments', 'segmentRoles', 'staffPermissions'])
-          ) ||
-          (
-            isMasterAdmin() &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'assignedSegments', 'segmentRoles', 'staffPermissions', 'karmaDirectoryPaid'])
-          )
-        );
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'language',
+          'phone', 'state', 'district', 'city', 'fullAddress',
+          'interestedSegment', 'onboardingCompleted'
+        ]) &&
+        isValidUser(request.resource.data, uid);
+
+      allow update: if isValidId(uid) && isOwner(uid) &&
+        areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'role', 'designation', 'assignedSegments', 'segmentRoles', 'staffPermissions'
+        ]) &&
+        hasMatchingRoleAssignment() &&
+        isValidUser(request.resource.data, uid);
+
+      allow update: if isValidId(uid) &&
+        areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'role', 'designation', 'assignedSegments', 'segmentRoles', 'staffPermissions', 'karmaDirectoryPaid'
+        ]) &&
+        isMasterAdmin() &&
+        isValidUser(request.resource.data, uid);
+
+      allow update: if isValidId(uid) &&
+        areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'role', 'designation', 'assignedSegments', 'segmentRoles', 'staffPermissions', 'karmaDirectoryPaid'
+        ]) &&
+        userExists() &&
+        canAdminUpdateUser(currentUserData(), request.resource.data.diff(resource.data).affectedKeys()) &&
+        isValidUser(request.resource.data, uid);
 
       allow delete: if false;
     }
 
-    // 2. Role Assignments Collection (keyed by lowercase email)
-    // Master Admin can assign any role; Admin can assign/manage 'staff' and 'user' roles.
+    // 2. Role Assignments Collection (keyed by lowercase email, project-scoped)
     match /roleAssignments/{email} {
       allow get: if isValidId(email) && (
-        isAnyAdmin() ||
-        (hasVerifiedEmail() && request.auth.token.email.lower() == email.lower())
+        isMasterAdmin() ||
+        (hasVerifiedEmail() && request.auth.token.email.lower() == email.lower()) ||
+        (resource != null && isAnyAdminForSegments(resource.data.assignedSegments))
       );
-      allow list: if isAnyAdmin();
+      allow list: if isMasterAdmin() ||
+        isAnyAdminForSegments(resource.data.assignedSegments);
 
       allow create: if isValidId(email) &&
         isValidRoleAssignment(request.resource.data, email) &&
         (
           isMasterAdmin() ||
-          (isAnyAdmin() && request.resource.data.role in ['staff', 'user'])
+          (
+            isActiveProjectAdmin() &&
+            request.resource.data.role in ['staff', 'user'] &&
+            (
+              (request.resource.data.role == 'user' && request.resource.data.assignedSegments.size() == 0) ||
+              canManageTargetSegments(request.resource.data.assignedSegments)
+            )
+          )
         );
 
       allow update: if isValidId(email) &&
@@ -561,35 +768,50 @@ service cloud.firestore {
         (
           isMasterAdmin() ||
           (
-            isAnyAdmin() &&
+            isActiveProjectAdmin() &&
             resource.data.role in ['staff', 'user'] &&
-            request.resource.data.role in ['staff', 'user']
+            request.resource.data.role in ['staff', 'user'] &&
+            (
+              (resource.data.role == 'user' && resource.data.assignedSegments.size() == 0) ||
+              canManageTargetSegments(resource.data.assignedSegments)
+            ) &&
+            (
+              (request.resource.data.role == 'user' && request.resource.data.assignedSegments.size() == 0) ||
+              canManageTargetSegments(request.resource.data.assignedSegments)
+            )
           )
         );
 
       allow delete: if isValidId(email) && (
         isMasterAdmin() ||
-        (isAnyAdmin() && resource.data.role in ['staff', 'user'])
+        (
+          isActiveProjectAdmin() &&
+          resource.data.role in ['staff', 'user'] &&
+          canManageTargetSegments(resource.data.assignedSegments)
+        )
       );
     }
 
-    // 3. Staff Attendance Collection (GPS + Live Photo Attendance)
+    // 3. Staff Attendance Collection (Project-Scoped GPS + Live Photo Attendance)
     match /staffAttendance/{attendanceId} {
       allow get: if isValidId(attendanceId) && isSignedIn() && (
+        isMasterAdmin() ||
         resource.data.uid == request.auth.uid ||
-        isAnyAdmin()
+        isProjectAdmin(resource.data.segmentId)
       );
       allow list: if isSignedIn() && (
+        isMasterAdmin() ||
         resource.data.uid == request.auth.uid ||
-        isAnyAdmin()
+        isProjectAdmin(resource.data.segmentId)
       );
 
-      allow create: if isValidId(attendanceId) && isSignedIn() &&
+      allow create: if isValidId(attendanceId) &&
+        isSignedIn() &&
         hasVerifiedEmail() &&
-        isStaffOrAdmin() &&
         isValidStaffAttendance(request.resource.data) &&
         request.resource.data.uid == request.auth.uid &&
-        request.resource.data.userEmail == request.auth.token.email.lower();
+        request.resource.data.userEmail == request.auth.token.email.lower() &&
+        canCreateStaffAttendance(request.resource.data);
 
       allow update: if false;
       allow delete: if isValidId(attendanceId) && isMasterAdmin();
@@ -609,12 +831,17 @@ service cloud.firestore {
       allow delete: if isValidId(docId) && isMasterAdmin();
     }
 
+    // ===============================================================
+    // Karma Production Collections (Isolated to Karma + Master Admin)
+    // ===============================================================
+
     // 5. Karma Feed Collection
     match /karmaFeed/{postId} {
       allow get: if isValidId(postId) && isSignedIn();
       allow list: if isSignedIn();
 
-      allow create: if isValidId(postId) && isStaffOrAdmin() &&
+      allow create: if isValidId(postId) &&
+        (isKarmaAdmin() || isKarmaStaffWithFeedPermission()) &&
         isValidKarmaFeedPost(request.resource.data);
 
       allow update: if isValidId(postId) && isKarmaAdmin() &&
@@ -681,23 +908,39 @@ service cloud.firestore {
         )
       );
 
-      allow create: if isValidId(submissionId) && isSignedIn() &&
-        hasVerifiedEmail() &&
-        isValidKarmaSubmission(request.resource.data) &&
-        request.resource.data.submittedByUid == request.auth.uid &&
-        request.resource.data.submittedByEmail == request.auth.token.email.lower() &&
-        request.resource.data.status == 'pending' &&
-        !('adminNote' in request.resource.data);
+      allow create: if isValidId(submissionId) && isSignedIn() && (
+        (
+          hasVerifiedEmail() &&
+          request.resource.data.submittedByUid == request.auth.uid &&
+          request.resource.data.submittedByEmail == request.auth.token.email.lower() &&
+          request.resource.data.status == 'pending' &&
+          !('adminNote' in request.resource.data)
+        ) || (
+          request.resource.data.formType == 'matrimonial' &&
+          request.resource.data.status in ['pending', 'approved'] &&
+          isMasterAdmin()
+        )
+      ) && isValidKarmaSubmission(request.resource.data);
 
-      allow update: if isValidId(submissionId) && isKarmaAdmin() &&
-        isValidKarmaSubmission(request.resource.data) &&
-        areImmutableFieldsUnchanged([
-          'refCode', 'formType', 'submittedByUid', 'submittedByEmail',
-          'submittedByName', 'createdAt',
-          'matrimonial', 'studentAward', 'samajGaurav', 'enquiry'
-        ]) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote']) &&
-        request.resource.data.status in ['approved', 'rejected'];
+      allow update: if isValidId(submissionId) && isSignedIn() && (
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote']) &&
+          request.resource.data.status in ['approved', 'rejected'] &&
+          areImmutableFieldsUnchanged([
+            'refCode', 'formType', 'submittedByUid', 'submittedByEmail',
+            'submittedByName', 'createdAt',
+            'matrimonial', 'studentAward', 'samajGaurav', 'enquiry'
+          ]) &&
+          isKarmaAdmin()
+        ) || (
+          resource.data.formType == 'matrimonial' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['matrimonial', 'status', 'adminNote']) &&
+          areImmutableFieldsUnchanged([
+            'submittedByUid', 'submittedByEmail', 'createdAt', 'formType', 'refCode'
+          ]) &&
+          isMasterAdmin()
+        )
+      ) && isValidKarmaSubmission(request.resource.data);
 
       allow delete: if isValidId(submissionId) && isMasterAdmin();
     }
@@ -733,6 +976,162 @@ service cloud.firestore {
         request.resource.data.status in ['approved', 'rejected'];
 
       allow delete: if false;
+    }
+
+    // ===============================================================
+    // Project Registry & Isolated Project Namespaces (SEA / Mother's Lap)
+    // ===============================================================
+
+    // 9. Project Registry Metadata (karma, sea, mothers-lap)
+    match /projects/{projectId} {
+      allow get, list: if isValidId(projectId) && isSignedIn();
+      allow write: if isValidId(projectId) && isMasterAdmin();
+    }
+
+    // 10. SEA (Surya Punj Educational Academy) Isolated Collections
+    match /seaSettings/{docId} {
+      allow get, list: if isValidId(docId) && isProjectMember('sea');
+      allow create, update: if isValidId(docId) && isProjectAdmin('sea');
+      allow delete: if isValidId(docId) && isMasterAdmin();
+    }
+
+    match /seaNotices/{noticeId} {
+      allow get, list: if isValidId(noticeId) && isProjectMember('sea');
+      allow create: if isValidId(noticeId) &&
+        (isProjectAdmin('sea') || isProjectStaffWithPermission('sea', 'notices_feed')) &&
+        isValidSegmentNotice(request.resource.data, 'sea');
+      allow update, delete: if isValidId(noticeId) && isProjectAdmin('sea');
+    }
+
+    match /seaEnquiries/{enquiryId} {
+      allow get, list: if isValidId(enquiryId) && isSignedIn() && (
+        isMasterAdmin() ||
+        resource.data.submittedByUid == request.auth.uid ||
+        isProjectAdmin('sea') ||
+        isProjectStaffWithPermission('sea', 'admissions_forms')
+      );
+      allow create: if isValidId(enquiryId) &&
+        isSignedIn() &&
+        hasVerifiedEmail() &&
+        isValidSegmentEnquiry(request.resource.data, 'sea');
+      allow update: if isValidId(enquiryId) && isProjectAdmin('sea');
+      allow delete: if isValidId(enquiryId) && isMasterAdmin();
+    }
+
+    match /seaStudents/{studentId} {
+      allow get, list: if isValidId(studentId) && isSignedIn() && (
+        isMasterAdmin() ||
+        isProjectAdmin('sea') ||
+        isProjectStaffWithPermission('sea', 'academics_classes') ||
+        (
+          hasVerifiedEmail() &&
+          resource.data.parentUids is list &&
+          request.auth.uid in resource.data.parentUids &&
+          resource.data.consentedParentUids is list &&
+          request.auth.uid in resource.data.consentedParentUids
+        ) ||
+        (
+          resource.data.studentUid == request.auth.uid &&
+          resource.data.parentConsentGranted == true &&
+          resource.data.consentedParentUids is list &&
+          resource.data.consentedParentUids.size() > 0
+        )
+      );
+      // Student master creation/parent-linking/consent mutations are controlled by server functions / Master Admin
+      allow write: if isValidId(studentId) && isMasterAdmin();
+    }
+
+    match /seaParentLinks/{linkId} {
+      allow get, list: if isValidId(linkId) && isSignedIn() && (
+        isMasterAdmin() ||
+        isProjectAdmin('sea') ||
+        resource.data.parentUid == request.auth.uid
+      );
+      allow write: if false;
+    }
+
+    match /seaConsents/{consentId} {
+      allow get, list: if isValidId(consentId) && isSignedIn() && (
+        isMasterAdmin() ||
+        isProjectAdmin('sea') ||
+        resource.data.parentUid == request.auth.uid
+      );
+      allow write: if false;
+    }
+
+    match /seaFeePayments/{paymentId} {
+      allow get, list: if isValidId(paymentId) && isSignedIn() && (
+        isMasterAdmin() ||
+        isProjectAdmin('sea') ||
+        (
+          hasVerifiedEmail() &&
+          resource.data.parentUids is list &&
+          request.auth.uid in resource.data.parentUids
+        )
+      );
+      allow write: if false;
+    }
+
+    // 11. Mother's Lap International School Isolated Collections
+    match /mothersLapSettings/{docId} {
+      allow get, list: if isValidId(docId) && isProjectMember('mothers-lap');
+      allow create, update: if isValidId(docId) && isProjectAdmin('mothers-lap');
+      allow delete: if isValidId(docId) && isMasterAdmin();
+    }
+
+    match /mothersLapNotices/{noticeId} {
+      allow get, list: if isValidId(noticeId) && isProjectMember('mothers-lap');
+      allow create: if isValidId(noticeId) &&
+        (isProjectAdmin('mothers-lap') || isProjectStaffWithPermission('mothers-lap', 'notices_feed')) &&
+        isValidSegmentNotice(request.resource.data, 'mothers-lap');
+      allow update, delete: if isValidId(noticeId) && isProjectAdmin('mothers-lap');
+    }
+
+    match /mothersLapEnquiries/{enquiryId} {
+      allow get, list: if isValidId(enquiryId) && isSignedIn() && (
+        isMasterAdmin() ||
+        resource.data.submittedByUid == request.auth.uid ||
+        isProjectAdmin('mothers-lap') ||
+        isProjectStaffWithPermission('mothers-lap', 'admissions_forms')
+      );
+      allow create: if isValidId(enquiryId) &&
+        isSignedIn() &&
+        hasVerifiedEmail() &&
+        isValidSegmentEnquiry(request.resource.data, 'mothers-lap');
+      allow update: if isValidId(enquiryId) && isProjectAdmin('mothers-lap');
+      allow delete: if isValidId(enquiryId) && isMasterAdmin();
+    }
+
+    match /mothersLapStudents/{studentId} {
+      allow get, list: if isValidId(studentId) && isSignedIn() && (
+        isMasterAdmin() ||
+        isProjectAdmin('mothers-lap') ||
+        isProjectStaffWithPermission('mothers-lap', 'academics_classes') ||
+        (
+          hasVerifiedEmail() &&
+          resource.data.parentUids is list &&
+          request.auth.uid in resource.data.parentUids &&
+          resource.data.consentedParentUids is list &&
+          request.auth.uid in resource.data.consentedParentUids
+        )
+      );
+      allow write: if isValidId(studentId) && isMasterAdmin();
+    }
+
+    // 12. Security & Operations Audit Logs + Claims Reconciliation (Server-written via Admin SDK only)
+    match /auditLogs/{logId} {
+      allow get, list: if isValidId(logId) && isMasterAdmin();
+      allow write: if false;
+    }
+
+    match /seaAuditLogs/{logId} {
+      allow get, list: if isValidId(logId) && isProjectAdmin('sea');
+      allow write: if false;
+    }
+
+    match /claimSyncQueue/{uid} {
+      allow get, list: if isValidId(uid) && isMasterAdmin();
+      allow write: if false;
     }
   }
 }

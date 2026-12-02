@@ -1,4 +1,15 @@
-import { Calendar, Clock, MapPin, Phone, Pin, PlusCircle } from 'lucide-react';
+import {
+  Award,
+  BookOpen,
+  Calendar,
+  Clock,
+  GraduationCap,
+  HeartHandshake,
+  MapPin,
+  Phone,
+  Pin,
+  PlusCircle,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -28,55 +39,146 @@ export function KarmaFeedPage() {
     ? Math.max(0, Math.ceil((new Date(config.eventDateIso).getTime() - nowMs) / (1000 * 60 * 60 * 24)))
     : 14;
 
+  const helplines = config?.helplineNumbers?.length
+    ? config.helplineNumbers
+    : ['9827391061', '9425085379', '9300142171'];
+
   const mapUrl =
     'https://www.google.com/maps/search/?api=1&query=Swastik+Mangal+Parisar+Shahpur+Burhanpur+MP';
 
+  const sammelanPillars = [
+    {
+      id: 'vivah',
+      titleHi: 'विवाह परिचय सम्मेलन एवं निर्देशिका',
+      titleEn: 'Matrimonial Introduction & Directory',
+      descHi:
+        'विवाह योग्य युवक-युवतियों का क्रमांक व पूर्ण पारिवारिक बायोडाटा सहित डिजिटल व मुद्रित परिचय निर्देशिका।',
+      descEn:
+        'Serialized digital & printed matrimonial directory featuring full verified family biodata profiles.',
+      icon: HeartHandshake,
+      accent: 'border-rose-200 bg-rose-50/70 text-rose-900',
+    },
+    {
+      id: 'student',
+      titleHi: 'मेधावी छात्र सम्मान समारोह',
+      titleEn: 'Meritorious Student Felicitation',
+      descHi:
+        'कक्षा 10वीं एवं 12वीं बोर्ड परीक्षा में 75% या उससे अधिक अंक प्राप्त विद्यार्थियों का विशेष सम्मान।',
+      descEn:
+        'Honouring Class 10th & 12th board students who achieved 75%+ marks across communities.',
+      icon: GraduationCap,
+      accent: 'border-amber-200 bg-amber-50/70 text-amber-950',
+    },
+    {
+      id: 'gaurav',
+      titleHi: 'समाज गौरव सम्मान समारोह',
+      titleEn: 'Samaj Gaurav Honour Awards',
+      descHi:
+        'शिक्षा, प्रशासन, समाज सेवा, उद्यम व कृषि में उल्लेखनीय योगदान देने वाली विभूतियों का अभिनंदन।',
+      descEn:
+        'Celebrating community leaders excelling in social welfare, education, public service & enterprise.',
+      icon: Award,
+      accent: 'border-indigo-200 bg-indigo-50/70 text-indigo-950',
+    },
+  ];
+
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-4xl space-y-5">
       {/* Pinned Event Hero Card */}
-      <section className="overflow-hidden rounded-3xl border border-amber-300 bg-gradient-to-br from-red-900 via-red-800 to-amber-700 p-4 text-white shadow-lg sm:p-5">
+      <section className="overflow-hidden rounded-3xl border-2 border-amber-400/80 bg-gradient-to-br from-[#0b2c5d] via-[#7f1d1d] to-[#b45309] p-4 text-white shadow-lg sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-300 px-2.5 py-0.5 text-[10px] font-extrabold text-red-950">
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-300 px-3 py-0.5 text-[11px] font-extrabold text-red-950">
               <Calendar className="h-3 w-3" />
               {t.feed.eventDate}
             </span>
-            <h2 className="mt-2 text-lg font-extrabold leading-snug sm:text-xl">
+            <h2 className="mt-2 text-lg font-black leading-snug text-white sm:text-2xl">
               {t.feed.eventBannerTitle}
             </h2>
+            <p className="mt-1 text-xs font-semibold text-amber-200">
+              {lang === 'hi'
+                ? 'संयुक्त आयोजक — जयतु सूर्य पुंज जन कल्याण बहुआयामी संस्था, शाहपुर एवं क्षत्रिय राजपूत एकता मंच, जिला बुरहानपुर'
+                : 'Joint Organizers — Jayatu Surya Punj Jan Kalyan Sanstha, Shahpur & Kshatriya Rajput Ekta Manch, Burhanpur'}
+            </p>
           </div>
 
-          <div className="shrink-0 rounded-2xl border border-amber-300/40 bg-white/15 px-3 py-2 text-center backdrop-blur-sm">
-            <div className="text-xl font-black leading-none text-amber-200">{daysLeft}</div>
-            <div className="mt-0.5 text-[10px] font-semibold text-amber-100">{t.feed.daysLeft}</div>
+          <div className="shrink-0 rounded-2xl border border-amber-300/50 bg-white/15 px-3.5 py-2.5 text-center backdrop-blur-sm">
+            <div className="text-2xl font-black leading-none text-amber-200">{daysLeft}</div>
+            <div className="mt-1 text-[10px] font-bold text-amber-100">{t.feed.daysLeft}</div>
           </div>
         </div>
 
-        <p className="mt-2.5 flex items-start gap-1.5 text-xs leading-relaxed text-amber-100">
-          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+        <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-amber-50 sm:text-sm">
+          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
           <span>{config ? (lang === 'hi' ? config.venueHi : config.venueEn) : t.feed.eventVenue}</span>
         </p>
 
-        <div className="mt-3.5 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/karma/directory')}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-amber-300 px-4 py-2 text-xs font-black text-red-950 shadow-sm transition hover:bg-amber-200"
+          >
+            <BookOpen className="h-4 w-4" />
+            <span>{lang === 'hi' ? 'विवाह परिचय निर्देशिका' : 'Vivah Directory'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/karma/forms')}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-extrabold text-[#0b2c5d] shadow-sm transition hover:bg-amber-50"
+          >
+            <HeartHandshake className="h-4 w-4" />
+            <span>{lang === 'hi' ? 'पंजीयन / फॉर्म भरें' : 'Register / Submit Form'}</span>
+          </button>
           <a
             href={mapUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-red-900 shadow-sm transition hover:bg-amber-50"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-white/35 bg-white/10 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-white/20"
           >
             <MapPin className="h-3.5 w-3.5" />
             <span>{t.feed.mapBtn}</span>
           </a>
-          <a
-            href={`tel:+91${config?.helplineNumbers?.[0] || '9827391061'}`}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/20"
-          >
-            <Phone className="h-3.5 w-3.5" />
-            <span>
-              {t.feed.callBtn}: {config?.helplineNumbers?.[0] || '9827391061'}
-            </span>
-          </a>
         </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/20 pt-3">
+          <span className="text-[11px] font-bold text-amber-200">
+            {lang === 'hi' ? 'संपर्क हेल्पलाइन:' : 'Helpline:'}
+          </span>
+          {helplines.map((num) => (
+            <a
+              key={num}
+              href={`tel:+91${num.replace(/\D+/g, '')}`}
+              className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-white/30 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/20"
+            >
+              <Phone className="h-3.5 w-3.5 text-amber-300" />
+              <span>{num}</span>
+            </a>
+          ))}
+        </div>
+      </section>
+
+      {/* Complete 3-Pillar Sammelan Overview */}
+      <section aria-label="Sammelan Programmes" className="grid gap-3 sm:grid-cols-3">
+        {sammelanPillars.map((pillar) => {
+          const Icon = pillar.icon;
+          return (
+            <div
+              key={pillar.id}
+              className={`rounded-3xl border p-4 shadow-xs ${pillar.accent}`}
+            >
+              <div className="flex items-center gap-2">
+                <Icon className="h-5 w-5 shrink-0" />
+                <h3 className="text-xs font-extrabold sm:text-sm">
+                  {lang === 'hi' ? pillar.titleHi : pillar.titleEn}
+                </h3>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed opacity-90">
+                {lang === 'hi' ? pillar.descHi : pillar.descEn}
+              </p>
+            </div>
+          );
+        })}
       </section>
 
       {/* Feed Header */}
@@ -86,7 +188,7 @@ export function KarmaFeedPage() {
           <button
             type="button"
             onClick={() => navigate('/admin?tab=posts')}
-            className="inline-flex items-center gap-1 rounded-full bg-amber-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-amber-700"
+            className="inline-flex min-h-11 items-center gap-1 rounded-full bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700"
           >
             <PlusCircle className="h-3.5 w-3.5" />
             <span>{t.feed.addPostBtn}</span>

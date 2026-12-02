@@ -1,0 +1,162 @@
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../lib/firebase', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/firebase')>();
+  return {
+    ...actual,
+    isExplicitDemoMode: true,
+    firebaseConfigError: null,
+  };
+});
+
+import { AuthProvider } from '../context/AuthContext';
+import { LanguageProvider } from '../context/LanguageContext';
+import { parseSpreadsheetRowsToMatrimonial } from '../lib/matrimonialImport';
+import { KarmaDirectoryPage } from '../pages/karma/KarmaDirectoryPage';
+import { KarmaFeedPage } from '../pages/karma/KarmaFeedPage';
+import type { KarmaSubmission } from '../types/models';
+import { HeritageBiodataCard } from './HeritageBiodataCard';
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+const SAMPLE_ENTRY: KarmaSubmission = {
+  id: 'sample-1',
+  refCode: 'JSP-MAT-9001',
+  formType: 'matrimonial',
+  submittedByUid: 'master',
+  submittedByEmail: 'suryapunj.official@gmail.com',
+  submittedByName: 'Master Admin',
+  status: 'approved',
+  createdAt: '2026-12-01T10:00:00+05:30',
+  matrimonial: {
+    serialNo: '01',
+    submittedByRelation: 'father',
+    gender: 'groom',
+    candidateName: 'श्री मुकुल सिंह गौर',
+    fatherName: 'संजय सिंह गौर',
+    motherName: '—',
+    dobOrAge: '03/11/1999',
+    height: '5.10 फीट',
+    complexion: 'गोरा',
+    education: 'M.Tech Robotics & Automation engg.',
+    gotraOrKul: 'भारद्वाज',
+    mamaGotra: 'वत्स',
+    occupation: 'नौकरी',
+    monthlyIncome: '₹ 73,000',
+    cityState: '101 Harihar apartment, Nagpur 440027',
+    contactPhone: '8275868121',
+  },
+};
+
+describe('Cream Heritage Matrimonial Directory, Excel Parser & Karm Home Feed', () => {
+  it('renders complete biodata fields with blank photo placeholder and gates edit action to Master Admin', () => {
+    const onEdit = vi.fn();
+    const { rerender } = render(
+      <HeritageBiodataCard
+        submission={SAMPLE_ENTRY}
+        lang="hi"
+        canMasterEdit={false}
+        onEditByMaster={onEdit}
+      />
+    );
+
+    expect(screen.getByText('क्रमांक 01')).toBeInTheDocument();
+    expect(screen.getByText('श्री मुकुल सिंह गौर')).toBeInTheDocument();
+    expect(screen.getByText('संजय सिंह गौर')).toBeInTheDocument();
+    expect(screen.getByText('वत्स')).toBeInTheDocument();
+    expect(screen.getByText('₹ 73,000')).toBeInTheDocument();
+    expect(screen.getByText('फ़ोटो प्रतीक्षित')).toBeInTheDocument();
+    expect(screen.queryByTestId('master-edit-biodata-btn')).not.toBeInTheDocument();
+
+    rerender(
+      <HeritageBiodataCard
+        submission={SAMPLE_ENTRY}
+        lang="hi"
+        canMasterEdit
+        onEditByMaster={onEdit}
+      />
+    );
+    const editBtn = screen.getByTestId('master-edit-biodata-btn');
+    fireEvent.click(editBtn);
+    expect(onEdit).toHaveBeenCalledWith(SAMPLE_ENTRY);
+  });
+
+  it('parses tab-separated Excel biodata rows with blank photos and optional Mother Name fallback', () => {
+    const tsv = [
+      'क्रमांक\tपरिचय\tनाम\tपिता का नाम\tजन्म तिथि\tकद\tरंग\tशिक्षा\tगोत्र\tमामा का गोत्र\tव्यवसाय\tमासिक आय\tपता\tअभिभावक नं.',
+      '01\tवधू परिचय\tकु. नम्रता सिंह ठाकुर\tदेवेन्द्र सिंह ठाकुर\t20/09/2004\t5.2 फीट\tगोरा\tB.Tech - CS\tकौशिक\tबैस\t—\t₹ 30,000\tबिरोदा, जिला-बुरहानपुर\t9755580777',
+    ].join('\n');
+
+    const parsed = parseSpreadsheetRowsToMatrimonial(tsv);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toMatchObject({
+      serialNo: '01',
+      gender: 'bride',
+      candidateName: 'कु. नम्रता सिंह ठाकुर',
+      fatherName: 'देवेन्द्र सिंह ठाकुर',
+      motherName: '—',
+      complexion: 'गोरा',
+      mamaGotra: 'बैस',
+      monthlyIncome: '₹ 30,000',
+      photoUrl: undefined,
+    });
+  });
+
+  it('displays Cream Heritage Directory & Master Admin photo editor action when signed in as Master Admin', async () => {
+    localStorage.setItem(
+      'suryapunj_demo_user',
+      JSON.stringify({
+        uid: 'master_qa',
+        email: 'suryapunj.official@gmail.com',
+        displayName: 'Master QA',
+        role: 'master_admin',
+        assignedSegments: ['all'],
+        karmaDirectoryPaid: true,
+        language: 'hi',
+        createdAt: new Date().toISOString(),
+        onboardingCompleted: true,
+      })
+    );
+
+    render(
+      <LanguageProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={['/karma/directory']}>
+            <Routes>
+              <Route path="/karma/directory" element={<KarmaDirectoryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AuthProvider>
+      </LanguageProvider>
+    );
+
+    expect(await screen.findByText('विवाह परिचय निर्देशिका')).toBeInTheDocument();
+    expect(screen.getAllByTestId('heritage-biodata-card').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByTestId('master-edit-biodata-btn').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('displays complete Karm — Kshatriya Rajput Ekta Sammelan info on Home Feed', async () => {
+    render(
+      <LanguageProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={['/karma/feed']}>
+            <Routes>
+              <Route path="/karma/feed" element={<KarmaFeedPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AuthProvider>
+      </LanguageProvider>
+    );
+
+    expect(await screen.findByText(/कर्म — क्षत्रिय राजपूत एकता सम्मेलन 2026/)).toBeInTheDocument();
+    expect(screen.getByText('विवाह परिचय सम्मेलन एवं निर्देशिका')).toBeInTheDocument();
+    expect(screen.getByText('मेधावी छात्र सम्मान समारोह')).toBeInTheDocument();
+    expect(screen.getByText('समाज गौरव सम्मान समारोह')).toBeInTheDocument();
+  });
+});

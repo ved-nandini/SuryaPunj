@@ -66,9 +66,9 @@ export function KarmaLayout() {
     <AppResponsiveShell
       showBack
       backTo="/"
-      title={lang === 'hi' ? 'कर्म • क्षत्रिय राजपूत एकता सम्मेलन' : 'Karm • Rajput Ekta Sammelan'}
+      title={lang === 'hi' ? 'कर्म • क्षत्रिय राजपूत एकता सम्मेलन' : 'Karm • Kshatriya Rajput Ekta Sammelan'}
     >
-      <main className="mx-auto max-w-3xl px-3.5 pt-4 sm:px-5">
+      <main className="mx-auto max-w-5xl px-3.5 pt-4 sm:px-5">
         <Outlet />
       </main>
     </AppResponsiveShell>

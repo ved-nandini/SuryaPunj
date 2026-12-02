@@ -1,4 +1,5 @@
 import {
+  Camera,
   CheckCircle2,
   ClipboardList,
   IndianRupee,
@@ -15,6 +16,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { OTHER_SEGMENTS } from '../data/organizations';
+import { MasterBiodataEditorModal } from './MasterBiodataEditorModal';
+import { MasterSpreadsheetImportBox } from './MasterSpreadsheetImportBox';
 import {
   createKarmaFeedPost,
   deleteRoleAssignment,
@@ -59,6 +62,7 @@ export function InlineAdminPanel() {
   const [payments, setPayments] = useState<KarmaPayment[]>([]);
   const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [roles, setRoles] = useState<AdminRoleAssignment[]>([]);
+  const [editingSubmission, setEditingSubmission] = useState<KarmaSubmission | null>(null);
 
   // Feed post composer state
   const [postTitleHi, setPostTitleHi] = useState('');
@@ -330,6 +334,13 @@ export function InlineAdminPanel() {
           {/* FORMS & SAMMAN APPROVALS */}
           {activeTab === 'submissions' && (
             <div className="space-y-3">
+              {isMasterAdmin && (
+                <MasterSpreadsheetImportBox
+                  lang={lang}
+                  existingCount={submissions.filter((s) => s.formType === 'matrimonial').length}
+                  onImported={loadAll}
+                />
+              )}
               {submissions.length === 0 ? (
                 <p className="rounded-2xl border border-amber-100 bg-amber-50/30 p-5 text-center text-xs text-slate-500">
                   {t.admin.emptyQueue}
@@ -377,14 +388,32 @@ export function InlineAdminPanel() {
                           {s.status}
                         </span>
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
+                        {isMasterAdmin && s.formType === 'matrimonial' && s.matrimonial && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingSubmission(s)}
+                            className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl bg-[#0b2c5d] px-3 py-2 text-xs font-bold text-white hover:bg-[#133c7a]"
+                          >
+                            <Camera className="h-3.5 w-3.5 text-amber-300" />
+                            <span>
+                              {s.matrimonial.photoUrl
+                                ? lang === 'hi'
+                                  ? 'फ़ोटो / बायोडाटा संपादित करें'
+                                  : 'Edit Photo / Biodata'
+                                : lang === 'hi'
+                                  ? 'फ़ोटो जोड़ें / संपादित करें'
+                                  : 'Add Photo / Edit'}
+                            </span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={async () => {
                             await moderateSubmission(s.id, 'approved');
                             await loadAll();
                           }}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-700 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                          className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-700 py-2 text-xs font-bold text-white hover:bg-emerald-800"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           <span>{t.admin.approve}</span>
@@ -395,7 +424,7 @@ export function InlineAdminPanel() {
                             await moderateSubmission(s.id, 'rejected');
                             await loadAll();
                           }}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-bold text-red-800 hover:bg-red-100"
+                          className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-bold text-red-800 hover:bg-red-100"
                         >
                           <XCircle className="h-3.5 w-3.5" />
                           <span>{t.admin.reject}</span>
@@ -732,6 +761,15 @@ export function InlineAdminPanel() {
             </div>
           )}
         </>
+      )}
+
+      {isMasterAdmin && (
+        <MasterBiodataEditorModal
+          submission={editingSubmission}
+          lang={lang}
+          onClose={() => setEditingSubmission(null)}
+          onSaved={loadAll}
+        />
       )}
     </section>
   );

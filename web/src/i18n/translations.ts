@@ -29,7 +29,7 @@ export const translations = {
       profile: 'प्रोफाइल',
     },
     feed: {
-      eventBannerTitle: 'क्षत्रिय राजपूत एकता सम्मेलन 2026',
+      eventBannerTitle: 'कर्म — क्षत्रिय राजपूत एकता सम्मेलन 2026',
       eventDate: 'रविवार, 13 दिसंबर 2026 • सुबह 8:00 बजे से',
       eventVenue: 'स्वास्तिक मंगल परिसर, महात्मा ज्योतिबा फुले चौक, शाहपुर, जिला- बुरहानपुर (म.प्र.)',
       daysLeft: 'दिन शेष',
@@ -90,7 +90,7 @@ export const translations = {
       pendingDesc:
         'आपका पेमेंट विवरण एडमिन के पास सत्यापन हेतु पहुंच गया है। अप्रूवल होते ही डायरेक्टरी अपने-आप खुल जाएगी।',
       unlockedBadge: 'डायरेक्टरी अनलॉक (Verified)',
-      searchPlaceholder: 'नाम, शहर, शिक्षा या गोत्र खोजें...',
+      searchPlaceholder: 'क्रमांक, नाम, शहर, शिक्षा, गोत्र या मामा गोत्र खोजें...',
       filterAll: 'सभी',
       filterGroom: 'युवक (वर)',
       filterBride: 'युवती (वधू)',
@@ -163,7 +163,7 @@ export const translations = {
       profile: 'Profile',
     },
     feed: {
-      eventBannerTitle: 'Kshatriya Rajput Ekta Sammelan 2026',
+      eventBannerTitle: 'Karm — Kshatriya Rajput Ekta Sammelan 2026',
       eventDate: 'Sunday, 13 December 2026 • From 8:00 AM',
       eventVenue: 'Swastik Mangal Parisar, Mahatma Jyotiba Phule Chowk, Shahpur, Dist. Burhanpur (M.P.)',
       daysLeft: 'Days Left',
@@ -224,7 +224,7 @@ export const translations = {
       pendingDesc:
         'Your payment proof has been received and is awaiting Admin verification. The directory will unlock automatically once approved.',
       unlockedBadge: 'Directory Unlocked (Verified)',
-      searchPlaceholder: 'Search by name, city, education or gotra...',
+      searchPlaceholder: 'Search by serial, name, city, education, gotra or mama gotra...',
       filterAll: 'All',
       filterGroom: 'Groom (Male)',
       filterBride: 'Bride (Female)',
