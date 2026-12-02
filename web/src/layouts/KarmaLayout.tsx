@@ -61,13 +61,13 @@ export function KarmaLayout() {
   }
 
   return (
-    <div className="min-h-dvh bg-sanstha-pattern pb-24">
+    <div className="min-h-dvh bg-sanstha-pattern pb-24 md:pb-10">
       <TopBar
         showBack
         backTo="/"
         title={lang === 'hi' ? 'कर्म • क्षत्रिय राजपूत एकता सम्मेलन' : 'Karm • Kshatriya Rajput Ekta Sammelan'}
       />
-      <main className="mx-auto max-w-2xl px-3.5 pt-4 sm:px-5">
+      <main className="mx-auto max-w-6xl px-3.5 pt-4 sm:px-6">
         <Outlet />
       </main>
       <BottomNav />
