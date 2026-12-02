@@ -81,14 +81,18 @@ export interface KarmaVideo {
 }
 
 export interface MatrimonialDetails {
+  serialNo?: string;
   submittedByRelation: SubmitterRelation;
   gender: 'groom' | 'bride';
   candidateName: string;
   dobOrAge: string;
   height: string;
+  complexion?: string;
   education: string;
   occupation: string;
   gotraOrKul: string;
+  mamaGotra?: string;
+  monthlyIncome?: string;
   fatherName: string;
   motherName: string;
   cityState: string;

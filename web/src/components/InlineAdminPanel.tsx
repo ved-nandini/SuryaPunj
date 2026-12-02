@@ -1,4 +1,5 @@
 import {
+  Camera,
   CheckCircle2,
   ClipboardList,
   IndianRupee,
@@ -15,6 +16,9 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { OTHER_SEGMENTS } from '../data/organizations';
+import { computeBiodataCompleteness } from '../lib/biodataCompleteness';
+import { MasterBiodataEditorModal } from './MasterBiodataEditorModal';
+import { MasterSpreadsheetImportBox } from './MasterSpreadsheetImportBox';
 import {
   createKarmaFeedPost,
   deleteRoleAssignment,
@@ -57,6 +61,7 @@ export function InlineAdminPanel() {
   const [payments, setPayments] = useState<KarmaPayment[]>([]);
   const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [roles, setRoles] = useState<AdminRoleAssignment[]>([]);
+  const [editingSubmission, setEditingSubmission] = useState<KarmaSubmission | null>(null);
 
   // Feed post composer state
   const [postTitleHi, setPostTitleHi] = useState('');
@@ -334,6 +339,13 @@ export function InlineAdminPanel() {
           {/* FORMS & SAMMAN APPROVALS */}
           {activeTab === 'submissions' && (
             <div className="space-y-3">
+              {isMasterAdmin && (
+                <MasterSpreadsheetImportBox
+                  lang={lang}
+                  existingCount={submissions.filter((s) => s.formType === 'matrimonial').length}
+                  onImported={loadAll}
+                />
+              )}
               {submissions.length === 0 ? (
                 <p className="rounded-2xl border border-amber-100 bg-amber-50/30 p-5 text-center text-xs text-slate-500">
                   {t.admin.emptyQueue}
@@ -356,6 +368,7 @@ export function InlineAdminPanel() {
                           : s.enquiry
                             ? `${s.enquiry.city} • ${s.enquiry.phone} — ${s.enquiry.message}`
                             : '';
+                  const comp = s.matrimonial ? computeBiodataCompleteness(s.matrimonial) : null;
                   return (
                     <div
                       key={s.id}
@@ -366,7 +379,20 @@ export function InlineAdminPanel() {
                           <span className="text-[10px] font-bold text-amber-800">
                             {s.refCode} • {t.forms.categories[s.formType]}
                           </span>
-                          <h4 className="text-sm font-extrabold text-slate-900">{title}</h4>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="text-sm font-extrabold text-slate-900">{title}</h4>
+                            {comp && (
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                                  comp.isComplete
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : 'bg-amber-100 text-amber-950'
+                                }`}
+                              >
+                                {comp.percent}% ({comp.filled}/{comp.total})
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs text-slate-600">{summary}</p>
                         </div>
                         <span
@@ -381,14 +407,32 @@ export function InlineAdminPanel() {
                           {s.status}
                         </span>
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
+                        {(isKarmaAdmin || isMasterAdmin) && s.formType === 'matrimonial' && s.matrimonial && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingSubmission(s)}
+                            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-[#0b2c5d] px-3 py-2 text-xs font-bold text-white hover:bg-[#133c7a]"
+                          >
+                            <Camera className="h-3.5 w-3.5 text-amber-300" />
+                            <span>
+                              {s.matrimonial.photoUrl
+                                ? lang === 'hi'
+                                  ? 'फ़ोटो / बायोडाटा'
+                                  : 'Photo / Edit'
+                                : lang === 'hi'
+                                  ? 'फ़ोटो जोड़ें / संपादित करें'
+                                  : 'Add Photo / Edit'}
+                            </span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={async () => {
                             await moderateSubmission(s.id, 'approved');
                             await loadAll();
                           }}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-700 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                          className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-700 py-2 text-xs font-bold text-white hover:bg-emerald-800"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           <span>{t.admin.approve}</span>
@@ -399,7 +443,7 @@ export function InlineAdminPanel() {
                             await moderateSubmission(s.id, 'rejected');
                             await loadAll();
                           }}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-bold text-red-800 hover:bg-red-100"
+                          className="inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-bold text-red-800 hover:bg-red-100"
                         >
                           <XCircle className="h-3.5 w-3.5" />
                           <span>{t.admin.reject}</span>
@@ -689,7 +733,7 @@ export function InlineAdminPanel() {
                     disabled={roleType === 'master_admin' || roleType === 'user'}
                     className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500 disabled:opacity-50"
                   >
-                    <option value="karma">कर्मा (Karma)</option>
+                    <option value="karma">कर्म (Karm)</option>
                     {OTHER_SEGMENTS.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.nameHi}
@@ -736,6 +780,14 @@ export function InlineAdminPanel() {
             </div>
           )}
         </>
+      )}
+      {(isKarmaAdmin || isMasterAdmin) && (
+        <MasterBiodataEditorModal
+          submission={editingSubmission}
+          lang={lang}
+          onClose={() => setEditingSubmission(null)}
+          onSaved={loadAll}
+        />
       )}
     </section>
   );

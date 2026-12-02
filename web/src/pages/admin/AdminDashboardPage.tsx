@@ -1,4 +1,5 @@
 import {
+  Camera,
   CheckCircle2,
   ClipboardList,
   IndianRupee,
@@ -14,10 +15,13 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { MasterBiodataEditorModal } from '../../components/MasterBiodataEditorModal';
+import { MasterSpreadsheetImportBox } from '../../components/MasterSpreadsheetImportBox';
 import { TopBar } from '../../components/TopBar';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { OTHER_SEGMENTS } from '../../data/organizations';
+import { computeBiodataCompleteness } from '../../lib/biodataCompleteness';
 import {
   createKarmaFeedPost,
   deleteRoleAssignment,
@@ -63,6 +67,7 @@ export function AdminDashboardPage() {
   const [payments, setPayments] = useState<KarmaPayment[]>([]);
   const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [roles, setRoles] = useState<AdminRoleAssignment[]>([]);
+  const [editingSubmission, setEditingSubmission] = useState<KarmaSubmission | null>(null);
 
   // New Feed Post form
   const [postTitleHi, setPostTitleHi] = useState('');
@@ -387,6 +392,13 @@ export function AdminDashboardPage() {
             {/* 2. SUBMISSIONS (MATRIMONIAL / STUDENT / GAURAV / ENQUIRY) */}
             {activeTab === 'submissions' && (
               <section className="space-y-3">
+                {isMasterAdmin && (
+                  <MasterSpreadsheetImportBox
+                    lang={lang}
+                    existingCount={submissions.filter((s) => s.formType === 'matrimonial').length}
+                    onImported={loadAll}
+                  />
+                )}
                 {submissions.length === 0 ? (
                   <div className="rounded-3xl border border-amber-200 bg-white p-8 text-center text-sm text-slate-500">
                     {t.admin.emptyQueue}
@@ -414,19 +426,36 @@ export function AdminDashboardPage() {
                         </span>
                       </div>
 
-                      {sub.matrimonial && (
-                        <div className="mt-2 space-y-0.5 text-xs text-slate-700">
-                          <p className="text-sm font-extrabold text-slate-900">
-                            {sub.matrimonial.candidateName} ({sub.matrimonial.gender === 'groom' ? 'वर' : 'वधू'})
-                          </p>
-                          <p>
-                            {sub.matrimonial.dobOrAge} • {sub.matrimonial.education} • {sub.matrimonial.occupation}
-                          </p>
-                          <p>
-                            {sub.matrimonial.gotraOrKul} • {sub.matrimonial.cityState} • 📞 {sub.matrimonial.contactPhone}
-                          </p>
-                        </div>
-                      )}
+                      {sub.matrimonial && (() => {
+                        const comp = computeBiodataCompleteness(sub.matrimonial);
+                        return (
+                          <div className="mt-2 space-y-1 text-xs text-slate-700">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-extrabold text-slate-900">
+                                {sub.matrimonial.candidateName} ({sub.matrimonial.gender === 'groom' ? 'वर' : 'वधू'})
+                              </p>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                                  comp.isComplete
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : 'bg-amber-100 text-amber-950'
+                                }`}
+                              >
+                                {comp.percent}% ({comp.filled}/{comp.total})
+                              </span>
+                            </div>
+                            <p>
+                              {sub.matrimonial.dobOrAge} • {sub.matrimonial.education} • {sub.matrimonial.occupation}
+                            </p>
+                            <p>
+                              {sub.matrimonial.gotraOrKul} • {sub.matrimonial.cityState} • 📞 {sub.matrimonial.contactPhone}
+                            </p>
+                            {sub.adminNote && (
+                              <p className="font-semibold text-red-800">{sub.adminNote}</p>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {sub.studentAward && (
                         <div className="mt-2 space-y-0.5 text-xs text-slate-700">
@@ -454,6 +483,27 @@ export function AdminDashboardPage() {
                             {sub.enquiry.fullName} ({sub.enquiry.city})
                           </p>
                           <p>{sub.enquiry.message}</p>
+                        </div>
+                      )}
+
+                      {(isKarmaAdmin || isMasterAdmin) && sub.formType === 'matrimonial' && sub.matrimonial && (
+                        <div className="mt-3">
+                          <button
+                            type="button"
+                            onClick={() => setEditingSubmission(sub)}
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0b2c5d] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#133c7a]"
+                          >
+                            <Camera className="h-3.5 w-3.5 text-amber-300" />
+                            <span>
+                              {sub.matrimonial.photoUrl
+                                ? lang === 'hi'
+                                  ? 'फ़ोटो / बायोडाटा संपादित करें'
+                                  : 'Edit Photo / Biodata'
+                                : lang === 'hi'
+                                  ? 'फ़ोटो जोड़ें / संपादित करें'
+                                  : 'Add Photo / Edit'}
+                            </span>
+                          </button>
                         </div>
                       )}
 
@@ -567,7 +617,7 @@ export function AdminDashboardPage() {
                   className="space-y-3 rounded-3xl border border-amber-200 bg-white p-5 shadow-sm"
                 >
                   <h3 className="text-sm font-extrabold text-slate-900">
-                    {lang === 'hi' ? 'कर्मा होम फीड पर नई पोस्ट डालें' : 'Publish New Karma Feed Post'}
+                    {lang === 'hi' ? 'कर्म होम फीड पर नई पोस्ट डालें' : 'Publish New Karm Feed Post'}
                   </h3>
 
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -798,7 +848,7 @@ export function AdminDashboardPage() {
                       disabled={roleType === 'master_admin'}
                       className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500 disabled:opacity-50"
                     >
-                      <option value="karma">कर्मा (Karma)</option>
+                      <option value="karma">कर्म (Karm)</option>
                       {OTHER_SEGMENTS.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.nameHi}
@@ -848,6 +898,15 @@ export function AdminDashboardPage() {
           </>
         )}
       </main>
+
+      {(isKarmaAdmin || isMasterAdmin) && (
+        <MasterBiodataEditorModal
+          submission={editingSubmission}
+          lang={lang}
+          onClose={() => setEditingSubmission(null)}
+          onSaved={loadAll}
+        />
+      )}
     </div>
   );
 }

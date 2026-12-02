@@ -329,11 +329,18 @@ service cloud.firestore {
         isValidTimestamp(data.createdAt);
     }
 
+    function isValidDirectoryPhotoPath(url) {
+      return url is string &&
+        url.size() <= 200 &&
+        !url.matches(".*\\.\\..*") &&
+        url.matches("^directory-photos/[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)$");
+    }
+
     function isValidMatrimonialDetails(m) {
       let allowed = [
-        'submittedByRelation', 'gender', 'candidateName', 'dobOrAge', 'height',
-        'education', 'occupation', 'gotraOrKul', 'fatherName', 'motherName',
-        'cityState', 'contactPhone', 'about', 'photoUrl'
+        'serialNo', 'submittedByRelation', 'gender', 'candidateName', 'dobOrAge', 'height',
+        'complexion', 'education', 'occupation', 'gotraOrKul', 'mamaGotra', 'monthlyIncome',
+        'fatherName', 'motherName', 'cityState', 'contactPhone', 'about', 'photoUrl'
       ];
       let required = [
         'submittedByRelation', 'gender', 'candidateName', 'dobOrAge', 'height',
@@ -343,20 +350,28 @@ service cloud.firestore {
       return m is map &&
         hasOnlyAllowedFields(m, allowed) &&
         hasRequiredFields(m, required) &&
+        isValidOptionalStringInMap(m, 'serialNo', 24) &&
         m.submittedByRelation in ['self', 'father', 'mother', 'relative'] &&
         m.gender in ['groom', 'bride'] &&
         isNonEmptyString(m.candidateName, 120) &&
         isNonEmptyString(m.dobOrAge, 80) &&
         isBoundedString(m.height, 0, 40) &&
+        isValidOptionalStringInMap(m, 'complexion', 60) &&
         isNonEmptyString(m.education, 200) &&
         isNonEmptyString(m.occupation, 200) &&
         isNonEmptyString(m.gotraOrKul, 120) &&
+        isValidOptionalStringInMap(m, 'mamaGotra', 100) &&
+        isValidOptionalStringInMap(m, 'monthlyIncome', 80) &&
         isNonEmptyString(m.fatherName, 120) &&
-        isNonEmptyString(m.motherName, 120) &&
+        m.motherName is string && m.motherName.size() <= 100 &&
         isNonEmptyString(m.cityState, 150) &&
-        isNonEmptyString(m.contactPhone, 30) &&
+        isNonEmptyString(m.contactPhone, 60) &&
         isValidOptionalStringInMap(m, 'about', 2000) &&
-        isValidOptionalMediaUrlInMap(m, 'photoUrl');
+        (
+          !('photoUrl' in m) ||
+          isValidMediaUrl(m.photoUrl) ||
+          isValidDirectoryPhotoPath(m.photoUrl)
+        );
     }
 
     function isValidStudentAwardDetails(s) {
@@ -686,18 +701,33 @@ service cloud.firestore {
         isValidKarmaSubmission(request.resource.data) &&
         request.resource.data.submittedByUid == request.auth.uid &&
         request.resource.data.submittedByEmail == request.auth.token.email.lower() &&
-        request.resource.data.status == 'pending' &&
-        !('adminNote' in request.resource.data);
+        (
+          (
+            request.resource.data.status == 'pending' &&
+            !('adminNote' in request.resource.data)
+          ) ||
+          (
+            isMasterAdmin() &&
+            request.resource.data.formType == 'matrimonial' &&
+            request.resource.data.status in ['pending', 'approved']
+          )
+        );
 
       allow update: if isValidId(submissionId) && isKarmaAdmin() &&
-        isValidKarmaSubmission(request.resource.data) &&
         areImmutableFieldsUnchanged([
           'refCode', 'formType', 'submittedByUid', 'submittedByEmail',
           'submittedByName', 'createdAt',
-          'matrimonial', 'studentAward', 'samajGaurav', 'enquiry'
+          'studentAward', 'samajGaurav', 'enquiry'
         ]) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote']) &&
-        request.resource.data.status in ['approved', 'rejected'];
+        request.resource.data.status in ['approved', 'rejected', 'pending'] &&
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote']) ||
+          (
+            resource.data.formType == 'matrimonial' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['matrimonial', 'status', 'adminNote'])
+          )
+        ) &&
+        isValidKarmaSubmission(request.resource.data);
 
       allow delete: if isValidId(submissionId) && isMasterAdmin();
     }

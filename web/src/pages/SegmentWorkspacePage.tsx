@@ -93,7 +93,7 @@ export function SegmentWorkspacePage() {
                 onClick={() => navigate('/karma/feed')}
                 className="inline-flex items-center gap-1 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700"
               >
-                <span>{lang === 'hi' ? 'कर्मा फीड देखें' : 'Open Karma Feed'}</span>
+                <span>{lang === 'hi' ? 'कर्म फीड देखें' : 'Open Karm Feed'}</span>
               </button>
               {isMasterAdmin && (
                 <button

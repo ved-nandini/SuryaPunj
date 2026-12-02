@@ -18,9 +18,12 @@ export function KarmaFormsPage() {
   const [candidateName, setCandidateName] = useState('');
   const [dobOrAge, setDobOrAge] = useState('');
   const [height, setHeight] = useState('');
+  const [complexion, setComplexion] = useState('गोरा');
   const [education, setEducation] = useState('');
   const [occupation, setOccupation] = useState('');
+  const [monthlyIncome, setMonthlyIncome] = useState('');
   const [gotraOrKul, setGotraOrKul] = useState('');
+  const [mamaGotra, setMamaGotra] = useState('');
   const [fatherName, setFatherName] = useState('');
   const [motherName, setMotherName] = useState('');
   const [cityState, setCityState] = useState('');
@@ -85,11 +88,14 @@ export function KarmaFormsPage() {
             candidateName,
             dobOrAge,
             height,
+            complexion: complexion.trim() || undefined,
             education,
             occupation,
+            monthlyIncome: monthlyIncome.trim() || undefined,
             gotraOrKul,
+            mamaGotra: mamaGotra.trim() || undefined,
             fatherName,
-            motherName,
+            motherName: motherName.trim() || '—',
             cityState,
             contactPhone,
             about,
@@ -101,7 +107,9 @@ export function KarmaFormsPage() {
         setDobOrAge('');
         setEducation('');
         setOccupation('');
+        setMonthlyIncome('');
         setGotraOrKul('');
+        setMamaGotra('');
         setAbout('');
         setPhotoFile(null);
       } else if (formType === 'meritorious_student') {
@@ -296,12 +304,23 @@ export function KarmaFormsPage() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'ऊंचाई (Height)' : 'Height'}
+                  {lang === 'hi' ? 'ऊंचाई (कद)' : 'Height'}
                 </label>
                 <input
                   value={height}
                   onChange={(e) => setHeight(e.target.value)}
-                  placeholder={`5' 8"`}
+                  placeholder="5.8 फीट"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  {lang === 'hi' ? 'रंग (Complexion)' : 'Complexion'}
+                </label>
+                <input
+                  value={complexion}
+                  onChange={(e) => setComplexion(e.target.value)}
+                  placeholder="गोरा"
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
                 />
               </div>
@@ -313,6 +332,17 @@ export function KarmaFormsPage() {
                   required
                   value={gotraOrKul}
                   onChange={(e) => setGotraOrKul(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  {lang === 'hi' ? 'मामा का गोत्र' : 'Mama Gotra'}
+                </label>
+                <input
+                  value={mamaGotra}
+                  onChange={(e) => setMamaGotra(e.target.value)}
+                  placeholder={lang === 'hi' ? 'उदा. बैस, वत्स' : 'e.g. Bais, Vats'}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
                 />
               </div>
@@ -340,6 +370,17 @@ export function KarmaFormsPage() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
+                  {lang === 'hi' ? 'मासिक आय (Monthly Income)' : 'Monthly Income'}
+                </label>
+                <input
+                  value={monthlyIncome}
+                  onChange={(e) => setMonthlyIncome(e.target.value)}
+                  placeholder="₹ 50,000"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
                   {lang === 'hi' ? 'पिता का नाम *' : "Father's Name *"}
                 </label>
                 <input
@@ -351,12 +392,12 @@ export function KarmaFormsPage() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'माता का नाम *' : "Mother's Name *"}
+                  {lang === 'hi' ? 'माता का नाम' : "Mother's Name"}
                 </label>
                 <input
-                  required
                   value={motherName}
                   onChange={(e) => setMotherName(e.target.value)}
+                  placeholder={lang === 'hi' ? 'माता का नाम (अथवा —)' : "Mother's Name (or —)"}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
                 />
               </div>

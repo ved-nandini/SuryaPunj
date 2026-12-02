@@ -16,6 +16,8 @@ import {
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import sammelanFlyer from '../assets/media/sammelan_flyer.jpg';
 import sammelanPoster from '../assets/media/sammelan_poster.jpg';
+import { SAMMELAN_DIRECTORY_2026 } from '../data/sammelanDirectory2026';
+import { NOT_AVAILABLE_TEXT } from './biodataCompleteness';
 import type {
   AdminRoleAssignment,
   AppKarmaConfig,
@@ -23,6 +25,7 @@ import type {
   KarmaPayment,
   KarmaSubmission,
   KarmaVideo,
+  MatrimonialDetails,
   ModerationStatus,
   UserProfile,
   UserRole,
@@ -89,7 +92,7 @@ const LOCAL_KEYS = {
   config: 'suryapunj_karma_config',
   feed: 'suryapunj_karma_feed',
   videos: 'suryapunj_karma_videos',
-  submissions: 'suryapunj_karma_submissions',
+  submissions: 'suryapunj_karma_submissions_2026_v2',
   payments: 'suryapunj_karma_payments',
   users: 'suryapunj_users',
   roleAssignments: 'suryapunj_role_assignments',
@@ -137,6 +140,20 @@ const SEED_FEED: KarmaFeedPost[] = [
     authorName: 'आयोजन समिति, शाहपुर',
     createdAt: '2026-11-25T16:30:00+05:30',
   },
+  {
+    id: 'seed-feed-3',
+    titleHi: 'विवाह परिचय निर्देशिका 2026 — बायोडाटा, मेधावी छात्र एवं समाज गौरव नियम',
+    titleEn: 'Vivah Parichay Nirdeshika 2026 — Registration & Honour Guidelines',
+    bodyHi:
+      '1) विवाह परिचय निर्देशिका: वर-वधू का पूरा बायोडाटा (जन्मतिथि, कद, रंग, गोत्र, मामा का गोत्र, शिक्षा, व्यवसाय, मासिक आय व अभिभावक नंबर) पंजीयन फॉर्म से जमा करें। डिजिटल निर्देशिका में फ़ोटो एडिट मास्टर एडमिन द्वारा भी अद्यतन की जाती है।\n2) मेधावी छात्र सम्मान: कक्षा 10वीं व 12वीं में 75% या उससे अधिक अंक प्राप्त विद्यार्थियों की अंकसूची अपलोड करें।\n3) समाज गौरव सम्मान: समाज सेवा, शिक्षा, प्रशासन, कृषि व उद्यम में विशिष्ट योगदान देने वालों का नामांकन करें।',
+    bodyEn:
+      '1) Matrimonial Directory: Submit full biodata (DOB, height, complexion, gotra, mama gotra, education, occupation, income, guardian phone). Photos can also be added/updated cleanly by Master Admin.\n2) Meritorious Student Awards: Upload 10th/12th marksheet with 75%+ marks.\n3) Samaj Gaurav Honour: Nominate achievers in social service, education, administration, agriculture, or enterprise.',
+    tag: 'announcement',
+    location: 'स्वास्तिक मंगल परिसर, महात्मा ज्योतिबा फुले चौक, शाहपुर',
+    pinned: true,
+    authorName: 'जयतु सूर्य पुंज संस्था एवं क्षत्रिय राजपूत एकता मंच, बुरहानपुर',
+    createdAt: '2026-11-29T11:00:00+05:30',
+  },
 ];
 
 const SEED_VIDEOS: KarmaVideo[] = [
@@ -168,83 +185,7 @@ const SEED_VIDEOS: KarmaVideo[] = [
   },
 ];
 
-const SEED_SUBMISSIONS: KarmaSubmission[] = [
-  {
-    id: 'seed-sub-1',
-    refCode: 'JSP-MAT-1001',
-    formType: 'matrimonial',
-    submittedByUid: 'seed-parent-1',
-    submittedByEmail: 'rajput.family1@example.com',
-    submittedByName: 'प्रताप सिंह सिसोदिया',
-    status: 'approved',
-    createdAt: '2026-11-21T12:00:00+05:30',
-    matrimonial: {
-      submittedByRelation: 'father',
-      gender: 'groom',
-      candidateName: 'हर्षवर्धन सिंह सिसोदिया',
-      dobOrAge: '26 वर्ष (14/08/2000)',
-      height: '5\' 10"',
-      education: 'B.Tech (Computer Science), M.B.A.',
-      occupation: 'Software Manager, Indore',
-      gotraOrKul: 'सिसोदिया / वशिष्ठ गोत्र',
-      fatherName: 'श्री प्रताप सिंह सिसोदिया',
-      motherName: 'श्रीमती रेखा कुंवर सिसोदिया',
-      cityState: 'इंदौर, मध्य प्रदेश',
-      contactPhone: '+91 98270 XXXXX',
-      about: 'सुसंस्कृत संयुक्त परिवार, पैतृक निवास बुरहानपुर।',
-    },
-  },
-  {
-    id: 'seed-sub-2',
-    refCode: 'JSP-MAT-1002',
-    formType: 'matrimonial',
-    submittedByUid: 'seed-parent-2',
-    submittedByEmail: 'rajput.family2@example.com',
-    submittedByName: 'वीरेंद्र सिंह पवार',
-    status: 'approved',
-    createdAt: '2026-11-23T14:15:00+05:30',
-    matrimonial: {
-      submittedByRelation: 'father',
-      gender: 'bride',
-      candidateName: 'अन्विता कुंवर पवार',
-      dobOrAge: '24 वर्ष (03/03/2002)',
-      height: '5\' 5"',
-      education: 'M.Sc., B.Ed.',
-      occupation: 'Lecturer / Educator, Burhanpur',
-      gotraOrKul: 'पवार / भारद्वाज गोत्र',
-      fatherName: 'श्री वीरेंद्र सिंह पवार',
-      motherName: 'श्रीमती गायत्री देवी पवार',
-      cityState: 'बुरहानपुर, मध्य प्रदेश',
-      contactPhone: '+91 94250 XXXXX',
-      about: 'पारिवारिक मूल्यों व आधुनिक शिक्षा का संतुलित संगम।',
-    },
-  },
-  {
-    id: 'seed-sub-3',
-    refCode: 'JSP-MAT-1003',
-    formType: 'matrimonial',
-    submittedByUid: 'demo-user-01',
-    submittedByEmail: 'member.demo@gmail.com',
-    submittedByName: 'डेमो सदस्य',
-    status: 'pending',
-    createdAt: '2026-11-27T18:00:00+05:30',
-    matrimonial: {
-      submittedByRelation: 'self',
-      gender: 'groom',
-      candidateName: 'आदित्य सिंह चौहान',
-      dobOrAge: '27 वर्ष (19/05/1999)',
-      height: '5\' 11"',
-      education: 'B.E. Civil Engineering',
-      occupation: 'Infrastructure Consultant, Bhopal',
-      gotraOrKul: 'चौहान / वत्स गोत्र',
-      fatherName: 'श्री सुरेंद्र सिंह चौहान',
-      motherName: 'श्रीमती मीना देवी चौहान',
-      cityState: 'भोपाल, मध्य प्रदेश',
-      contactPhone: '+91 93001 XXXXX',
-      about: 'एडमिन वेरिफिकेशन हेतु लंबित सैंपल प्रोफाइल।',
-    },
-  },
-];
+const SEED_SUBMISSIONS: KarmaSubmission[] = [...SAMMELAN_DIRECTORY_2026];
 
 function readLocal<T>(key: string, fallback: T): T {
   try {
@@ -509,6 +450,17 @@ export async function listAllSubmissionsForAdmin(): Promise<KarmaSubmission[]> {
   );
 }
 
+function compareSerialNumbers(a: KarmaSubmission, b: KarmaSubmission): number {
+  const sa = Number.parseInt(a.matrimonial?.serialNo || '', 10);
+  const sb = Number.parseInt(b.matrimonial?.serialNo || '', 10);
+  const hasA = Number.isFinite(sa);
+  const hasB = Number.isFinite(sb);
+  if (hasA && hasB && sa !== sb) return sa - sb;
+  if (hasA && !hasB) return -1;
+  if (!hasA && hasB) return 1;
+  return b.createdAt.localeCompare(a.createdAt);
+}
+
 export async function listApprovedMatrimonialDirectory(): Promise<KarmaSubmission[]> {
   if (isFirebaseConfigured && db) {
     const q = query(
@@ -518,11 +470,35 @@ export async function listApprovedMatrimonialDirectory(): Promise<KarmaSubmissio
       orderBy('createdAt', 'desc')
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>));
+    return snap.docs
+      .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
+      .sort(compareSerialNumbers);
   }
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
     .filter((s) => s.formType === 'matrimonial' && s.status === 'approved')
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    .sort(compareSerialNumbers);
+}
+
+export async function listDirectorySubmissions(
+  includeUnapproved: boolean
+): Promise<KarmaSubmission[]> {
+  if (!includeUnapproved) {
+    return listApprovedMatrimonialDirectory();
+  }
+  if (isFirebaseConfigured && db) {
+    const q = query(
+      collection(db, 'karmaSubmissions'),
+      where('formType', '==', 'matrimonial'),
+      orderBy('createdAt', 'desc')
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
+      .sort(compareSerialNumbers);
+  }
+  return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
+    .filter((s) => s.formType === 'matrimonial')
+    .sort(compareSerialNumbers);
 }
 
 export async function moderateSubmission(id: string, status: ModerationStatus, adminNote?: string): Promise<void> {
@@ -535,6 +511,172 @@ export async function moderateSubmission(id: string, status: ModerationStatus, a
     LOCAL_KEYS.submissions,
     list.map((s) => (s.id === id ? { ...s, status, adminNote } : s))
   );
+}
+
+export async function updateMatrimonialEntryByAdmin(
+  id: string,
+  matrimonial: MatrimonialDetails,
+  status?: ModerationStatus,
+  adminNote?: string
+): Promise<void> {
+  const cleanedMatrimonial = stripUndefined({
+    ...matrimonial,
+    fatherName: matrimonial.fatherName?.trim() || NOT_AVAILABLE_TEXT,
+    motherName: matrimonial.motherName?.trim() || NOT_AVAILABLE_TEXT,
+    dobOrAge: matrimonial.dobOrAge?.trim() || NOT_AVAILABLE_TEXT,
+    height: matrimonial.height?.trim() || NOT_AVAILABLE_TEXT,
+    education: matrimonial.education?.trim() || NOT_AVAILABLE_TEXT,
+    gotraOrKul: matrimonial.gotraOrKul?.trim() || NOT_AVAILABLE_TEXT,
+    occupation: matrimonial.occupation?.trim() || NOT_AVAILABLE_TEXT,
+    cityState: matrimonial.cityState?.trim() || NOT_AVAILABLE_TEXT,
+    contactPhone: matrimonial.contactPhone?.trim() || NOT_AVAILABLE_TEXT,
+  });
+  if (isFirebaseConfigured && db) {
+    await updateDoc(
+      doc(db, 'karmaSubmissions', id),
+      stripUndefined({
+        matrimonial: cleanedMatrimonial,
+        ...(status ? { status } : {}),
+        ...(adminNote !== undefined ? { adminNote } : {}),
+      })
+    );
+    return;
+  }
+  const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
+  writeLocal(
+    LOCAL_KEYS.submissions,
+    list.map((s) =>
+      s.id === id
+        ? {
+            ...s,
+            matrimonial: { ...cleanedMatrimonial },
+            ...(status ? { status } : {}),
+            ...(adminNote !== undefined ? { adminNote } : {}),
+          }
+        : s
+    )
+  );
+}
+
+export async function importMatrimonialEntriesBatch(
+  entries: MatrimonialDetails[],
+  importedBy: { uid: string; email: string; displayName: string },
+  startingSerial = 1
+): Promise<KarmaSubmission[]> {
+  const now = Date.now();
+  const createdRecords: KarmaSubmission[] = entries.map((entry, idx) => {
+    const serialNo =
+      entry.serialNo?.trim() || String(startingSerial + idx).padStart(2, '0');
+    const refCode = `JSP-MAT-${String(2000 + idx).padStart(4, '0')}`;
+    const normalized: MatrimonialDetails = {
+      ...entry,
+      serialNo,
+      motherName: entry.motherName?.trim() || NOT_AVAILABLE_TEXT,
+      photoUrl: entry.photoUrl?.trim() || undefined,
+    };
+    return {
+      id: `excel-mat-${now}-${idx}`,
+      refCode,
+      formType: 'matrimonial',
+      submittedByUid: importedBy.uid,
+      submittedByEmail: importedBy.email,
+      submittedByName: importedBy.displayName,
+      status: 'approved',
+      createdAt: new Date(now + idx).toISOString(),
+      matrimonial: normalized,
+    };
+  });
+
+  if (isFirebaseConfigured && db) {
+    const firestore = db;
+    const batch = writeBatch(firestore);
+    createdRecords.forEach((rec) => {
+      const refDoc = doc(collection(firestore, 'karmaSubmissions'));
+      batch.set(
+        refDoc,
+        stripUndefined({
+          refCode: rec.refCode,
+          formType: rec.formType,
+          submittedByUid: rec.submittedByUid,
+          submittedByEmail: rec.submittedByEmail,
+          submittedByName: rec.submittedByName,
+          status: rec.status,
+          createdAt: serverTimestamp(),
+          matrimonial: stripUndefined(rec.matrimonial as unknown as Record<string, unknown>),
+        })
+      );
+      rec.id = refDoc.id;
+    });
+    await batch.commit();
+    return createdRecords;
+  }
+
+  const existing = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
+  writeLocal(LOCAL_KEYS.submissions, [...createdRecords, ...existing]);
+  return createdRecords;
+}
+
+export async function syncDirectoryDatasetToFirestore(syncedBy: {
+  uid: string;
+  email: string;
+  displayName: string;
+}): Promise<{ createdCount: number; skippedCount: number; total: number }> {
+  if (!isFirebaseConfigured || !db) {
+    const existing = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
+    const existingIds = new Set(existing.map((s) => s.id));
+    const missing = SAMMELAN_DIRECTORY_2026.filter((e) => !existingIds.has(e.id));
+    if (missing.length > 0) {
+      writeLocal(LOCAL_KEYS.submissions, [...existing, ...missing]);
+    }
+    return {
+      createdCount: missing.length,
+      skippedCount: SAMMELAN_DIRECTORY_2026.length - missing.length,
+      total: SAMMELAN_DIRECTORY_2026.length,
+    };
+  }
+
+  const firestore = db;
+  const existingSnap = await getDocs(
+    query(collection(firestore, 'karmaSubmissions'), where('formType', '==', 'matrimonial'))
+  );
+  const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+  const existingRefs = new Set(existingSnap.docs.map((d) => String(d.data().refCode || '')));
+
+  const toCreate = SAMMELAN_DIRECTORY_2026.filter(
+    (entry) => !existingIds.has(entry.id) && !existingRefs.has(entry.refCode)
+  );
+
+  const normalizedEmail = syncedBy.email.trim().toLowerCase();
+  const normalizedName = syncedBy.displayName.trim().slice(0, 100) || 'Master Admin';
+
+  for (let i = 0; i < toCreate.length; i += 40) {
+    const chunk = toCreate.slice(i, i + 40);
+    const batch = writeBatch(firestore);
+    for (const rec of chunk) {
+      const refDoc = doc(collection(firestore, 'karmaSubmissions'), rec.id);
+      batch.set(
+        refDoc,
+        stripUndefined({
+          refCode: rec.refCode,
+          formType: 'matrimonial',
+          submittedByUid: syncedBy.uid,
+          submittedByEmail: normalizedEmail,
+          submittedByName: normalizedName,
+          status: rec.status,
+          ...(rec.adminNote ? { adminNote: rec.adminNote } : {}),
+          createdAt: serverTimestamp(),
+          matrimonial: stripUndefined(rec.matrimonial as unknown as Record<string, unknown>),
+        })
+      );
+    }
+    await batch.commit();
+  }
+
+  return {
+    createdCount: toCreate.length,
+    skippedCount: SAMMELAN_DIRECTORY_2026.length - toCreate.length,
+    total: SAMMELAN_DIRECTORY_2026.length,
+  };
 }
 
 // --- QR Payments ---

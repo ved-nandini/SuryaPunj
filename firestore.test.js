@@ -712,4 +712,314 @@ describe("SuryaPunj Firestore Security Rules", () => {
         .get()
     );
   });
+
+  it("supports Karm Matrimonial Directory 2026 seeding, bundled directory-photos paths, Karma Admin editing, and strict status/path validation", async () => {
+    const master = dbFor(
+      testEnv.authenticatedContext("master-uid", {
+        email: "breakingnewswala.com@gmail.com",
+        email_verified: true,
+      })
+    );
+    const karmaAdmin = dbFor(
+      testEnv.authenticatedContext("kadmin-uid", {
+        email: "kadmin@example.com",
+        email_verified: true,
+      })
+    );
+    const paidUser = dbFor(
+      testEnv.authenticatedContext("paid-uid", {
+        email: "paid@example.com",
+        email_verified: true,
+      })
+    );
+    const standardUser = dbFor(
+      testEnv.authenticatedContext("std-uid", {
+        email: "std@example.com",
+        email_verified: true,
+      })
+    );
+
+    // Bootstrap Karma Admin, Paid End User, and Standard User
+    await assertSucceeds(
+      master.collection("roleAssignments").doc("kadmin@example.com").set({
+        email: "kadmin@example.com",
+        role: "admin",
+        assignedSegments: ["karma"],
+        updatedAt: pastDate(),
+      })
+    );
+    await assertSucceeds(
+      karmaAdmin.collection("users").doc("kadmin-uid").set({
+        uid: "kadmin-uid",
+        email: "kadmin@example.com",
+        displayName: "Karma Admin",
+        role: "admin",
+        assignedSegments: ["karma"],
+        karmaDirectoryPaid: false,
+        language: "hi",
+        createdAt: pastDate(),
+      })
+    );
+    await assertSucceeds(
+      paidUser.collection("users").doc("paid-uid").set({
+        uid: "paid-uid",
+        email: "paid@example.com",
+        displayName: "Paid Member",
+        role: "user",
+        assignedSegments: [],
+        karmaDirectoryPaid: false,
+        language: "hi",
+        createdAt: pastDate(),
+      })
+    );
+    await assertSucceeds(
+      master.collection("users").doc("paid-uid").update({
+        karmaDirectoryPaid: true,
+      })
+    );
+    await assertSucceeds(
+      standardUser.collection("users").doc("std-uid").set({
+        uid: "std-uid",
+        email: "std@example.com",
+        displayName: "Standard User",
+        role: "user",
+        assignedSegments: [],
+        karmaDirectoryPaid: false,
+        language: "hi",
+        createdAt: pastDate(),
+      })
+    );
+
+    const baseMatrimonial = {
+      serialNo: "01",
+      submittedByRelation: "father",
+      gender: "groom",
+      candidateName: "श्री नीरज मोहनसिंह ठाकुर",
+      dobOrAge: "21/02/1998",
+      height: "5.7 फीट",
+      complexion: "गोरा",
+      education: "बी.कॉम.",
+      occupation: "कमर्शियल ऑफिस कार्य",
+      gotraOrKul: "भारद्वाज",
+      mamaGotra: "भारद्वाज",
+      monthlyIncome: "₹ 30,000",
+      fatherName: "श्री मोहनसिंह ठाकुर",
+      motherName: "उपलब्ध नहीं है",
+      cityState: "वाशिम (महाराष्ट्र)",
+      contactPhone: "9424018069, 8871339540, 9589499393",
+      about: "शीट क्रमांक (S.NO): 2",
+      photoUrl: "directory-photos/sno-002.jpg",
+    };
+
+    // Master Admin CAN create matrimonial submission in 'approved' status with new fields & bundled photo path
+    await assertSucceeds(
+      master.collection("karmaSubmissions").doc("seed-approved").set({
+        refCode: "JSP-S002",
+        formType: "matrimonial",
+        submittedByUid: "master-uid",
+        submittedByEmail: "breakingnewswala.com@gmail.com",
+        submittedByName: "Master Admin",
+        status: "approved",
+        createdAt: pastDate(),
+        matrimonial: baseMatrimonial,
+      })
+    );
+
+    // Master Admin CAN create matrimonial submission in 'pending' status with adminNote
+    await assertSucceeds(
+      master.collection("karmaSubmissions").doc("seed-pending").set({
+        refCode: "JSP-S022",
+        formType: "matrimonial",
+        submittedByUid: "master-uid",
+        submittedByEmail: "breakingnewswala.com@gmail.com",
+        submittedByName: "Master Admin",
+        status: "pending",
+        adminNote: "फ़ोटो सत्यापन लंबित है",
+        createdAt: pastDate(),
+        matrimonial: {
+          ...baseMatrimonial,
+          serialNo: "22",
+          motherName: "—",
+        },
+      })
+    );
+
+    // Karma Admin CANNOT create pre-approved matrimonial submission (Master Admin only)
+    await assertFails(
+      karmaAdmin.collection("karmaSubmissions").doc("kadmin-seed-bad").set({
+        refCode: "JSP-S999",
+        formType: "matrimonial",
+        submittedByUid: "kadmin-uid",
+        submittedByEmail: "kadmin@example.com",
+        submittedByName: "Karma Admin",
+        status: "approved",
+        createdAt: pastDate(),
+        matrimonial: baseMatrimonial,
+      })
+    );
+
+    // Path-traversal and non-image directory photo paths rejected on Master Admin create
+    for (const badPhotoUrl of [
+      "../etc/passwd",
+      "directory-photos/../secret.jpg",
+      "directory-photos/..sno.jpg",
+      "directory-photos/sno-002.svg",
+    ]) {
+      await assertFails(
+        master.collection("karmaSubmissions").doc("seed-bad-photo").set({
+          refCode: "JSP-BAD-1",
+          formType: "matrimonial",
+          submittedByUid: "master-uid",
+          submittedByEmail: "breakingnewswala.com@gmail.com",
+          submittedByName: "Master Admin",
+          status: "approved",
+          createdAt: pastDate(),
+          matrimonial: {
+            ...baseMatrimonial,
+            photoUrl: badPhotoUrl,
+          },
+        })
+      );
+    }
+
+    // Paid End User CAN read approved matrimonial profile, CANNOT read pending profile
+    await assertSucceeds(
+      paidUser.collection("karmaSubmissions").doc("seed-approved").get()
+    );
+    await assertSucceeds(
+      paidUser
+        .collection("karmaSubmissions")
+        .where("formType", "==", "matrimonial")
+        .where("status", "==", "approved")
+        .get()
+    );
+    await assertFails(
+      paidUser.collection("karmaSubmissions").doc("seed-pending").get()
+    );
+    await assertFails(
+      paidUser
+        .collection("karmaSubmissions")
+        .where("formType", "==", "matrimonial")
+        .get()
+    );
+
+    // Standard user submits own pending profile, CANNOT self-approve or edit others' or own submission
+    await assertSucceeds(
+      standardUser.collection("karmaSubmissions").doc("std-sub-1").set({
+        refCode: "JSP-MAT-5001",
+        formType: "matrimonial",
+        submittedByUid: "std-uid",
+        submittedByEmail: "std@example.com",
+        submittedByName: "Standard User",
+        status: "pending",
+        createdAt: pastDate(),
+        matrimonial: {
+          ...baseMatrimonial,
+          motherName: "—",
+          photoUrl: SAMPLE_DATA_URI,
+        },
+      })
+    );
+    await assertFails(
+      standardUser.collection("karmaSubmissions").doc("std-sub-1").update({
+        status: "approved",
+      })
+    );
+    await assertFails(
+      standardUser.collection("karmaSubmissions").doc("std-sub-1").update({
+        matrimonial: {
+          ...baseMatrimonial,
+          candidateName: "Self Edited",
+        },
+      })
+    );
+    await assertFails(
+      standardUser.collection("karmaSubmissions").doc("seed-approved").update({
+        status: "rejected",
+      })
+    );
+    await assertFails(
+      standardUser.collection("karmaSubmissions").doc("seed-pending").update({
+        matrimonial: {
+          ...baseMatrimonial,
+          candidateName: "Hijacked",
+        },
+      })
+    );
+
+    // Karma Admin CAN edit matrimonial details, toggle status ('pending' -> 'approved' -> 'pending'), and update adminNote
+    await assertSucceeds(
+      karmaAdmin.collection("karmaSubmissions").doc("seed-pending").update({
+        matrimonial: {
+          ...baseMatrimonial,
+          serialNo: "22",
+          complexion: "गेहुँआ",
+          mamaGotra: "चौहान",
+          monthlyIncome: "₹ 45,000",
+          photoUrl: "directory-photos/sno-022.webp",
+        },
+        status: "approved",
+        adminNote: "Karma Admin verified details",
+      })
+    );
+    await assertSucceeds(
+      karmaAdmin.collection("karmaSubmissions").doc("seed-pending").update({
+        status: "pending",
+        adminNote: "Re-opened for photo verification",
+      })
+    );
+
+    // Master Admin CAN also edit matrimonial details, toggle status ('pending' -> 'approved' -> 'pending'), and update adminNote
+    await assertSucceeds(
+      master.collection("karmaSubmissions").doc("seed-pending").update({
+        matrimonial: {
+          ...baseMatrimonial,
+          serialNo: "22",
+          complexion: "साँवला",
+          mamaGotra: "सिसोदिया",
+          monthlyIncome: "₹ 55,000",
+          photoUrl: "directory-photos/sno-022.png",
+        },
+        status: "approved",
+        adminNote: "Master Admin approved",
+      })
+    );
+    await assertSucceeds(
+      master.collection("karmaSubmissions").doc("seed-pending").update({
+        status: "pending",
+      })
+    );
+
+    // Path-traversal photo strings & immutable field tampering & oversized fields REJECTED on admin update
+    await assertFails(
+      karmaAdmin.collection("karmaSubmissions").doc("seed-pending").update({
+        matrimonial: {
+          ...baseMatrimonial,
+          photoUrl: "../etc/passwd",
+        },
+      })
+    );
+    await assertFails(
+      master.collection("karmaSubmissions").doc("seed-pending").update({
+        matrimonial: {
+          ...baseMatrimonial,
+          photoUrl: "../etc/passwd",
+        },
+      })
+    );
+    await assertFails(
+      karmaAdmin.collection("karmaSubmissions").doc("seed-pending").update({
+        matrimonial: {
+          ...baseMatrimonial,
+          serialNo: "1234567890123456789012345",
+        },
+      })
+    );
+    await assertFails(
+      karmaAdmin.collection("karmaSubmissions").doc("seed-pending").update({
+        refCode: "TAMPERED",
+        matrimonial: baseMatrimonial,
+      })
+    );
+  });
 });

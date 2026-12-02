@@ -5,7 +5,7 @@ export const translations = {
     appTitle: 'सूर्यपुंज',
     homeSubtitle: 'एक मंच • अनेक सेवा एवं विकास प्रकल्प',
     featuredBadge: 'सक्रिय प्रकल्प • Phase 1',
-    enterKarma: 'कर्मा में प्रवेश करें',
+    enterKarma: 'कर्म में प्रवेश करें',
     comingSoon: 'शीघ्र आ रहा है',
     sisterOrgsHeading: 'संस्था के अंतर्गत प्रकल्प एवं इकाइयां',
     sisterOrgsHint: 'चरण 2 में प्रत्येक प्रकल्प का समर्पित पोर्टल सक्रिय होगा',
@@ -17,7 +17,7 @@ export const translations = {
     previewModeNote:
       'प्रीव्यू मोड: Firebase जुड़ने से पहले आप अपने Google ईमेल से लॉगिन कर सकते हैं (केवल निर्धारित Master Admin ईमेल से ही Master Admin पैनल खुलेगा)।',
     continueAsUser: 'सामान्य यूज़र के रूप में लॉगिन (Demo)',
-    continueAsAdmin: 'कर्मा एडमिन के रूप में टेस्ट करें',
+    continueAsAdmin: 'कर्म एडमिन के रूप में टेस्ट करें',
     continueAsMaster: 'मास्टर एडमिन के रूप में टेस्ट करें',
     cancel: 'रद्द करें',
     backHome: 'होम',
@@ -29,7 +29,7 @@ export const translations = {
       profile: 'प्रोफाइल',
     },
     feed: {
-      eventBannerTitle: 'क्षत्रिय राजपूत एकता सम्मेलन 2026',
+      eventBannerTitle: 'कर्म — क्षत्रिय राजपूत एकता सम्मेलन 2026',
       eventDate: 'रविवार, 13 दिसंबर 2026 • सुबह 8:00 बजे से',
       eventVenue: 'स्वास्तिक मंगल परिसर, महात्मा ज्योतिबा फुले चौक, शाहपुर, जिला- बुरहानपुर (म.प्र.)',
       daysLeft: 'दिन शेष',
@@ -90,7 +90,7 @@ export const translations = {
       pendingDesc:
         'आपका पेमेंट विवरण एडमिन के पास सत्यापन हेतु पहुंच गया है। अप्रूवल होते ही डायरेक्टरी अपने-आप खुल जाएगी।',
       unlockedBadge: 'डायरेक्टरी अनलॉक (Verified)',
-      searchPlaceholder: 'नाम, शहर, शिक्षा या गोत्र खोजें...',
+      searchPlaceholder: 'क्रमांक, नाम, शहर, शिक्षा, गोत्र या मामा गोत्र खोजें...',
       filterAll: 'सभी',
       filterGroom: 'युवक (वर)',
       filterBride: 'युवती (वधू)',
@@ -139,7 +139,7 @@ export const translations = {
     appTitle: 'SuryaPunj',
     homeSubtitle: 'One Platform • Multiple Social & Enterprise Initiatives',
     featuredBadge: 'Active Initiative • Phase 1',
-    enterKarma: 'Open Karma Portal',
+    enterKarma: 'Open Karm Portal',
     comingSoon: 'Coming Soon',
     sisterOrgsHeading: 'Initiatives & Sister Organizations',
     sisterOrgsHint: 'Dedicated portals for each unit will activate in Phase 2',
@@ -151,7 +151,7 @@ export const translations = {
     previewModeNote:
       'Preview Mode: Before Firebase is linked, sign in with your Google email (only designated Master Admin emails open Master Admin).',
     continueAsUser: 'Sign in as User (Demo)',
-    continueAsAdmin: 'Test as Karma Admin',
+    continueAsAdmin: 'Test as Karm Admin',
     continueAsMaster: 'Test as Master Admin',
     cancel: 'Cancel',
     backHome: 'Home',
@@ -163,7 +163,7 @@ export const translations = {
       profile: 'Profile',
     },
     feed: {
-      eventBannerTitle: 'Kshatriya Rajput Ekta Sammelan 2026',
+      eventBannerTitle: 'Karm — Kshatriya Rajput Ekta Sammelan 2026',
       eventDate: 'Sunday, 13 December 2026 • From 8:00 AM',
       eventVenue: 'Swastik Mangal Parisar, Mahatma Jyotiba Phule Chowk, Shahpur, Dist. Burhanpur (M.P.)',
       daysLeft: 'Days Left',
@@ -224,7 +224,7 @@ export const translations = {
       pendingDesc:
         'Your payment proof has been received and is awaiting Admin verification. The directory will unlock automatically once approved.',
       unlockedBadge: 'Directory Unlocked (Verified)',
-      searchPlaceholder: 'Search by name, city, education or gotra...',
+      searchPlaceholder: 'Search by serial, name, city, education, gotra or mama gotra...',
       filterAll: 'All',
       filterGroom: 'Groom (Male)',
       filterBride: 'Bride (Female)',
