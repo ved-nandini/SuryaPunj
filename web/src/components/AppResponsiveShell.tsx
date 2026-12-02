@@ -47,7 +47,7 @@ export function AppResponsiveShell({
   title,
   showBack = false,
   backTo = '/',
-  maxWidthClass = 'max-w-5xl',
+  maxWidthClass = 'max-w-6xl',
   children,
 }: AppResponsiveShellProps) {
   const { lang, toggleLang, t } = useLanguage();

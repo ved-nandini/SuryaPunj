@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -76,10 +76,16 @@ describe('Cream Heritage Matrimonial Directory, Excel Parser & Karm Home Feed', 
     );
 
     expect(screen.getByText('क्रमांक 01')).toBeInTheDocument();
-    expect(screen.getByText('श्री मुकुल सिंह गौर')).toBeInTheDocument();
-    expect(screen.getByText('संजय सिंह गौर')).toBeInTheDocument();
-    expect(screen.getByText('वत्स')).toBeInTheDocument();
-    expect(screen.getByText('₹ 73,000')).toBeInTheDocument();
+    const heroRow = screen.getByTestId('card-hero-row');
+    expect(within(heroRow).getByText('श्री मुकुल सिंह गौर')).toBeInTheDocument();
+    expect(within(heroRow).getByText('संजय सिंह गौर')).toBeInTheDocument();
+    expect(within(heroRow).getByText('भारद्वाज')).toBeInTheDocument();
+    expect(within(heroRow).queryByText('₹ 73,000')).not.toBeInTheDocument();
+
+    const detailsSection = screen.getByTestId('card-details-section');
+    expect(within(detailsSection).getByText('वत्स')).toBeInTheDocument();
+    expect(within(detailsSection).getByText('₹ 73,000')).toBeInTheDocument();
+    expect(within(detailsSection).getByText(/101 Harihar apartment/i)).toBeInTheDocument();
     expect(screen.getByText('फ़ोटो प्रतीक्षित')).toBeInTheDocument();
     expect(screen.queryByTestId('master-edit-biodata-btn')).not.toBeInTheDocument();
 
