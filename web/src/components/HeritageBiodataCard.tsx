@@ -14,6 +14,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
+import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
 import type { KarmaSubmission, Language } from '../types/models';
 
 export interface HeritageBiodataCardProps {
@@ -140,6 +141,8 @@ export function HeritageBiodataCard({
 
   const isPoster = variant === 'poster';
 
+  const resolvedPhotoUrl = resolveDirectoryPhotoUrl(m.photoUrl);
+
   return (
     <article
       data-testid="heritage-biodata-card"
@@ -179,9 +182,9 @@ export function HeritageBiodataCard({
             data-testid="biodata-photo-slot"
             className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl border-2 border-amber-500/85 bg-gradient-to-b from-amber-50 via-[#fffaf0] to-amber-100/70 shadow-sm"
           >
-            {m.photoUrl ? (
+            {resolvedPhotoUrl ? (
               <img
-                src={m.photoUrl}
+                src={resolvedPhotoUrl}
                 alt={m.candidateName}
                 className="h-full w-full object-cover object-top"
                 loading="lazy"

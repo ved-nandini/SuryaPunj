@@ -1,5 +1,6 @@
 import { Camera, CheckCircle2, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
 import { isStagingReadOnly } from '../lib/firebase';
 import { fileToUploadUrl, updateMatrimonialEntryByAdmin } from '../lib/storeService';
 import type { KarmaSubmission, Language, MatrimonialDetails, ModerationStatus } from '../types/models';
@@ -113,7 +114,7 @@ function MasterBiodataEditorForm({
           <div className="aspect-[4/5] w-28 shrink-0 overflow-hidden rounded-2xl border-2 border-amber-400 bg-white shadow-sm">
             {previewUrl ? (
               <img
-                src={previewUrl}
+                src={resolveDirectoryPhotoUrl(previewUrl)}
                 alt={form.candidateName}
                 className="h-full w-full object-cover object-top"
               />

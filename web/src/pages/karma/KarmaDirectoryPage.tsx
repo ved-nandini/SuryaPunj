@@ -38,10 +38,11 @@ export function KarmaDirectoryPage() {
   const [submittingPayment, setSubmittingPayment] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  // Directory filters
+  // Directory filters & progressive reveal
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'all' | 'groom' | 'bride'>('all');
   const [photoPendingOnly, setPhotoPendingOnly] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(20);
   const [selectedProfile, setSelectedProfile] = useState<KarmaSubmission | null>(null);
   const [editingProfile, setEditingProfile] = useState<KarmaSubmission | null>(null);
   const detailDialogRef = useRef<HTMLDialogElement>(null);
@@ -384,20 +385,48 @@ export function KarmaDirectoryPage() {
           {t.directory.empty}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {filteredProfiles.map((item, idx) => (
-            <HeritageBiodataCard
-              key={item.id}
-              submission={item}
-              indexNumber={idx}
-              lang={lang}
-              variant="directory"
-              canMasterEdit={isMasterAdmin}
-              onPreview={setSelectedProfile}
-              onEditByMaster={setEditingProfile}
-            />
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {(search.trim() || photoPendingOnly
+              ? filteredProfiles
+              : filteredProfiles.slice(0, visibleCount)
+            ).map((item, idx) => (
+              <HeritageBiodataCard
+                key={item.id}
+                submission={item}
+                indexNumber={idx}
+                lang={lang}
+                variant="directory"
+                canMasterEdit={isMasterAdmin}
+                onPreview={setSelectedProfile}
+                onEditByMaster={setEditingProfile}
+              />
+            ))}
+          </div>
+
+          {!search.trim() && !photoPendingOnly && visibleCount < filteredProfiles.length && (
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + 20)}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl bg-[#0b2c5d] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#133c7a]"
+              >
+                {lang === 'hi'
+                  ? `अगली 20 प्रोफ़ाइल देखें (${visibleCount} / ${filteredProfiles.length})`
+                  : `Load 20 More (${visibleCount} / ${filteredProfiles.length})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleCount(filteredProfiles.length)}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl border-2 border-amber-400 bg-[#fdf8eb] px-5 py-2.5 text-xs font-extrabold text-[#0b2c5d] shadow-xs hover:bg-amber-100"
+              >
+                {lang === 'hi'
+                  ? `सभी ${filteredProfiles.length} प्रोफ़ाइल देखें`
+                  : `View All ${filteredProfiles.length} Profiles`}
+              </button>
+            </div>
+          )}
+        </>
       )}
 
       {/* Official Organizers Footer Banner Matching Heritage Posters */}

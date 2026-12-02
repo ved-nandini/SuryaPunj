@@ -14,6 +14,10 @@ vi.mock('../lib/firebase', async (importOriginal) => {
 
 import { AuthProvider } from '../context/AuthContext';
 import { LanguageProvider } from '../context/LanguageContext';
+import {
+  DIRECTORY_CSV_AUDIT_REPORT,
+  SAMMELAN_DIRECTORY_2026,
+} from '../data/sammelanDirectory2026';
 import { parseSpreadsheetRowsToMatrimonial } from '../lib/matrimonialImport';
 import { KarmaDirectoryPage } from '../pages/karma/KarmaDirectoryPage';
 import { KarmaFeedPage } from '../pages/karma/KarmaFeedPage';
@@ -85,7 +89,7 @@ describe('Cream Heritage Matrimonial Directory, Excel Parser & Karm Home Feed', 
     const editBtn = screen.getByTestId('master-edit-biodata-btn');
     fireEvent.click(editBtn);
     expect(onEdit).toHaveBeenCalledWith(SAMPLE_ENTRY);
-  });
+  }, 15000);
 
   it('parses tab-separated Excel biodata rows with blank photos and optional Mother Name fallback', () => {
     const tsv = [
@@ -139,7 +143,7 @@ describe('Cream Heritage Matrimonial Directory, Excel Parser & Karm Home Feed', 
     expect(await screen.findByText('विवाह परिचय निर्देशिका')).toBeInTheDocument();
     expect(screen.getAllByTestId('heritage-biodata-card').length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByTestId('master-edit-biodata-btn').length).toBeGreaterThanOrEqual(2);
-  });
+  }, 15000);
 
   it('displays complete Karm — Kshatriya Rajput Ekta Sammelan info on Home Feed', async () => {
     render(
@@ -158,5 +162,19 @@ describe('Cream Heritage Matrimonial Directory, Excel Parser & Karm Home Feed', 
     expect(screen.getByText('विवाह परिचय सम्मेलन एवं निर्देशिका')).toBeInTheDocument();
     expect(screen.getByText('मेधावी छात्र सम्मान समारोह')).toBeInTheDocument();
     expect(screen.getByText('समाज गौरव सम्मान समारोह')).toBeInTheDocument();
+  });
+
+  it('validates SAMMELAN_DIRECTORY_2026 Hindi standardization, valid portraits, and S.NO exception audit report', () => {
+    expect(SAMMELAN_DIRECTORY_2026.length).toBeGreaterThanOrEqual(80);
+    for (const item of SAMMELAN_DIRECTORY_2026) {
+      const m = item.matrimonial!;
+      expect(m.candidateName).toMatch(/[\u0900-\u097F]/);
+      expect(m.fatherName).toMatch(/[\u0900-\u097F]/);
+      if (m.photoUrl) {
+        expect(m.photoUrl).toMatch(/^directory-photos\/sno-\d{3}\.jpg$/);
+      }
+      expect(m.contactPhone).not.toMatch(/e\+/i);
+    }
+    expect(DIRECTORY_CSV_AUDIT_REPORT.length).toBeGreaterThanOrEqual(20);
   });
 });

@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { SAMMELAN_DIRECTORY_2026 } from '../../data/sammelanDirectory2026';
 import { getKarmaConfig, listKarmaFeed } from '../../lib/storeService';
 import type { AppKarmaConfig, KarmaFeedPost } from '../../types/models';
 
@@ -46,15 +47,16 @@ export function KarmaFeedPage() {
   const mapUrl =
     'https://www.google.com/maps/search/?api=1&query=Swastik+Mangal+Parisar+Shahpur+Burhanpur+MP';
 
+  const groomCount = SAMMELAN_DIRECTORY_2026.filter((s) => s.matrimonial?.gender === 'groom').length;
+  const brideCount = SAMMELAN_DIRECTORY_2026.filter((s) => s.matrimonial?.gender === 'bride').length;
+
   const sammelanPillars = [
     {
       id: 'vivah',
       titleHi: 'विवाह परिचय सम्मेलन एवं निर्देशिका',
       titleEn: 'Matrimonial Introduction & Directory',
-      descHi:
-        'विवाह योग्य युवक-युवतियों का क्रमांक व पूर्ण पारिवारिक बायोडाटा सहित डिजिटल व मुद्रित परिचय निर्देशिका।',
-      descEn:
-        'Serialized digital & printed matrimonial directory featuring full verified family biodata profiles.',
+      descHi: `कुल ${SAMMELAN_DIRECTORY_2026.length} सत्यापित बायोडाटा (वर: ${groomCount}, वधू: ${brideCount}) — क्रीम हेरिटेज निर्देशिका व पूर्ण पारिवारिक विवरण सहित।`,
+      descEn: `${SAMMELAN_DIRECTORY_2026.length} verified biodata profiles (Grooms: ${groomCount}, Brides: ${brideCount}) in our Cream Heritage Directory.`,
       icon: HeartHandshake,
       accent: 'border-rose-200 bg-rose-50/70 text-rose-900',
     },
