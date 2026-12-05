@@ -65,7 +65,7 @@ export const OTHER_SEGMENTS: OrganizationSegment[] = [
   {
     id: 'sea',
     order: 1,
-    clickable: false,
+    clickable: true,
     logo: seaLogo,
     nameHi: 'सूर्यपुंज एजुकेशनल एकेडमी',
     nameEn: 'Suryapunj Educational Academy',

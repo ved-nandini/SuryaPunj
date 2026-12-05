@@ -2,6 +2,7 @@ import { BadgeCheck, Building2, Calendar, ExternalLink, MapPin, ShieldCheck } fr
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppResponsiveShell } from '../components/AppResponsiveShell';
+import { SeaProfileView } from '../components/sea/SeaProfileView';
 import { PROJECT_FOUNDATIONS, PROJECT_IDS } from '../config/projects';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -152,8 +153,19 @@ export function SegmentWorkspacePage() {
           )}
         </section>
 
-        {/* Project Foundation Configuration Metadata (Phase 1 isolated foundation) */}
-        {projectFoundation && isIsolatedSchoolProject && (
+        {/* Dedicated 18-Section Academy Public Profile & Editor Mode for SEA */}
+        {segmentId === PROJECT_IDS.SEA && (
+          <SeaProfileView
+            onScrollToWorkspace={() => {
+              document
+                .getElementById('sea-workspace-notices')
+                ?.scrollIntoView({ behavior: 'smooth' });
+            }}
+          />
+        )}
+
+        {/* Project Foundation Configuration Metadata (Staff/Admin isolated foundation) */}
+        {projectFoundation && isIsolatedSchoolProject && isStaffOrAdmin && (
           <section className="rounded-3xl border border-sky-200 bg-white p-4 shadow-sm sm:p-5">
             <div className="flex items-center gap-2">
               <Building2 className="h-4 w-4 text-sky-800" />
@@ -190,6 +202,7 @@ export function SegmentWorkspacePage() {
           </section>
         )}
 
+        <div id="sea-workspace-notices" className="scroll-mt-24">
         {!user ? (
           <section className="rounded-3xl border border-amber-200 bg-white p-6 text-center shadow-sm">
             <p className="text-sm font-semibold text-slate-700">
@@ -296,6 +309,7 @@ export function SegmentWorkspacePage() {
             )}
           </section>
         )}
+        </div>
       </main>
     </AppResponsiveShell>
   );

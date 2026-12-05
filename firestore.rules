@@ -1163,7 +1163,10 @@ service cloud.firestore {
 
     match /seaAuditLogs/{logId} {
       allow get, list: if isValidId(logId) && isProjectAdmin('sea');
-      allow write: if false;
+      allow create: if isValidId(logId) &&
+        isMasterAdmin() &&
+        request.resource.data.actorUid == request.auth.uid;
+      allow update, delete: if false;
     }
 
     match /claimSyncQueue/{uid} {
@@ -1196,6 +1199,25 @@ service cloud.firestore {
         isMasterAdmin() &&
         request.resource.data.actorUid == request.auth.uid;
       allow update, delete: if false;
+    }
+
+    // 14. Surya Punj Educational Academy (SEA) Public Profile CMS — Isolated Draft / Publish
+    match /seaPublishedMeta/{docId} {
+      allow get, list: if isValidId(docId);
+      allow create, update, delete: if isValidId(docId) && isMasterAdmin();
+    }
+
+    match /seaPublishedSections/{sectionId} {
+      allow get, list: if isValidId(sectionId);
+      allow create, update, delete: if isValidId(sectionId) && isMasterAdmin();
+    }
+
+    match /seaDraftMeta/{docId} {
+      allow get, list, create, update, delete: if isValidId(docId) && isMasterAdmin();
+    }
+
+    match /seaDraftSections/{sectionId} {
+      allow get, list, create, update, delete: if isValidId(sectionId) && isMasterAdmin();
     }
   }
 }
