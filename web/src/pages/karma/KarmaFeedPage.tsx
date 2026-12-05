@@ -9,32 +9,111 @@ import {
   Phone,
   Pin,
   PlusCircle,
+  Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { SAMMELAN_DIRECTORY_2026 } from '../../data/sammelanDirectory2026';
-import { getKarmaConfig, listKarmaFeed } from '../../lib/storeService';
+import {
+  createKarmaFeedPost,
+  deleteKarmaFeedPost,
+  fileToUploadUrl,
+  getKarmaConfig,
+  listKarmaFeed,
+  toggleKarmaFeedPostPin,
+} from '../../lib/storeService';
 import type { AppKarmaConfig, KarmaFeedPost } from '../../types/models';
 
 export function KarmaFeedPage() {
   const { lang, t } = useLanguage();
-  const { isKarmaAdmin } = useAuth();
+  const { user, isKarmaAdmin, isMasterAdmin } = useAuth();
   const navigate = useNavigate();
   const [posts, setPosts] = useState<KarmaFeedPost[]>([]);
   const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [nowMs] = useState(() => Date.now());
 
-  useEffect(() => {
-    Promise.all([listKarmaFeed(), getKarmaConfig()])
-      .then(([feedData, cfg]) => {
-        setPosts(feedData);
-        setConfig(cfg);
-      })
-      .finally(() => setLoading(false));
+  // Inline 100% Hindi Feed Post Composer (Master Admin / Admin)
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [postTitle, setPostTitle] = useState('');
+  const [postBody, setPostBody] = useState('');
+  const [postTag, setPostTag] = useState<KarmaFeedPost['tag']>('event');
+  const [postLocation, setPostLocation] = useState('');
+  const [postPinned, setPostPinned] = useState(false);
+  const [postImageFile, setPostImageFile] = useState<File | null>(null);
+  const [posting, setPosting] = useState(false);
+  const [feedNotice, setFeedNotice] = useState<string | null>(null);
+
+  const canManageFeed = Boolean(isKarmaAdmin || isMasterAdmin);
+
+  const loadFeed = useCallback(async () => {
+    try {
+      const [feedData, cfg] = await Promise.all([listKarmaFeed(), getKarmaConfig()]);
+      setPosts(feedData);
+      setConfig(cfg);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadFeed();
+  }, [loadFeed]);
+
+  const handlePublishPost = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user || !postTitle.trim() || !postBody.trim()) return;
+    setPosting(true);
+    setFeedNotice(null);
+    try {
+      let imageUrl: string | undefined;
+      if (postImageFile) {
+        imageUrl = await fileToUploadUrl(postImageFile, `karma/feed/${Date.now()}_${postImageFile.name}`);
+      }
+      const cleanTitle = postTitle.trim();
+      const cleanBody = postBody.trim();
+      await createKarmaFeedPost({
+        titleHi: cleanTitle,
+        titleEn: cleanTitle,
+        bodyHi: cleanBody,
+        bodyEn: cleanBody,
+        tag: postTag,
+        location: postLocation.trim() || undefined,
+        pinned: postPinned,
+        imageUrl,
+        authorName: user.displayName,
+      });
+      setPostTitle('');
+      setPostBody('');
+      setPostLocation('');
+      setPostPinned(false);
+      setPostImageFile(null);
+      setComposerOpen(false);
+      setFeedNotice(
+        lang === 'hi'
+          ? 'नई पोस्ट सीधे होम फीड पर लाइव प्रकाशित हो गई!'
+          : 'New post published live to Home Feed!'
+      );
+      await loadFeed();
+    } finally {
+      setPosting(false);
+    }
+  };
+
+  const handleDeletePost = async (post: KarmaFeedPost) => {
+    await deleteKarmaFeedPost(post.id);
+    setPosts((prev) => prev.filter((item) => item.id !== post.id));
+    setFeedNotice(lang === 'hi' ? 'फ़ीड पोस्ट हटाई गई।' : 'Feed post deleted.');
+  };
+
+  const handleTogglePin = async (post: KarmaFeedPost) => {
+    await toggleKarmaFeedPostPin(post.id, !post.pinned);
+    await loadFeed();
+  };
 
   const daysLeft = config
     ? Math.max(0, Math.ceil((new Date(config.eventDateIso).getTime() - nowMs) / (1000 * 60 * 60 * 24)))
@@ -192,17 +271,123 @@ export function KarmaFeedPage() {
       {/* Feed Header */}
       <div className="flex items-center justify-between gap-2 px-1">
         <h3 className="text-sm font-extrabold text-slate-800 sm:text-base">{t.feed.feedHeading}</h3>
-        {isKarmaAdmin && (
+        {canManageFeed && (
           <button
             type="button"
-            onClick={() => navigate('/admin?tab=posts')}
-            className="inline-flex min-h-11 items-center gap-1 rounded-full bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700"
+            data-testid="toggle-feed-composer-btn"
+            onClick={() => setComposerOpen((prev) => !prev)}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-amber-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700"
           >
-            <PlusCircle className="h-3.5 w-3.5" />
-            <span>{t.feed.addPostBtn}</span>
+            {composerOpen ? <X className="h-3.5 w-3.5" /> : <PlusCircle className="h-3.5 w-3.5" />}
+            <span>{composerOpen ? (lang === 'hi' ? 'बंद करें' : 'Close') : t.feed.addPostBtn}</span>
           </button>
         )}
       </div>
+
+      {feedNotice && (
+        <div
+          role="status"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-900"
+        >
+          {feedNotice}
+        </div>
+      )}
+
+      {canManageFeed && composerOpen && (
+        <form
+          onSubmit={handlePublishPost}
+          data-testid="inline-hindi-feed-composer"
+          className="space-y-3 rounded-3xl border-2 border-amber-300 bg-white p-5 shadow-md"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-sm font-extrabold text-[#0b2c5d]">
+              कर्म होम फीड पर नई पोस्ट डालें (सीधे लाइव)
+            </h4>
+            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-900">
+              100% हिंदी • डायरेक्ट पब्लिश
+            </span>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-700">शीर्षक *</label>
+            <input
+              required
+              value={postTitle}
+              onChange={(e) => setPostTitle(e.target.value)}
+              placeholder="पोस्ट का शीर्षक हिंदी में लिखें..."
+              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-700">विवरण *</label>
+            <textarea
+              required
+              rows={3}
+              value={postBody}
+              onChange={(e) => setPostBody(e.target.value)}
+              placeholder="पोस्ट का पूरा विवरण हिंदी में लिखें..."
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">श्रेणी</label>
+              <select
+                value={postTag}
+                onChange={(e) => setPostTag(e.target.value as KarmaFeedPost['tag'])}
+                className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+              >
+                <option value="event">{t.feed.tags.event}</option>
+                <option value="meeting">{t.feed.tags.meeting}</option>
+                <option value="discussion">{t.feed.tags.discussion}</option>
+                <option value="announcement">{t.feed.tags.announcement}</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">स्थान</label>
+              <input
+                value={postLocation}
+                onChange={(e) => setPostLocation(e.target.value)}
+                placeholder="शाहपुर / बुरहानपुर"
+                className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
+              <Upload className="h-4 w-4" />
+              <span>{postImageFile ? postImageFile.name : 'फोटो जोड़ें'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => setPostImageFile(e.target.files?.[0] || null)}
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
+              <input
+                type="checkbox"
+                checked={postPinned}
+                onChange={(e) => setPostPinned(e.target.checked)}
+                className="h-4 w-4 accent-amber-600"
+              />
+              <span>ऊपर पिन करें</span>
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            disabled={posting}
+            className="min-h-11 w-full rounded-2xl bg-amber-600 py-3 text-sm font-extrabold text-white shadow hover:bg-amber-700 disabled:opacity-60"
+          >
+            {posting ? 'प्रकाशित हो रहा है...' : 'सीधे लाइव / पब्लिश करें'}
+          </button>
+        </form>
+      )}
 
       {/* Social Feed List */}
       {loading ? (
@@ -266,8 +451,28 @@ export function KarmaFeedPage() {
                   </div>
                 )}
 
-                <div className="mt-3 flex items-center justify-between text-[11px] font-medium text-slate-500">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-500">
                   <span>{post.authorName}</span>
+                  {canManageFeed && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleTogglePin(post)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                      >
+                        <Pin className="h-3 w-3" />
+                        <span>{post.pinned ? 'अनपिन' : 'पिन'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeletePost(post)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-800 hover:bg-red-600 hover:text-white"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>डिलीट</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </article>

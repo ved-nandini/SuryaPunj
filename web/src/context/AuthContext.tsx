@@ -81,7 +81,7 @@ function mapRawUserDoc(raw: Record<string, unknown>, fbUid: string, fallbackEmai
   return {
     uid: String(raw.uid || fbUid),
     email: String(raw.email || fallbackEmail),
-    displayName: String(raw.displayName || fallbackName || 'सूर्यपुंज सदस्य'),
+    displayName: String(raw.displayName || fallbackName || 'सूर्य पुंज सदस्य'),
     photoURL: typeof raw.photoURL === 'string' ? raw.photoURL : undefined,
     role: (raw.role as UserRole) || 'user',
     assignedSegments: Array.isArray(raw.assignedSegments) ? (raw.assignedSegments as string[]) : [],
@@ -160,7 +160,7 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
       snap.data() as Record<string, unknown>,
       fbUser.uid,
       email,
-      fbUser.displayName || 'सूर्यपुंज सदस्य'
+      fbUser.displayName || 'सूर्य पुंज सदस्य'
     );
 
     if (isMaster && (existing.role !== 'master_admin' || !existing.assignedSegments.includes('all'))) {
@@ -233,7 +233,7 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
       ? fbUser.photoURL
       : undefined;
 
-  const fallbackName = (fbUser.displayName || email.split('@')[0] || 'सूर्यपुंज सदस्य').slice(0, 100);
+  const fallbackName = (fbUser.displayName || email.split('@')[0] || 'सूर्य पुंज सदस्य').slice(0, 100);
 
   const createdPayload = stripUndefined({
     uid: fbUser.uid,
@@ -371,7 +371,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithGoogle = async (): Promise<UserProfile | null> => {
     if (!isFirebaseConfigured || !auth || !googleProvider) {
-      signInPreviewEmail('member@gmail.com', 'सूर्यपुंज सदस्य');
+      signInPreviewEmail('member@gmail.com', 'सूर्य पुंज सदस्य');
       return null;
     }
     try {

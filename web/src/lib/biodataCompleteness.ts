@@ -87,3 +87,107 @@ export function extractCallableTenDigitPhone(contactPhone?: string): string | nu
   const match = contactPhone.replace(/\s+/g, '').match(/(?:\+?91)?([6-9]\d{9})/);
   return match ? match[1] : null;
 }
+
+const LEADING_CANDIDATE_PREFIX_RE =
+  /^(?:(?:श्रीमान|श्रीमती|सुश्री|श्री|कुंवर|कुमारी|कु\.?|श्री\.?|shri|smt\.?|kumari|ku\.?|kunwar|mr\.?|ms\.?|miss)\s+)+/i;
+
+const LEADING_FATHER_PREFIX_RE =
+  /^(?:श्रीमान|श्रीमती|श्री|स्व\.?|डॉ\.?|ठाकुर|कुं\.?|प्रो\.?|shri|late|dr\.?|mr\.?|thakur)(?=\s|$|\.)/i;
+
+/**
+ * Removes honorific prefixes (श्री, कुंवर, कुमारी, etc.) from a candidate's name
+ * so the directory always renders the direct plain name.
+ */
+export function formatCandidateDisplayName(rawName?: string | null): string {
+  const clean = (rawName || '').trim().replace(/\s+/g, ' ');
+  if (!clean || isFieldMissingValue(clean)) return '';
+  return clean.replace(LEADING_CANDIDATE_PREFIX_RE, '').trim() || clean;
+}
+
+/**
+ * Ensures the father's name carries the respectful "श्री " prefix unless it already
+ * starts with an honorific (श्री, स्व., डॉ., ठाकुर, कुं.) or is missing.
+ */
+export function formatFatherDisplayName(rawName?: string | null): string {
+  const clean = (rawName || '').trim().replace(/\s+/g, ' ');
+  if (!clean || isFieldMissingValue(clean)) return NOT_AVAILABLE_TEXT;
+  if (LEADING_FATHER_PREFIX_RE.test(clean)) return clean;
+  return `श्री ${clean}`;
+}
+
+const DEVANAGARI_TO_ROMAN_MAP: Record<string, string> = {
+  'अ': 'a', 'आ': 'aa', 'इ': 'i', 'ई': 'ee', 'उ': 'u', 'ऊ': 'oo', 'ऋ': 'ri',
+  'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'अं': 'am', 'अः': 'ah',
+  'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ri',
+  'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ं': 'n', 'ँ': 'n', 'ः': 'h',
+  '्': '',
+  'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'ङ': 'n',
+  'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ञ': 'n',
+  'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'ण': 'n', 'ड़': 'd', 'ढ़': 'dh',
+  'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n',
+  'प': 'p', 'फ': 'ph', 'ब': 'b', 'भ': 'bh', 'म': 'm',
+  'य': 'y', 'र': 'r', 'ल': 'l', 'व': 'v', 'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h',
+  'क्ष': 'ksh', 'त्र': 'tr', 'ज्ञ': 'gy', 'श्र': 'shr',
+  '०': '0', '१': '1', '२': '2', '३': '3', '४': '4',
+  '५': '5', '६': '6', '७': '7', '८': '8', '९': '9',
+};
+
+const CONSONANTS_RE = /[\u0915-\u0939\u0958-\u095F]/;
+const MATRA_OR_HALANT_RE = /[\u093E-\u094D\u0902\u0901\u0903]/;
+
+/**
+ * Converts Devanagari text into a compact normalized phonetic Latin skeleton
+ * so Hindi queries match Romanized spellings (e.g., राहुल <-> rahul, सोनू <-> sonu).
+ */
+export function normalizeForBilingualSearch(input: string): string {
+  const lower = (input || '').toLowerCase().trim();
+  if (!lower) return '';
+  let out = '';
+  for (let i = 0; i < lower.length; i += 1) {
+    const two = lower.slice(i, i + 2);
+    const three = lower.slice(i, i + 3);
+    if (three === 'क्ष' || three === 'त्र' || three === 'ज्ञ' || three === 'श्र') {
+      out += DEVANAGARI_TO_ROMAN_MAP[three];
+      i += 2;
+      continue;
+    }
+    if (two in DEVANAGARI_TO_ROMAN_MAP) {
+      out += DEVANAGARI_TO_ROMAN_MAP[two];
+      i += 1;
+      continue;
+    }
+    const ch = lower[i];
+    if (ch in DEVANAGARI_TO_ROMAN_MAP) {
+      out += DEVANAGARI_TO_ROMAN_MAP[ch];
+      const next = lower[i + 1] || '';
+      if (CONSONANTS_RE.test(ch) && next && !MATRA_OR_HALANT_RE.test(next) && !/\s/.test(next)) {
+        out += 'a';
+      }
+      continue;
+    }
+    out += ch;
+  }
+  return out
+    .replace(/aa+/g, 'a')
+    .replace(/ee+/g, 'i')
+    .replace(/oo+/g, 'u')
+    .replace(/ou/g, 'au')
+    .replace(/w/g, 'v')
+    .replace(/z/g, 'j')
+    .replace(/f/g, 'ph')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function matchesBilingualSearch(fields: Array<string | undefined | null>, rawQuery: string): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  const joinedRaw = fields.filter(Boolean).join(' ').toLowerCase();
+  if (joinedRaw.includes(q)) return true;
+  const normQuery = normalizeForBilingualSearch(q);
+  if (!normQuery) return false;
+  const normHaystack = normalizeForBilingualSearch(joinedRaw);
+  if (normHaystack.includes(normQuery)) return true;
+  const tokens = normQuery.split(' ').filter(Boolean);
+  return tokens.length > 1 && tokens.every((tok) => normHaystack.includes(tok));
+}

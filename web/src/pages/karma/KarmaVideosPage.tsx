@@ -1,10 +1,16 @@
-import { CheckCircle2, Film, Plus, Sparkles, Upload, X } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { CheckCircle2, Film, Plus, Sparkles, Trash2, Upload, X, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import karmaEmblem from '../../assets/logos/karma_emblem.png';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { fileToUploadUrl, listKarmaVideos, submitKarmaVideo } from '../../lib/storeService';
-import type { KarmaVideo } from '../../types/models';
+import {
+  deleteKarmaVideo,
+  fileToUploadUrl,
+  listKarmaVideos,
+  moderateKarmaVideo,
+  submitKarmaVideo,
+} from '../../lib/storeService';
+import type { KarmaVideo, ModerationStatus } from '../../types/models';
 
 function getYoutubeEmbedUrl(rawUrl: string): string | null {
   try {
@@ -27,10 +33,13 @@ function getYoutubeEmbedUrl(rawUrl: string): string | null {
 
 export function KarmaVideosPage() {
   const { lang, t } = useLanguage();
-  const { user, isKarmaAdmin } = useAuth();
+  const { user, isKarmaAdmin, isMasterAdmin } = useAuth();
+  const canModerate = Boolean(isKarmaAdmin || isMasterAdmin);
+
   const [videos, setVideos] = useState<KarmaVideo[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showPendingBanner, setShowPendingBanner] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | ModerationStatus>('all');
+  const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
   // Modal state
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -43,19 +52,19 @@ export function KarmaVideosPage() {
   const [withEventFrame, setWithEventFrame] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  const loadVideos = async () => {
+  const loadVideos = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await listKarmaVideos(false, user?.uid);
+      const data = await listKarmaVideos(canModerate, user?.uid);
       setVideos(data);
     } finally {
       setLoading(false);
     }
-  };
+  }, [canModerate, user?.uid]);
 
   useEffect(() => {
-    loadVideos();
-  }, [user?.uid]);
+    void loadVideos();
+  }, [loadVideos]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -80,7 +89,7 @@ export function KarmaVideosPage() {
         );
       }
 
-      await submitKarmaVideo({
+      const created = await submitKarmaVideo({
         title: title.trim(),
         description: description.trim(),
         videoUrl: finalUrl,
@@ -88,7 +97,7 @@ export function KarmaVideosPage() {
         withEventFrame,
         uploadedByUid: user.uid,
         uploadedByName: user.displayName,
-        uploaderRole: isKarmaAdmin ? 'admin' : 'user',
+        uploaderRole: isMasterAdmin ? 'master_admin' : isKarmaAdmin ? 'admin' : 'user',
       });
 
       setModalOpen(false);
@@ -96,12 +105,44 @@ export function KarmaVideosPage() {
       setDescription('');
       setYoutubeUrl('');
       setVideoFile(null);
-      if (!isKarmaAdmin) setShowPendingBanner(true);
+      setBannerNotice(
+        created.status === 'approved'
+          ? lang === 'hi'
+            ? 'वीडियो सीधे लाइव (Published) हो गया है!'
+            : 'Video published directly live!'
+          : t.videos.pendingNotice
+      );
       await loadVideos();
     } finally {
       setSubmitting(false);
     }
   };
+
+  const handleModerate = async (video: KarmaVideo, nextStatus: ModerationStatus) => {
+    await moderateKarmaVideo(video.id, nextStatus);
+    setBannerNotice(
+      nextStatus === 'approved'
+        ? lang === 'hi'
+          ? `"${video.title}" को अप्रूव कर लाइव कर दिया गया।`
+          : `"${video.title}" approved and published.`
+        : lang === 'hi'
+          ? `"${video.title}" अस्वीकृत किया गया।`
+          : `"${video.title}" rejected.`
+    );
+    await loadVideos();
+  };
+
+  const handleDelete = async (video: KarmaVideo) => {
+    await deleteKarmaVideo(video.id);
+    setVideos((prev) => prev.filter((v) => v.id !== video.id));
+    setBannerNotice(lang === 'hi' ? `"${video.title}" डिलीट किया गया।` : `"${video.title}" deleted.`);
+  };
+
+  const pendingCount = videos.filter((v) => v.status === 'pending').length;
+  const approvedCount = videos.filter((v) => v.status === 'approved').length;
+  const visibleVideos = canModerate
+    ? videos.filter((v) => statusFilter === 'all' || v.status === statusFilter)
+    : videos;
 
   return (
     <div className="space-y-4">
@@ -120,10 +161,39 @@ export function KarmaVideosPage() {
         </button>
       </div>
 
-      {showPendingBanner && (
+      {bannerNotice && (
         <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-semibold text-emerald-900">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-          <span>{t.videos.pendingNotice}</span>
+          <span>{bannerNotice}</span>
+        </div>
+      )}
+
+      {canModerate && (
+        <div
+          data-testid="videos-moderation-filter-row"
+          className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-200 bg-white p-2.5 shadow-xs"
+        >
+          {(
+            [
+              ['all', lang === 'hi' ? `सभी (${videos.length})` : `All (${videos.length})`],
+              ['pending', lang === 'hi' ? `अप्रूवल लंबित (${pendingCount})` : `Pending (${pendingCount})`],
+              ['approved', lang === 'hi' ? `लाइव (${approvedCount})` : `Live (${approvedCount})`],
+              ['rejected', lang === 'hi' ? 'अस्वीकृत' : 'Rejected'],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setStatusFilter(val)}
+              className={`min-h-10 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                statusFilter === val
+                  ? 'bg-red-800 text-white shadow-xs'
+                  : 'border border-amber-200 bg-amber-50/60 text-slate-700 hover:bg-amber-100'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       )}
 
@@ -133,14 +203,14 @@ export function KarmaVideosPage() {
             <div key={n} className="h-56 animate-pulse rounded-3xl bg-amber-100/60" />
           ))}
         </div>
-      ) : videos.length === 0 ? (
+      ) : visibleVideos.length === 0 ? (
         <div className="rounded-3xl border border-amber-200 bg-white p-10 text-center text-sm text-slate-500">
           <Film className="mx-auto mb-2 h-8 w-8 text-amber-400" />
           {t.videos.empty}
         </div>
       ) : (
         <div className="space-y-4">
-          {videos.map((v) => {
+          {visibleVideos.map((v) => {
             const ytEmbed = v.sourceType === 'youtube' ? getYoutubeEmbedUrl(v.videoUrl) : null;
             return (
               <article
@@ -215,6 +285,39 @@ export function KarmaVideosPage() {
                   <h3 className="text-sm font-extrabold text-slate-900 sm:text-base">{v.title}</h3>
                   {v.description && <p className="mt-1 text-xs leading-relaxed text-slate-600">{v.description}</p>}
                   <p className="mt-2 text-[11px] font-medium text-slate-400">{v.uploadedByName}</p>
+
+                  {canModerate && (
+                    <div className="mt-3 flex flex-wrap gap-2 border-t border-amber-100 pt-3">
+                      {v.status !== 'approved' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleModerate(v, 'approved')}
+                          className="inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-800"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>{lang === 'hi' ? 'अप्रूव कर लाइव करें' : 'Approve & Publish'}</span>
+                        </button>
+                      )}
+                      {v.status === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleModerate(v, 'rejected')}
+                          className="inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-extrabold text-red-800 hover:bg-red-100"
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                          <span>{lang === 'hi' ? 'अस्वीकार करें' : 'Reject'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(v)}
+                        className="inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border border-red-200 bg-white px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-600 hover:text-white"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>{lang === 'hi' ? 'डिलीट' : 'Delete'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </article>
             );
@@ -240,7 +343,8 @@ export function KarmaVideosPage() {
             <button
               type="button"
               onClick={() => setModalOpen(false)}
-              className="rounded-full bg-slate-100 p-1.5 text-slate-600 hover:bg-slate-200"
+              aria-label={lang === 'hi' ? 'बंद करें' : 'Close'}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-slate-100 p-1.5 text-slate-600 hover:bg-slate-200"
             >
               <X className="h-4 w-4" />
             </button>
@@ -348,15 +452,24 @@ export function KarmaVideosPage() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full rounded-2xl bg-amber-600 py-3 text-sm font-bold text-white shadow hover:bg-amber-700 disabled:opacity-60"
+              data-testid="video-upload-submit-btn"
+              className={`w-full rounded-2xl py-3 text-sm font-bold text-white shadow disabled:opacity-60 ${
+                canModerate
+                  ? 'bg-emerald-700 hover:bg-emerald-800'
+                  : 'bg-amber-600 hover:bg-amber-700'
+              }`}
             >
               {submitting
                 ? lang === 'hi'
                   ? 'अपलोड हो रहा है...'
                   : 'Submitting...'
-                : lang === 'hi'
-                  ? 'अप्रूवल के लिए भेजें'
-                  : 'Submit for Approval'}
+                : canModerate
+                  ? lang === 'hi'
+                    ? 'सीधे लाइव / पब्लिश करें'
+                    : 'Publish Directly'
+                  : lang === 'hi'
+                    ? 'अप्रूवल के लिए भेजें'
+                    : 'Submit for Approval'}
             </button>
           </form>
         </div>

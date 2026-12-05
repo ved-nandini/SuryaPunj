@@ -1,4 +1,9 @@
-import { isFieldMissingValue, NOT_AVAILABLE_TEXT } from '../lib/biodataCompleteness';
+import {
+  formatCandidateDisplayName,
+  formatFatherDisplayName,
+  isFieldMissingValue,
+  NOT_AVAILABLE_TEXT,
+} from '../lib/biodataCompleteness';
 import type { KarmaSubmission, MatrimonialDetails, ModerationStatus } from '../types/models';
 
 export function resolveDirectoryPhotoUrl(photoUrl?: string): string | undefined {
@@ -1641,8 +1646,8 @@ export const SAMMELAN_DIRECTORY_2026: KarmaSubmission[] = SORTED_ROWS.map((row, 
     serialNo: displaySerial,
     submittedByRelation: 'father',
     gender: row.gender,
-    candidateName: cleanValue(row.candidateName),
-    fatherName: cleanValue(row.fatherName),
+    candidateName: formatCandidateDisplayName(row.candidateName) || cleanValue(row.candidateName),
+    fatherName: formatFatherDisplayName(row.fatherName),
     motherName: row.motherName?.trim() ? row.motherName.trim() : NOT_AVAILABLE_TEXT,
     dobOrAge: cleanValue(row.dobOrAge),
     height: cleanValue(row.height),

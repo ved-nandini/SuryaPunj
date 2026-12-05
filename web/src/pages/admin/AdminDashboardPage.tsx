@@ -24,6 +24,9 @@ import { OTHER_SEGMENTS } from '../../data/organizations';
 import { computeBiodataCompleteness } from '../../lib/biodataCompleteness';
 import {
   createKarmaFeedPost,
+  deleteKarmaFeedPost,
+  deleteKarmaSubmission,
+  deleteKarmaVideo,
   deleteRoleAssignment,
   fileToUploadUrl,
   getKarmaConfig,
@@ -69,11 +72,9 @@ export function AdminDashboardPage() {
   const [roles, setRoles] = useState<AdminRoleAssignment[]>([]);
   const [editingSubmission, setEditingSubmission] = useState<KarmaSubmission | null>(null);
 
-  // New Feed Post form
+  // New Feed Post form (100% Hindi only)
   const [postTitleHi, setPostTitleHi] = useState('');
-  const [postTitleEn, setPostTitleEn] = useState('');
   const [postBodyHi, setPostBodyHi] = useState('');
-  const [postBodyEn, setPostBodyEn] = useState('');
   const [postTag, setPostTag] = useState<KarmaFeedPost['tag']>('event');
   const [postLocation, setPostLocation] = useState('');
   const [postPinned, setPostPinned] = useState(false);
@@ -173,9 +174,9 @@ export function AdminDashboardPage() {
       }
       await createKarmaFeedPost({
         titleHi: postTitleHi.trim(),
-        titleEn: postTitleEn.trim() || postTitleHi.trim(),
+        titleEn: postTitleHi.trim(),
         bodyHi: postBodyHi.trim(),
-        bodyEn: postBodyEn.trim() || postBodyHi.trim(),
+        bodyEn: postBodyHi.trim(),
         tag: postTag,
         location: postLocation.trim() || undefined,
         pinned: postPinned,
@@ -183,13 +184,11 @@ export function AdminDashboardPage() {
         authorName: user.displayName,
       });
       setPostTitleHi('');
-      setPostTitleEn('');
       setPostBodyHi('');
-      setPostBodyEn('');
       setPostLocation('');
       setPostPinned(false);
       setPostImageFile(null);
-      setBannerMsg(lang === 'hi' ? 'फीड पोस्ट प्रकाशित हो गई!' : 'Feed post published!');
+      setBannerMsg(lang === 'hi' ? 'फीड पोस्ट सीधे लाइव प्रकाशित हो गई!' : 'Feed post published live!');
       await loadAll();
     } finally {
       setPosting(false);
@@ -486,8 +485,8 @@ export function AdminDashboardPage() {
                         </div>
                       )}
 
-                      {(isKarmaAdmin || isMasterAdmin) && sub.formType === 'matrimonial' && sub.matrimonial && (
-                        <div className="mt-3">
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {(isKarmaAdmin || isMasterAdmin) && sub.formType === 'matrimonial' && sub.matrimonial && (
                           <button
                             type="button"
                             onClick={() => setEditingSubmission(sub)}
@@ -504,8 +503,21 @@ export function AdminDashboardPage() {
                                   : 'Add Photo / Edit'}
                             </span>
                           </button>
-                        </div>
-                      )}
+                        )}
+                        {isMasterAdmin && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await deleteKarmaSubmission(sub.id);
+                              await loadAll();
+                            }}
+                            className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-800 hover:bg-red-600 hover:text-white"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>{lang === 'hi' ? 'डिलीट' : 'Delete'}</span>
+                          </button>
+                        )}
+                      </div>
 
                       {sub.status === 'pending' && (
                         <div className="mt-3 flex gap-2">
@@ -577,94 +589,91 @@ export function AdminDashboardPage() {
                         </span>
                       </div>
 
-                      {v.status === 'pending' && (
-                        <div className="mt-3 flex gap-2">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await moderateKarmaVideo(v.id, 'approved');
-                              await loadAll();
-                            }}
-                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-                          >
-                            <CheckCircle2 className="h-4 w-4" />
-                            <span>{t.admin.approve}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await moderateKarmaVideo(v.id, 'rejected');
-                              await loadAll();
-                            }}
-                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-bold text-red-800 hover:bg-red-100"
-                          >
-                            <XCircle className="h-4 w-4" />
-                            <span>{t.admin.reject}</span>
-                          </button>
-                        </div>
-                      )}
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {v.status === 'pending' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await moderateKarmaVideo(v.id, 'approved');
+                                await loadAll();
+                              }}
+                              className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                              <span>{t.admin.approve}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await moderateKarmaVideo(v.id, 'rejected');
+                                await loadAll();
+                              }}
+                              className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-bold text-red-800 hover:bg-red-100"
+                            >
+                              <XCircle className="h-4 w-4" />
+                              <span>{t.admin.reject}</span>
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deleteKarmaVideo(v.id);
+                            await loadAll();
+                          }}
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-600 hover:text-white"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>{lang === 'hi' ? 'डिलीट' : 'Delete'}</span>
+                        </button>
+                      </div>
                     </div>
                   ))
                 )}
               </section>
             )}
 
-            {/* 4. CREATE FEED POST */}
+            {/* 4. CREATE FEED POST (100% HINDI ONLY) */}
             {activeTab === 'posts' && (
               <section className="space-y-4">
                 <form
                   onSubmit={handlePublishPost}
+                  data-testid="admin-hindi-feed-composer"
                   className="space-y-3 rounded-3xl border border-amber-200 bg-white p-5 shadow-sm"
                 >
-                  <h3 className="text-sm font-extrabold text-slate-900">
-                    {lang === 'hi' ? 'कर्म होम फीड पर नई पोस्ट डालें' : 'Publish New Karm Feed Post'}
-                  </h3>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
-                        {lang === 'hi' ? 'शीर्षक (हिंदी) *' : 'Title (Hindi) *'}
-                      </label>
-                      <input
-                        required
-                        value={postTitleHi}
-                        onChange={(e) => setPostTitleHi(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-bold text-slate-700">
-                        {lang === 'hi' ? 'शीर्षक (English)' : 'Title (English)'}
-                      </label>
-                      <input
-                        value={postTitleEn}
-                        onChange={(e) => setPostTitleEn(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
-                      />
-                    </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-extrabold text-slate-900">
+                      कर्म होम फीड पर नई पोस्ट डालें
+                    </h3>
+                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                      100% हिंदी • सीधे लाइव
+                    </span>
                   </div>
 
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-700">
-                      {lang === 'hi' ? 'विवरण (हिंदी) *' : 'Details (Hindi) *'}
+                      शीर्षक *
+                    </label>
+                    <input
+                      required
+                      value={postTitleHi}
+                      onChange={(e) => setPostTitleHi(e.target.value)}
+                      placeholder="पोस्ट का शीर्षक हिंदी में लिखें..."
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">
+                      विवरण *
                     </label>
                     <textarea
                       required
-                      rows={3}
+                      rows={4}
                       value={postBodyHi}
                       onChange={(e) => setPostBodyHi(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      {lang === 'hi' ? 'विवरण (English)' : 'Details (English)'}
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={postBodyEn}
-                      onChange={(e) => setPostBodyEn(e.target.value)}
+                      placeholder="पोस्ट का विवरण हिंदी में लिखें..."
                       className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
                     />
                   </div>
@@ -672,7 +681,7 @@ export function AdminDashboardPage() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-xs font-bold text-slate-700">
-                        {lang === 'hi' ? 'श्रेणी' : 'Category'}
+                        श्रेणी
                       </label>
                       <select
                         value={postTag}
@@ -687,7 +696,7 @@ export function AdminDashboardPage() {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-bold text-slate-700">
-                        {lang === 'hi' ? 'स्थान (Location)' : 'Location'}
+                        स्थान
                       </label>
                       <input
                         value={postLocation}
@@ -701,7 +710,7 @@ export function AdminDashboardPage() {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
                       <Upload className="h-4 w-4" />
-                      <span>{postImageFile ? postImageFile.name : lang === 'hi' ? 'फोटो जोड़ें' : 'Add Image'}</span>
+                      <span>{postImageFile ? postImageFile.name : 'फोटो जोड़ें'}</span>
                       <input
                         type="file"
                         accept="image/*"
@@ -717,7 +726,7 @@ export function AdminDashboardPage() {
                         onChange={(e) => setPostPinned(e.target.checked)}
                         className="h-4 w-4 accent-amber-600"
                       />
-                      <span>{lang === 'hi' ? 'ऊपर पिन करें (Pin Post)' : 'Pin to top'}</span>
+                      <span>ऊपर पिन करें</span>
                     </label>
                   </div>
 
@@ -726,15 +735,28 @@ export function AdminDashboardPage() {
                     disabled={posting}
                     className="w-full rounded-2xl bg-amber-600 py-3 text-sm font-extrabold text-white shadow hover:bg-amber-700 disabled:opacity-60"
                   >
-                    {posting ? '...' : t.feed.addPostBtn}
+                    {posting ? 'प्रकाशित हो रहा है...' : 'सीधे लाइव / पब्लिश करें'}
                   </button>
                 </form>
 
                 <div className="space-y-2">
                   {posts.map((p) => (
-                    <div key={p.id} className="rounded-2xl border border-amber-100 bg-white p-3 text-xs">
-                      <span className="font-bold text-amber-800">{t.feed.tags[p.tag]}</span> •{' '}
-                      <span className="font-extrabold text-slate-900">{p.titleHi}</span>
+                    <div key={p.id} className="flex items-center justify-between gap-2 rounded-2xl border border-amber-100 bg-white p-3 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-bold text-amber-800">{t.feed.tags[p.tag]}</span> •{' '}
+                        <span className="font-extrabold text-slate-900">{p.titleHi}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deleteKarmaFeedPost(p.id);
+                          await loadAll();
+                        }}
+                        className="shrink-0 rounded-lg p-1.5 text-red-700 hover:bg-red-100"
+                        aria-label={`Delete ${p.titleHi}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   ))}
                 </div>

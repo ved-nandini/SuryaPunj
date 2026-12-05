@@ -1,24 +1,39 @@
 import {
   Camera,
   Check,
+  CheckSquare,
   Clock,
   Copy,
   Lock,
   Search,
   Share2,
   ShieldCheck,
+  Shuffle,
+  SlidersHorizontal,
   Sparkles,
+  Square,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { HeritageBiodataCard } from '../../components/HeritageBiodataCard';
 import { MasterBiodataEditorModal } from '../../components/MasterBiodataEditorModal';
 import { MasterSpreadsheetImportBox } from '../../components/MasterSpreadsheetImportBox';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { computeBiodataCompleteness } from '../../lib/biodataCompleteness';
 import {
+  computeBiodataCompleteness,
+  formatCandidateDisplayName,
+  matchesBilingualSearch,
+} from '../../lib/biodataCompleteness';
+import {
+  buildShuffleOrderMap,
+  sortDirectorySubmissions,
+  type DirectorySortMode,
+} from '../../lib/directorySort';
+import {
+  deleteKarmaSubmission,
   fileToUploadUrl,
   getKarmaConfig,
   listDirectorySubmissions,
@@ -35,7 +50,7 @@ import type {
 
 export function KarmaDirectoryPage() {
   const { lang, t } = useLanguage();
-  const { user, isKarmaAdmin, isMasterAdmin, refreshUserProfile } = useAuth();
+  const { user, isKarmaAdmin, isMasterAdmin, realIsMasterAdmin, refreshUserProfile } = useAuth();
   const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [userPayments, setUserPayments] = useState<KarmaPayment[]>([]);
   const [profiles, setProfiles] = useState<KarmaSubmission[]>([]);
@@ -48,19 +63,36 @@ export function KarmaDirectoryPage() {
   const [copied, setCopied] = useState(false);
   const [copiedRegisterLink, setCopiedRegisterLink] = useState(false);
 
-  // Directory filters & progressive reveal
+  // Directory filters, sort/shuffle & progressive reveal
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'all' | 'groom' | 'bride'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'incomplete'>('all');
   const [photoPendingOnly, setPhotoPendingOnly] = useState(false);
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [sortMode, setSortMode] = useState<DirectorySortMode>('shuffled');
+  const [hasCustomSort, setHasCustomSort] = useState(false);
+  const [shuffleRankMap, setShuffleRankMap] = useState<Record<string, number>>({});
   const [visibleCount, setVisibleCount] = useState(20);
   const [selectedProfile, setSelectedProfile] = useState<KarmaSubmission | null>(null);
   const [editingProfile, setEditingProfile] = useState<KarmaSubmission | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<KarmaSubmission | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const detailDialogRef = useRef<HTMLDialogElement>(null);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
 
   const canManageDirectory = Boolean(isKarmaAdmin || isMasterAdmin);
+  const canDeleteDirectory = Boolean(realIsMasterAdmin && isMasterAdmin);
   const isUnlocked = Boolean(user?.karmaDirectoryPaid || canManageDirectory);
+  const effectiveSortMode: DirectorySortMode = hasCustomSort
+    ? sortMode
+    : canManageDirectory
+      ? 'newest_first'
+      : 'shuffled';
+
+  const applyShuffleSeed = (items: KarmaSubmission[]) => {
+    setShuffleRankMap(buildShuffleOrderMap(items.map((item) => item.id)));
+  };
 
   const loadData = async () => {
     if (!user) return;
@@ -73,6 +105,9 @@ export function KarmaDirectoryPage() {
       if (user.karmaDirectoryPaid || canManageDirectory) {
         const dir = await listDirectorySubmissions(canManageDirectory);
         setProfiles(dir);
+        setShuffleRankMap((prev) =>
+          Object.keys(prev).length > 0 ? prev : buildShuffleOrderMap(dir.map((item) => item.id))
+        );
       }
     } finally {
       setLoading(false);
@@ -99,7 +134,10 @@ export function KarmaDirectoryPage() {
         setUserPayments(pays);
         if (paidOrAdmin) {
           const dir = await listDirectorySubmissions(canManageDirectory);
-          if (active) setProfiles(dir);
+          if (active) {
+            setProfiles(dir);
+            applyShuffleSeed(dir);
+          }
         }
       } finally {
         if (active) setLoading(false);
@@ -116,6 +154,13 @@ export function KarmaDirectoryPage() {
     if (selectedProfile && !dialog.open) dialog.showModal();
     else if (!selectedProfile && dialog.open) dialog.close();
   }, [selectedProfile]);
+
+  useEffect(() => {
+    const dialog = deleteDialogRef.current;
+    if (!dialog) return;
+    if (pendingDelete && !dialog.open) dialog.showModal();
+    else if (!pendingDelete && dialog.open) dialog.close();
+  }, [pendingDelete]);
 
   const handleCopyUpi = () => {
     if (!config?.upiId) return;
@@ -181,30 +226,77 @@ export function KarmaDirectoryPage() {
     }
   };
 
-  const filteredProfiles = profiles.filter((p) => {
-    const m = p.matrimonial;
-    if (!m) return false;
-    if (!canManageDirectory && p.status !== 'approved') return false;
-    if (canManageDirectory) {
-      if (statusFilter === 'pending' && p.status !== 'pending') return false;
-      if (statusFilter === 'approved' && p.status !== 'approved') return false;
-      if (statusFilter === 'incomplete' && computeBiodataCompleteness(m).isComplete) return false;
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete || !canDeleteDirectory) return;
+    setDeleting(true);
+    setActionNotice(null);
+    const targetName =
+      formatCandidateDisplayName(pendingDelete.matrimonial?.candidateName) ||
+      pendingDelete.matrimonial?.candidateName ||
+      pendingDelete.refCode;
+    try {
+      await deleteKarmaSubmission(pendingDelete.id);
+      setProfiles((prev) => prev.filter((item) => item.id !== pendingDelete.id));
+      if (selectedProfile?.id === pendingDelete.id) setSelectedProfile(null);
+      setPendingDelete(null);
+      setActionNotice(
+        lang === 'hi'
+          ? `${targetName} का कार्ड डायरेक्टरी से हटाया गया।`
+          : `${targetName} was deleted from the directory.`
+      );
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setDeleting(false);
     }
-    if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
-    if (photoPendingOnly && m.photoUrl) return false;
-    if (!search.trim()) return true;
-    const q = search.toLowerCase();
-    return (
-      m.candidateName.toLowerCase().includes(q) ||
-      (canManageDirectory && (m.serialNo || '').toLowerCase().includes(q)) ||
-      m.fatherName.toLowerCase().includes(q) ||
-      m.cityState.toLowerCase().includes(q) ||
-      m.education.toLowerCase().includes(q) ||
-      m.gotraOrKul.toLowerCase().includes(q) ||
-      (m.mamaGotra || '').toLowerCase().includes(q) ||
-      m.occupation.toLowerCase().includes(q)
-    );
-  });
+  };
+
+  const filteredProfiles = useMemo(() => {
+    const matching = profiles.filter((p) => {
+      const m = p.matrimonial;
+      if (!m) return false;
+      if (!canManageDirectory && p.status !== 'approved') return false;
+      if (canManageDirectory) {
+        if (statusFilter === 'pending' && p.status !== 'pending') return false;
+        if (statusFilter === 'approved' && p.status !== 'approved') return false;
+        if (statusFilter === 'incomplete' && computeBiodataCompleteness(m).isComplete) return false;
+      }
+      if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
+      if (photoPendingOnly && m.photoUrl) return false;
+      if (!search.trim()) return true;
+      return matchesBilingualSearch(
+        [
+          m.candidateName,
+          formatCandidateDisplayName(m.candidateName),
+          canManageDirectory ? m.serialNo : '',
+          m.fatherName,
+          m.motherName,
+          m.cityState,
+          m.education,
+          m.gotraOrKul,
+          m.mamaGotra,
+          m.occupation,
+        ],
+        search
+      );
+    });
+    return sortDirectorySubmissions(matching, effectiveSortMode, shuffleRankMap);
+  }, [
+    profiles,
+    canManageDirectory,
+    statusFilter,
+    genderFilter,
+    photoPendingOnly,
+    search,
+    effectiveSortMode,
+    shuffleRankMap,
+  ]);
+
+  const activeFilterCount =
+    (genderFilter !== 'all' ? 1 : 0) +
+    (effectiveSortMode !== (canManageDirectory ? 'newest_first' : 'shuffled') ? 1 : 0) +
+    (canManageDirectory && statusFilter !== 'all' ? 1 : 0) +
+    (canManageDirectory && photoPendingOnly ? 1 : 0);
 
   const missingPhotoCount = profiles.filter((p) => !p.matrimonial?.photoUrl).length;
   const approvedCount = profiles.filter((p) => p.status === 'approved').length;
@@ -425,19 +517,141 @@ export function KarmaDirectoryPage() {
 
         {/* Search & Filters */}
         <div className="mt-4 space-y-2.5 rounded-2xl bg-white/95 p-3 text-slate-900 shadow-inner">
-          <div className="relative">
-            <Search className="absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t.directory.searchPlaceholder}
-              className="min-h-11 w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-amber-600"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={
+                  lang === 'hi'
+                    ? 'नाम से खोजें (जैसे राहुल, सोनू, मोनू), पिता, शहर, गोत्र...'
+                    : t.directory.searchPlaceholder
+                }
+                className="min-h-11 w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-amber-600"
+              />
+            </div>
+
+            <button
+              type="button"
+              data-testid="directory-filter-toggle-btn"
+              aria-expanded={filterMenuOpen}
+              onClick={() => setFilterMenuOpen((prev) => !prev)}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
+                filterMenuOpen || activeFilterCount > 0
+                  ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white shadow-xs'
+                  : 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              <span>{lang === 'hi' ? 'फ़िल्टर' : 'Filter'}</span>
+              {activeFilterCount > 0 && (
+                <span className="rounded-full bg-amber-300 px-1.5 py-0.5 text-[10px] font-black text-[#0b2c5d]">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                applyShuffleSeed(profiles);
+                setHasCustomSort(true);
+                setSortMode('shuffled');
+              }}
+              title={lang === 'hi' ? 'कार्ड्स का क्रम बदलें (शफल)' : 'Reshuffle cards'}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-amber-400 hover:bg-amber-50"
+            >
+              <Shuffle className="h-3.5 w-3.5 text-amber-700" />
+              <span className="hidden sm:inline">{lang === 'hi' ? 'शफल' : 'Shuffle'}</span>
+            </button>
           </div>
 
+          {filterMenuOpen && (
+            <div
+              data-testid="directory-filter-panel"
+              className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/50 p-3"
+            >
+              <div>
+                <p className="mb-1.5 text-[11px] font-black uppercase tracking-wide text-[#0b2c5d]">
+                  {lang === 'hi' ? 'वर / वधू चुनें (टिक करें)' : 'Category Filter'}
+                </p>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {(
+                    [
+                      ['all', lang === 'hi' ? 'सभी (वर एवं वधू)' : 'All (Groom & Bride)'],
+                      ['groom', lang === 'hi' ? 'केवल वर (युवक)' : 'Groom Only'],
+                      ['bride', lang === 'hi' ? 'केवल वधू (युवती)' : 'Bride Only'],
+                    ] as const
+                  ).map(([val, label]) => {
+                    const checked = genderFilter === val;
+                    const Tick = checked ? CheckSquare : Square;
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => setGenderFilter(val)}
+                        className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-extrabold transition ${
+                          checked
+                            ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-amber-400'
+                        }`}
+                      >
+                        <Tick className="h-4 w-4 shrink-0" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-1.5 text-[11px] font-black uppercase tracking-wide text-[#0b2c5d]">
+                  {lang === 'hi' ? 'क्रम चुनें (पहले से आखिर / A-Z / शफल)' : 'Sort Order'}
+                </p>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {(
+                    [
+                      ['shuffled', lang === 'hi' ? 'शफल (मिक्स क्रम)' : 'Shuffled (Mixed)'],
+                      ['newest_first', lang === 'hi' ? 'नया सबसे ऊपर (पहले से आखिर)' : 'Newest First'],
+                      ['oldest_first', lang === 'hi' ? 'पुराना सबसे ऊपर' : 'Oldest First'],
+                      ['name_asc', lang === 'hi' ? 'नाम अनुसार (A से Z / अ से ज्ञ)' : 'Name (A to Z)'],
+                      ['name_desc', lang === 'hi' ? 'नाम अनुसार (Z से A)' : 'Name (Z to A)'],
+                      ...(canManageDirectory
+                        ? [['serial', lang === 'hi' ? 'शीट क्रमांक अनुसार' : 'By Serial No.'] as const]
+                        : []),
+                    ] as const
+                  ).map(([val, label]) => {
+                    const checked = effectiveSortMode === val;
+                    const Tick = checked ? CheckSquare : Square;
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => {
+                          if (val === 'shuffled') applyShuffleSeed(profiles);
+                          setHasCustomSort(true);
+                          setSortMode(val);
+                        }}
+                        className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-extrabold transition ${
+                          checked
+                            ? 'border-amber-700 bg-amber-600 text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-amber-400'
+                        }`}
+                      >
+                        <Tick className="h-4 w-4 shrink-0" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
           {canManageDirectory && (
-            <div data-testid="admin-status-filter-row" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div data-testid="admin-status-filter-row" className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               {(
                 [
                   ['all', lang === 'hi' ? `सभी (${profiles.length})` : `All (${profiles.length})`],
@@ -459,6 +673,27 @@ export function KarmaDirectoryPage() {
                   {label}
                 </button>
               ))}
+
+              <button
+                type="button"
+                data-testid="master-newest-first-toggle"
+                onClick={() => {
+                  setHasCustomSort(true);
+                  setSortMode(effectiveSortMode === 'newest_first' ? 'shuffled' : 'newest_first');
+                }}
+                className={`col-span-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition sm:col-span-1 ${
+                  effectiveSortMode === 'newest_first'
+                    ? 'border-emerald-700 bg-emerald-700 text-white'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                }`}
+              >
+                {effectiveSortMode === 'newest_first' ? (
+                  <CheckSquare className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <Square className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>{lang === 'hi' ? 'नए कार्ड सबसे ऊपर' : 'Newest First'}</span>
+              </button>
             </div>
           )}
 
@@ -477,7 +712,9 @@ export function KarmaDirectoryPage() {
                   onClick={() => setGenderFilter(val)}
                   className={`min-h-11 rounded-xl border px-2 py-2 text-xs font-extrabold transition ${
                     genderFilter === val
-                      ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white'
+                      ? val === 'bride'
+                        ? 'border-rose-700 bg-rose-700 text-white'
+                        : 'border-[#0b2c5d] bg-[#0b2c5d] text-white'
                       : 'border-slate-200 bg-white text-slate-700 hover:border-amber-400'
                   }`}
                 >
@@ -522,7 +759,7 @@ export function KarmaDirectoryPage() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2">
             {(search.trim() || photoPendingOnly || statusFilter !== 'all'
               ? filteredProfiles
               : filteredProfiles.slice(0, visibleCount)
@@ -534,10 +771,12 @@ export function KarmaDirectoryPage() {
                 lang={lang}
                 variant="directory"
                 canMasterEdit={canManageDirectory}
+                canDelete={canDeleteDirectory}
                 onPreview={setSelectedProfile}
                 onEditByMaster={setEditingProfile}
                 onApproveByAdmin={(sub) => void handleQuickModerate(sub, 'approved')}
                 onHoldByAdmin={(sub) => void handleQuickModerate(sub, 'pending')}
+                onDeleteByMaster={setPendingDelete}
               />
             ))}
           </div>
@@ -608,6 +847,7 @@ export function KarmaDirectoryPage() {
               lang={lang}
               variant="poster"
               canMasterEdit={canManageDirectory}
+              canDelete={canDeleteDirectory}
               onEditByMaster={(sub) => {
                 setSelectedProfile(null);
                 setEditingProfile(sub);
@@ -620,7 +860,71 @@ export function KarmaDirectoryPage() {
                 setSelectedProfile(null);
                 void handleQuickModerate(sub, 'pending');
               }}
+              onDeleteByMaster={(sub) => {
+                setSelectedProfile(null);
+                setPendingDelete(sub);
+              }}
             />
+          </div>
+        )}
+      </dialog>
+
+      {/* Delete Confirmation Dialog (Master Admin Only) */}
+      <dialog
+        ref={deleteDialogRef}
+        aria-labelledby="delete-biodata-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          if (!deleting) setPendingDelete(null);
+        }}
+        className="w-full max-w-md rounded-3xl bg-white p-0 shadow-2xl"
+      >
+        {pendingDelete && (
+          <div className="rounded-3xl border-2 border-red-200 bg-white p-5">
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-700">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h1 id="delete-biodata-title" className="text-base font-black text-slate-900">
+                  {lang === 'hi' ? 'क्या यह कार्ड डिलीट करना है?' : 'Delete this directory card?'}
+                </h1>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  {lang === 'hi'
+                    ? `"${formatCandidateDisplayName(pendingDelete.matrimonial?.candidateName) || pendingDelete.refCode}" का बायोडाटा स्थायी रूप से डायरेक्टरी से हट जाएगा।`
+                    : `This will permanently remove "${formatCandidateDisplayName(pendingDelete.matrimonial?.candidateName) || pendingDelete.refCode}" from the directory.`}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                disabled={deleting}
+                onClick={() => setPendingDelete(null)}
+                className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50"
+              >
+                {lang === 'hi' ? 'रद्द करें' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                data-testid="confirm-delete-biodata-btn"
+                onClick={() => void handleConfirmDelete()}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-red-700 px-4 py-2 text-xs font-extrabold text-white shadow hover:bg-red-800 disabled:opacity-60"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>
+                  {deleting
+                    ? lang === 'hi'
+                      ? 'हटाया जा रहा है...'
+                      : 'Deleting...'
+                    : lang === 'hi'
+                      ? 'हाँ, डिलीट करें'
+                      : 'Yes, Delete'}
+                </span>
+              </button>
+            </div>
           </div>
         )}
       </dialog>
@@ -630,8 +934,10 @@ export function KarmaDirectoryPage() {
         <MasterBiodataEditorModal
           submission={editingProfile}
           lang={lang}
+          canDelete={canDeleteDirectory}
           onClose={() => setEditingProfile(null)}
           onSaved={loadData}
+          onDelete={setPendingDelete}
         />
       )}
     </div>

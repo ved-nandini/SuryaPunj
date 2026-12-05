@@ -23,18 +23,21 @@ export interface RegistrationFormPanelProps {
   allowGuest?: boolean;
   initialType?: SubmissionType;
   requirePhotoForMatrimonial?: boolean;
+  onSubmitted?: () => Promise<void> | void;
 }
 
 export function RegistrationFormPanel({
   allowGuest = false,
   initialType = 'matrimonial',
   requirePhotoForMatrimonial = true,
+  onSubmitted,
 }: RegistrationFormPanelProps) {
   const { lang, t } = useLanguage();
-  const { user } = useAuth();
+  const { user, isMasterAdmin } = useAuth();
   const [formType, setFormType] = useState<SubmissionType>(initialType);
   const [submitting, setSubmitting] = useState(false);
   const [successRef, setSuccessRef] = useState<string | null>(null);
+  const [lastWasDirectPublished, setLastWasDirectPublished] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Matrimonial state
@@ -169,9 +172,11 @@ export function RegistrationFormPanel({
 
     setSubmitting(true);
     setSuccessRef(null);
+    setLastWasDirectPublished(false);
 
     const effectiveUid = user?.uid || PUBLIC_GUEST_UID;
     const effectiveEmail = user?.email || PUBLIC_GUEST_EMAIL;
+    const directPublishMatrimonial = Boolean(user && isMasterAdmin && formType === 'matrimonial');
     const fallbackApplicantName =
       candidateName.trim() ||
       studentName.trim() ||
@@ -191,32 +196,37 @@ export function RegistrationFormPanel({
               : undefined
           );
         }
-        const res = await submitKarmaForm({
-          formType,
-          submittedByUid: effectiveUid,
-          submittedByEmail: effectiveEmail,
-          submittedByName: effectiveSubmitterName,
-          matrimonial: {
-            submittedByRelation: relation,
-            gender,
-            candidateName: candidateName.trim(),
-            dobOrAge: dobOrAge.trim(),
-            height: height.trim(),
-            complexion: complexion.trim() || undefined,
-            education: education.trim(),
-            occupation: occupation.trim(),
-            monthlyIncome: monthlyIncome.trim() || undefined,
-            gotraOrKul: gotraOrKul.trim(),
-            mamaGotra: mamaGotra.trim() || undefined,
-            fatherName: fatherName.trim(),
-            motherName: motherName.trim() || '—',
-            cityState: cityState.trim(),
-            contactPhone: contactPhone.trim(),
-            about: about.trim(),
-            photoUrl,
+        const res = await submitKarmaForm(
+          {
+            formType,
+            submittedByUid: effectiveUid,
+            submittedByEmail: effectiveEmail,
+            submittedByName: effectiveSubmitterName,
+            matrimonial: {
+              submittedByRelation: relation,
+              gender,
+              candidateName: candidateName.trim(),
+              dobOrAge: dobOrAge.trim(),
+              height: height.trim(),
+              complexion: complexion.trim() || undefined,
+              education: education.trim(),
+              occupation: occupation.trim(),
+              monthlyIncome: monthlyIncome.trim() || undefined,
+              gotraOrKul: gotraOrKul.trim(),
+              mamaGotra: mamaGotra.trim() || undefined,
+              fatherName: fatherName.trim(),
+              motherName: motherName.trim() || '—',
+              cityState: cityState.trim(),
+              contactPhone: contactPhone.trim(),
+              about: about.trim(),
+              photoUrl,
+            },
           },
-        });
+          { initialStatus: directPublishMatrimonial ? 'approved' : 'pending' }
+        );
+        setLastWasDirectPublished(res.status === 'approved');
         setSuccessRef(res.refCode);
+        await onSubmitted?.();
         setCandidateName('');
         setDobOrAge('');
         setEducation('');
@@ -380,8 +390,20 @@ export function RegistrationFormPanel({
           <div className="flex items-start gap-2.5">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
             <div>
-              <h3 className="text-sm font-extrabold">{t.forms.submitSuccessTitle}</h3>
-              <p className="mt-0.5 text-xs text-emerald-800">{t.forms.submitSuccessDesc}</p>
+              <h3 className="text-sm font-extrabold">
+                {lastWasDirectPublished
+                  ? lang === 'hi'
+                    ? 'प्रोफ़ाइल सीधे डायरेक्टरी में लाइव प्रकाशित हुई!'
+                    : 'Profile Published Directly to Directory!'
+                  : t.forms.submitSuccessTitle}
+              </h3>
+              <p className="mt-0.5 text-xs text-emerald-800">
+                {lastWasDirectPublished
+                  ? lang === 'hi'
+                    ? 'मास्टर एडमिन द्वारा जोड़ने के कारण यह कार्ड बिना पेंडिंग कतार के सीधे डायरेक्टरी में सबसे ऊपर लाइव हो गया है।'
+                    : 'Added by Master Admin — published immediately at the top of the Directory.'
+                  : t.forms.submitSuccessDesc}
+              </p>
               <span className="mt-2 inline-block rounded-lg bg-white px-2.5 py-1 text-xs font-extrabold text-emerald-900 shadow-xs">
                 Ref ID: {successRef}
               </span>
@@ -509,7 +531,7 @@ export function RegistrationFormPanel({
                   required
                   value={candidateName}
                   onChange={(e) => setCandidateName(e.target.value)}
-                  placeholder={lang === 'hi' ? 'जैसे: कुंवर गौरव सिंह / कुमारी नम्रता ठाकुर' : 'Full name'}
+                  placeholder={lang === 'hi' ? 'जैसे: गौरव सिंह / नम्रता ठाकुर (बिना श्री के)' : 'Full name'}
                   className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
                 />
               </div>
@@ -918,7 +940,15 @@ export function RegistrationFormPanel({
           data-testid="registration-submit-btn"
           className="min-h-11 w-full rounded-2xl bg-gradient-to-r from-[#0b2c5d] via-[#133c7a] to-red-800 py-3.5 text-sm font-extrabold text-white shadow-md transition hover:brightness-110 disabled:opacity-60"
         >
-          {submitting ? (lang === 'hi' ? 'जमा हो रहा है...' : 'Submitting...') : t.forms.submitBtn}
+          {submitting
+            ? lang === 'hi'
+              ? 'जमा हो रहा है...'
+              : 'Submitting...'
+            : isMasterAdmin && formType === 'matrimonial'
+              ? lang === 'hi'
+                ? 'सीधे पब्लिश करें (डायरेक्टरी में लाइव)'
+                : 'Publish Directly to Directory'
+              : t.forms.submitBtn}
         </button>
       </form>
     </div>

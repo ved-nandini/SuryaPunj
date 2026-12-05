@@ -13,12 +13,15 @@ import {
   Ruler,
   Sparkles,
   Sun,
+  Trash2,
   User,
   Users,
 } from 'lucide-react';
 import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
 import {
   computeBiodataCompleteness,
+  formatCandidateDisplayName,
+  formatFatherDisplayName,
   isFieldMissingValue,
   NOT_AVAILABLE_TEXT,
 } from '../lib/biodataCompleteness';
@@ -30,10 +33,12 @@ export interface HeritageBiodataCardProps {
   lang: Language;
   variant?: 'directory' | 'poster';
   canMasterEdit?: boolean;
+  canDelete?: boolean;
   onPreview?: (submission: KarmaSubmission) => void;
   onEditByMaster?: (submission: KarmaSubmission) => void;
   onApproveByAdmin?: (submission: KarmaSubmission) => void;
   onHoldByAdmin?: (submission: KarmaSubmission) => void;
+  onDeleteByMaster?: (submission: KarmaSubmission) => void;
 }
 
 export function HeritageBiodataCard({
@@ -42,19 +47,63 @@ export function HeritageBiodataCard({
   lang,
   variant = 'directory',
   canMasterEdit = false,
+  canDelete = false,
   onPreview,
   onEditByMaster,
   onApproveByAdmin,
   onHoldByAdmin,
+  onDeleteByMaster,
 }: HeritageBiodataCardProps) {
   const m = submission.matrimonial;
   if (!m) return null;
 
   const isGroom = m.gender === 'groom';
+  const palette = isGroom
+    ? {
+        cardSurface:
+          'border-sky-300/90 bg-gradient-to-br from-[#f4f8ff] via-[#ebf2ff] to-[#e2edfe]',
+        topTrim:
+          'border-b border-sky-200/80 bg-gradient-to-r from-[#0b2c5d]/10 via-sky-100/75 to-[#0b2c5d]/10',
+        photoFrame: 'border-sky-400/85 bg-[#f4f8ff]',
+        ribbon:
+          'border-sky-300/70 bg-gradient-to-r from-[#0b2c5d] via-[#133c7a] to-[#0b2c5d]',
+        identityBox: 'border-sky-200/80 bg-white/90',
+        accentIcon: 'text-[#0b2c5d]',
+        rowBorder: 'border-sky-200/65',
+        sectionBorder: 'border-sky-200/80',
+        footerBar: 'border-t border-sky-200/80 bg-sky-100/45',
+        refColor: 'text-[#0b2c5d]/75',
+        phoneText: 'text-[#0b2c5d] ring-sky-300 hover:bg-sky-50',
+      }
+    : {
+        cardSurface:
+          'border-rose-300/90 bg-gradient-to-br from-[#fff5f7] via-[#fdecf1] to-[#fbe1ea]',
+        topTrim:
+          'border-b border-rose-200/80 bg-gradient-to-r from-rose-900/10 via-rose-100/75 to-rose-900/10',
+        photoFrame: 'border-rose-400/85 bg-[#fff5f7]',
+        ribbon:
+          'border-rose-300/70 bg-gradient-to-r from-rose-800 via-pink-700 to-rose-800',
+        identityBox: 'border-rose-200/80 bg-white/90',
+        accentIcon: 'text-rose-800',
+        rowBorder: 'border-rose-200/65',
+        sectionBorder: 'border-rose-200/80',
+        footerBar: 'border-t border-rose-200/80 bg-rose-100/45',
+        refColor: 'text-rose-900/75',
+        phoneText: 'text-rose-900 ring-rose-300 hover:bg-rose-50',
+      };
+
   const serialBadge =
     m.serialNo?.trim() || (indexNumber !== undefined ? String(indexNumber + 1).padStart(2, '0') : '01');
   const categoryLabel =
     lang === 'hi' ? (isGroom ? 'वर परिचय' : 'वधू परिचय') : isGroom ? 'Groom Profile' : 'Bride Profile';
+
+  const displayCandidateName = formatCandidateDisplayName(m.candidateName) || m.candidateName;
+  const displayFatherName =
+    lang === 'hi'
+      ? formatFatherDisplayName(m.fatherName)
+      : isFieldMissingValue(m.fatherName)
+        ? 'Not Available'
+        : formatFatherDisplayName(m.fatherName);
 
   const phoneParts = (m.contactPhone || '')
     .split(/[,/]/)
@@ -82,6 +131,7 @@ export function HeritageBiodataCard({
             labelEn: 'Mother',
             value: displayOrNA(m.motherName),
             icon: Users,
+            fullSpan: true,
           },
         ]
       : []),
@@ -153,10 +203,11 @@ export function HeritageBiodataCard({
     <article
       data-testid="heritage-biodata-card"
       data-serial={canMasterEdit ? serialBadge : undefined}
-      className="relative flex h-full flex-col overflow-hidden rounded-3xl border-2 border-amber-400/80 bg-gradient-to-br from-[#fdf8eb] via-[#fbf2dc] to-[#f6e8c8] shadow-md transition hover:shadow-lg"
+      data-gender={m.gender}
+      className={`relative flex h-full flex-col overflow-hidden rounded-3xl border-2 shadow-md transition hover:shadow-lg ${palette.cardSurface}`}
     >
-      {/* Subtle Golden Inner Trim */}
-      <div className="border-b border-amber-300/70 bg-gradient-to-r from-[#0b2c5d]/5 via-amber-100/60 to-[#0b2c5d]/5 px-4 py-2">
+      {/* Subtle Gender-Tinted Header Trim */}
+      <div className={`px-4 py-2 ${palette.topTrim}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             {canMasterEdit && (
@@ -169,7 +220,7 @@ export function HeritageBiodataCard({
             )}
             <span
               className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-xs ${
-                isGroom ? 'bg-[#0b2c5d]' : 'bg-rose-800'
+                isGroom ? 'bg-[#0b2c5d]' : 'bg-rose-700'
               }`}
             >
               {categoryLabel}
@@ -202,7 +253,7 @@ export function HeritageBiodataCard({
           {canMasterEdit && (
             <span
               data-testid="card-ref-code"
-              className="text-[10px] font-bold tracking-wide text-amber-900/75"
+              className={`text-[10px] font-bold tracking-wide ${palette.refColor}`}
             >
               {submission.refCode}
             </span>
@@ -228,14 +279,14 @@ export function HeritageBiodataCard({
             <div
               data-testid="biodata-photo-slot"
               onClick={onPreview ? () => onPreview(submission) : undefined}
-              className={`relative aspect-[4/5] w-full overflow-hidden rounded-2xl border-2 border-amber-500/85 bg-[#fdf8eb] shadow-sm ${
+              className={`relative aspect-[4/5] w-full overflow-hidden rounded-2xl border-2 shadow-sm ${palette.photoFrame} ${
                 onPreview ? 'cursor-pointer' : ''
               }`}
             >
               {resolvedPhotoUrl ? (
                 <img
                   src={resolvedPhotoUrl}
-                  alt={m.candidateName}
+                  alt={displayCandidateName}
                   className="h-full w-full scale-[1.03] object-cover object-top"
                   loading="lazy"
                 />
@@ -257,27 +308,27 @@ export function HeritageBiodataCard({
 
           {/* Right Primary Identity Column: ONLY Name, Father Name & Gotra */}
           <div className="min-w-0 flex-1 space-y-2">
-            {/* Royal Navy Name Ribbon */}
-            <div className="rounded-xl border border-amber-400/70 bg-gradient-to-r from-[#0b2c5d] via-[#133c7a] to-[#0b2c5d] px-3.5 py-2 shadow-sm">
-              <h3 className="break-words text-base font-black leading-snug tracking-wide text-white sm:text-lg">
-                {m.candidateName}
+            {/* Gender-Styled Name Ribbon */}
+            <div className={`rounded-xl border px-3.5 py-2 shadow-sm ${palette.ribbon}`}>
+              <h3 className="break-words text-balance text-base font-black leading-snug tracking-wide text-white sm:text-lg">
+                {displayCandidateName}
               </h3>
             </div>
 
-            <div className="flex items-start gap-2 rounded-xl border border-amber-300/70 bg-white/85 px-3 py-2 text-[13px] shadow-2xs sm:text-sm">
-              <User className="mt-0.5 h-4 w-4 shrink-0 text-[#0b2c5d]" />
+            <div className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-[13px] shadow-2xs sm:text-sm ${palette.identityBox}`}>
+              <User className={`mt-0.5 h-4 w-4 shrink-0 ${palette.accentIcon}`} />
               <div className="min-w-0 flex-1">
                 <span className="font-bold text-slate-600">
                   {lang === 'hi' ? 'पिता का नाम' : 'Father'}:{' '}
                 </span>
                 <span className="break-words font-extrabold text-slate-950">
-                  {displayOrNA(m.fatherName)}
+                  {displayFatherName}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-start gap-2 rounded-xl border border-amber-300/70 bg-white/85 px-3 py-2 text-[13px] shadow-2xs sm:text-sm">
-              <Sun className="mt-0.5 h-4 w-4 shrink-0 text-[#0b2c5d]" />
+            <div className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-[13px] shadow-2xs sm:text-sm ${palette.identityBox}`}>
+              <Sun className={`mt-0.5 h-4 w-4 shrink-0 ${palette.accentIcon}`} />
               <div className="min-w-0 flex-1">
                 <span className="font-bold text-slate-600">
                   {lang === 'hi' ? 'गोत्र' : 'Gotra'}:{' '}
@@ -293,7 +344,7 @@ export function HeritageBiodataCard({
         {/* Lower Full-Width Structured Fields Grid */}
         <div
           data-testid="card-details-section"
-          className="space-y-2.5 border-t border-amber-300/70 pt-3"
+          className={`space-y-2.5 border-t pt-3 ${palette.sectionBorder}`}
         >
           <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-[13px] sm:grid-cols-2">
             {biodataRows.map((row) => {
@@ -301,15 +352,21 @@ export function HeritageBiodataCard({
               return (
                 <div
                   key={row.key}
-                  className={`flex items-start gap-2 border-b border-amber-300/45 pb-1.5 ${
+                  className={`flex items-start gap-2 border-b pb-1.5 ${palette.rowBorder} ${
                     row.fullSpan ? 'sm:col-span-2' : ''
                   }`}
                 >
-                  <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[#0b2c5d]" />
+                  <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${palette.accentIcon}`} />
                   <dt className="shrink-0 font-bold text-slate-700">
                     {lang === 'hi' ? row.labelHi : row.labelEn}:
                   </dt>
-                  <dd className="min-w-0 flex-1 break-words font-extrabold text-slate-950">
+                  <dd
+                    className={`min-w-0 flex-1 break-words font-extrabold leading-snug text-slate-950 ${
+                      row.key === 'address' || row.key === 'occupation' || row.key === 'education'
+                        ? 'text-balance'
+                        : ''
+                    }`}
+                  >
                     {row.value}
                   </dd>
                 </div>
@@ -317,19 +374,19 @@ export function HeritageBiodataCard({
             })}
 
             {/* Guardian Phone Row */}
-            <div className="flex flex-wrap items-center gap-2 border-b border-amber-300/45 pb-1.5 sm:col-span-2">
-              <Phone className="h-4 w-4 shrink-0 text-[#0b2c5d]" />
+            <div className={`flex flex-wrap items-center gap-2 border-b pb-1.5 sm:col-span-2 ${palette.rowBorder}`}>
+              <Phone className={`h-4 w-4 shrink-0 ${palette.accentIcon}`} />
               <dt className="shrink-0 font-bold text-slate-700">
                 {lang === 'hi' ? 'अभिभावक नं.' : 'Guardian No.'}:
               </dt>
-              <dd className="flex flex-wrap items-center gap-2 font-extrabold text-[#0b2c5d]">
+              <dd className={`flex flex-wrap items-center gap-2 font-extrabold ${palette.accentIcon}`}>
                 {phoneParts.length > 0 ? (
                   phoneParts.map((num) => (
                     <a
                       key={num}
                       href={`tel:${num.replace(/\s+/g, '')}`}
                       onClick={(e) => e.stopPropagation()}
-                      className="inline-flex min-h-11 items-center rounded-xl bg-white/95 px-3 py-2 text-[13px] font-extrabold text-[#0b2c5d] ring-1 ring-amber-300 hover:bg-amber-50"
+                      className={`inline-flex min-h-11 items-center rounded-xl bg-white/95 px-3 py-2 text-[13px] font-extrabold ring-1 ${palette.phoneText}`}
                     >
                       {num}
                     </a>
@@ -344,7 +401,7 @@ export function HeritageBiodataCard({
           </dl>
 
           {m.about && (!/^शीट क्रमांक/i.test(m.about.trim()) || canMasterEdit) && (
-            <p className="rounded-xl border border-amber-300/60 bg-white/75 px-3 py-2 text-xs leading-relaxed text-slate-700">
+            <p className={`rounded-xl border bg-white/80 px-3 py-2 text-xs leading-relaxed text-slate-700 ${palette.sectionBorder}`}>
               {m.about}
             </p>
           )}
@@ -355,7 +412,7 @@ export function HeritageBiodataCard({
       {canMasterEdit && (
         <div
           data-testid="card-completeness-strip"
-          className="border-t border-amber-300/60 bg-white/80 px-3.5 py-2.5"
+          className={`border-t bg-white/85 px-3.5 py-2.5 ${palette.sectionBorder}`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-extrabold text-[#0b2c5d]">
@@ -388,22 +445,22 @@ export function HeritageBiodataCard({
       )}
 
       {/* Card Footer Actions */}
-      {(onPreview || canMasterEdit) && (
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-amber-300/70 bg-amber-100/50 px-3.5 py-2.5">
+      {(onPreview || canMasterEdit || (canDelete && onDeleteByMaster)) && (
+        <div className={`mt-auto flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 ${palette.footerBar}`}>
           {onPreview && (
             <button
               type="button"
               onClick={() => onPreview(submission)}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#0b2c5d]/25 bg-white px-3.5 py-2 text-xs font-extrabold text-[#0b2c5d] shadow-xs transition hover:bg-amber-50"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#0b2c5d]/25 bg-white px-3.5 py-2 text-xs font-extrabold text-[#0b2c5d] shadow-xs transition hover:bg-slate-50"
             >
               <Eye className="h-3.5 w-3.5" />
               <span>{lang === 'hi' ? 'पूरा कार्ड देखें' : 'View Full Card'}</span>
             </button>
           )}
 
-          {canMasterEdit && (
+          {(canMasterEdit || (canDelete && onDeleteByMaster)) && (
             <div className="flex flex-wrap items-center gap-2">
-              {submission.status !== 'approved' && onApproveByAdmin && (
+              {canMasterEdit && submission.status !== 'approved' && onApproveByAdmin && (
                 <button
                   type="button"
                   data-testid="admin-approve-card-btn"
@@ -418,7 +475,7 @@ export function HeritageBiodataCard({
                 </button>
               )}
 
-              {submission.status === 'approved' && onHoldByAdmin && (
+              {canMasterEdit && submission.status === 'approved' && onHoldByAdmin && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -432,7 +489,7 @@ export function HeritageBiodataCard({
                 </button>
               )}
 
-              {onEditByMaster && (
+              {canMasterEdit && onEditByMaster && (
                 <button
                   type="button"
                   data-testid="master-edit-biodata-btn"
@@ -452,6 +509,22 @@ export function HeritageBiodataCard({
                         ? 'संपादित करें / फ़ोटो जोड़ें'
                         : 'Edit / Add Photo'}
                   </span>
+                </button>
+              )}
+
+              {canDelete && onDeleteByMaster && (
+                <button
+                  type="button"
+                  data-testid="master-delete-biodata-btn"
+                  aria-label={lang === 'hi' ? `${displayCandidateName} डिलीट करें` : `Delete ${displayCandidateName}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteByMaster(submission);
+                  }}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-extrabold text-red-800 shadow-xs transition hover:bg-red-600 hover:text-white"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{lang === 'hi' ? 'डिलीट' : 'Delete'}</span>
                 </button>
               )}
             </div>

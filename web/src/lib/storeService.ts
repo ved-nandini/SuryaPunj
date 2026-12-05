@@ -17,7 +17,11 @@ import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import sammelanFlyer from '../assets/media/sammelan_flyer.jpg';
 import sammelanPoster from '../assets/media/sammelan_poster.jpg';
 import { SAMMELAN_DIRECTORY_2026 } from '../data/sammelanDirectory2026';
-import { NOT_AVAILABLE_TEXT } from './biodataCompleteness';
+import {
+  formatCandidateDisplayName,
+  formatFatherDisplayName,
+  NOT_AVAILABLE_TEXT,
+} from './biodataCompleteness';
 import type {
   AdminRoleAssignment,
   AppKarmaConfig,
@@ -346,7 +350,29 @@ export async function createKarmaFeedPost(post: Omit<KarmaFeedPost, 'id' | 'crea
   return item;
 }
 
-// --- Videos ---
+export async function deleteKarmaFeedPost(id: string): Promise<void> {
+  if (isFirebaseConfigured && db) {
+    await deleteDoc(doc(db, 'karmaFeed', id));
+    return;
+  }
+  const list = readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED);
+  writeLocal(
+    LOCAL_KEYS.feed,
+    list.filter((p) => p.id !== id)
+  );
+}
+
+export async function toggleKarmaFeedPostPin(id: string, pinned: boolean): Promise<void> {
+  if (isFirebaseConfigured && db) {
+    await updateDoc(doc(db, 'karmaFeed', id), { pinned });
+    return;
+  }
+  const list = readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED);
+  writeLocal(
+    LOCAL_KEYS.feed,
+    list.map((p) => (p.id === id ? { ...p, pinned } : p))
+  );
+}
 export async function listKarmaVideos(includeAllForAdmin = false, currentUid?: string): Promise<KarmaVideo[]> {
   if (isFirebaseConfigured && db) {
     if (includeAllForAdmin) {
@@ -410,9 +436,22 @@ export async function moderateKarmaVideo(id: string, status: ModerationStatus): 
   );
 }
 
+export async function deleteKarmaVideo(id: string): Promise<void> {
+  if (isFirebaseConfigured && db) {
+    await deleteDoc(doc(db, 'karmaVideos', id));
+    return;
+  }
+  const list = readLocal<KarmaVideo[]>(LOCAL_KEYS.videos, SEED_VIDEOS);
+  writeLocal(
+    LOCAL_KEYS.videos,
+    list.filter((v) => v.id !== id)
+  );
+}
+
 // --- Submissions (Enquiry / Matrimonial / Meritorious Student / Samaj Gaurav) ---
 export async function submitKarmaForm(
-  payload: Omit<KarmaSubmission, 'id' | 'refCode' | 'status' | 'createdAt'>
+  payload: Omit<KarmaSubmission, 'id' | 'refCode' | 'status' | 'createdAt'>,
+  options?: { initialStatus?: ModerationStatus }
 ): Promise<KarmaSubmission> {
   const createdAt = new Date().toISOString();
   const prefix =
@@ -424,22 +463,47 @@ export async function submitKarmaForm(
           ? 'JSP-GRV'
           : 'JSP-ENQ';
   const refCode = `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`;
-  const status: ModerationStatus = 'pending';
+  const status: ModerationStatus = options?.initialStatus || 'pending';
+
+  const normalizedPayload = payload.matrimonial
+    ? {
+        ...payload,
+        matrimonial: {
+          ...payload.matrimonial,
+          candidateName:
+            formatCandidateDisplayName(payload.matrimonial.candidateName) ||
+            payload.matrimonial.candidateName.trim(),
+          fatherName: formatFatherDisplayName(payload.matrimonial.fatherName),
+        },
+      }
+    : payload;
 
   if (isFirebaseConfigured && db) {
     const cleanPayload = stripUndefined({
-      ...payload,
+      ...normalizedPayload,
       refCode,
       status,
       createdAt: serverTimestamp(),
     });
     const docRef = await addDoc(collection(db, 'karmaSubmissions'), cleanPayload);
-    return { id: docRef.id, ...payload, refCode, status, createdAt };
+    return { id: docRef.id, ...normalizedPayload, refCode, status, createdAt };
   }
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
-  const item: KarmaSubmission = { id: `sub-${Date.now()}`, ...payload, refCode, status, createdAt };
+  const item: KarmaSubmission = { id: `sub-${Date.now()}`, ...normalizedPayload, refCode, status, createdAt };
   writeLocal(LOCAL_KEYS.submissions, [item, ...list]);
   return item;
+}
+
+export async function deleteKarmaSubmission(id: string): Promise<void> {
+  if (isFirebaseConfigured && db) {
+    await deleteDoc(doc(db, 'karmaSubmissions', id));
+    return;
+  }
+  const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
+  writeLocal(
+    LOCAL_KEYS.submissions,
+    list.filter((s) => s.id !== id)
+  );
 }
 
 export async function listUserSubmissions(uid: string): Promise<KarmaSubmission[]> {
@@ -536,7 +600,8 @@ export async function updateMatrimonialEntryByAdmin(
 ): Promise<void> {
   const cleanedMatrimonial = stripUndefined({
     ...matrimonial,
-    fatherName: matrimonial.fatherName?.trim() || NOT_AVAILABLE_TEXT,
+    candidateName: formatCandidateDisplayName(matrimonial.candidateName) || matrimonial.candidateName?.trim() || NOT_AVAILABLE_TEXT,
+    fatherName: formatFatherDisplayName(matrimonial.fatherName),
     motherName: matrimonial.motherName?.trim() || NOT_AVAILABLE_TEXT,
     dobOrAge: matrimonial.dobOrAge?.trim() || NOT_AVAILABLE_TEXT,
     height: matrimonial.height?.trim() || NOT_AVAILABLE_TEXT,
@@ -586,6 +651,8 @@ export async function importMatrimonialEntriesBatch(
     const normalized: MatrimonialDetails = {
       ...entry,
       serialNo,
+      candidateName: formatCandidateDisplayName(entry.candidateName) || entry.candidateName.trim(),
+      fatherName: formatFatherDisplayName(entry.fatherName),
       motherName: entry.motherName?.trim() || NOT_AVAILABLE_TEXT,
       photoUrl: entry.photoUrl?.trim() || undefined,
     };

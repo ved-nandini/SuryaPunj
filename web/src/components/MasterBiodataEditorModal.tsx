@@ -25,8 +25,10 @@ import type {
 export interface MasterBiodataEditorModalProps {
   submission: KarmaSubmission | null;
   lang: Language;
+  canDelete?: boolean;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
+  onDelete?: (submission: KarmaSubmission) => void;
 }
 
 type EditableTextKey =
@@ -96,14 +98,18 @@ function MasterBiodataEditorForm({
   submission,
   initialDetails,
   lang,
+  canDelete,
   onClose,
   onSaved,
+  onDelete,
 }: {
   submission: KarmaSubmission;
   initialDetails: MatrimonialDetails;
   lang: Language;
+  canDelete?: boolean;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
+  onDelete?: (submission: KarmaSubmission) => void;
 }) {
   const [form, setForm] = useState<MatrimonialDetails>(() => ({ ...initialDetails }));
   const [status, setStatus] = useState<ModerationStatus>(submission.status);
@@ -454,14 +460,30 @@ function MasterBiodataEditorForm({
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-11 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-          >
-            {lang === 'hi' ? 'रद्द करें' : 'Cancel'}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <div>
+            {canDelete && onDelete && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onDelete(submission);
+                }}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-red-300 bg-red-50 px-3.5 py-2 text-xs font-extrabold text-red-800 hover:bg-red-600 hover:text-white"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span>{lang === 'hi' ? 'प्रोफ़ाइल डिलीट करें' : 'Delete Profile'}</span>
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-11 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              {lang === 'hi' ? 'रद्द करें' : 'Cancel'}
+            </button>
           <button
             type="button"
             disabled={saving}
@@ -488,6 +510,7 @@ function MasterBiodataEditorForm({
                   : 'Approve & Go Live'}
             </span>
           </button>
+          </div>
         </div>
       </div>
     </form>
@@ -497,8 +520,10 @@ function MasterBiodataEditorForm({
 export function MasterBiodataEditorModal({
   submission,
   lang,
+  canDelete,
   onClose,
   onSaved,
+  onDelete,
 }: MasterBiodataEditorModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -525,8 +550,10 @@ export function MasterBiodataEditorModal({
           submission={submission}
           initialDetails={submission.matrimonial}
           lang={lang}
+          canDelete={canDelete}
           onClose={onClose}
           onSaved={onSaved}
+          onDelete={onDelete}
         />
       )}
     </dialog>

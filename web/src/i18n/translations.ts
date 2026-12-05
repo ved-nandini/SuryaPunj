@@ -2,7 +2,7 @@ import type { Language } from '../types/models';
 
 export const translations = {
   hi: {
-    appTitle: 'सूर्यपुंज',
+    appTitle: 'सूर्य पुंज',
     homeSubtitle: 'एक मंच • अनेक सेवा एवं विकास प्रकल्प',
     featuredBadge: 'सक्रिय प्रकल्प • Phase 1',
     enterKarma: 'कर्म में प्रवेश करें',
@@ -11,7 +11,7 @@ export const translations = {
     sisterOrgsHint: 'चरण 2 में प्रत्येक प्रकल्प का समर्पित पोर्टल सक्रिय होगा',
     logoPlaceholder: 'LOGO',
     signInWithGoogle: 'Google से लॉगिन करें',
-    signInGateTitle: 'सूर्यपुंज में आपका स्वागत है',
+    signInGateTitle: 'सूर्य पुंज में आपका स्वागत है',
     signInGateDesc:
       'आगे बढ़ने के लिए एक बार अपने Google अकाउंट से लॉगिन करें। एक बार लॉगिन करने के बाद आप किसी भी प्रकल्प में आसानी से आ-जा सकेंगे।',
     previewModeNote:
@@ -98,7 +98,7 @@ export const translations = {
     },
     profile: {
       heading: 'मेरी प्रोफाइल (Global Profile)',
-      globalNote: 'यह प्रोफाइल सूर्यपुंज के सभी प्रकल्पों में समान रहेगी।',
+      globalNote: 'यह प्रोफाइल सूर्य पुंज के सभी प्रकल्पों में समान रहेगी।',
       roleLabel: 'भूमिका',
       roles: {
         user: 'सदस्य (User)',
