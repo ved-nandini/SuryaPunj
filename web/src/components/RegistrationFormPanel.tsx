@@ -10,9 +10,11 @@ import {
   Square,
   Upload,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { INDIA_STATES_DISTRICTS } from '../data/indianLocations';
+import { isStagingReadOnly } from '../lib/firebase';
 import { submitKarmaForm, uploadPublicOrUserRegistrationMedia } from '../lib/storeService';
 import type { SubmissionType, SubmitterRelation } from '../types/models';
 
@@ -41,7 +43,7 @@ export function RegistrationFormPanel({
   const [relation, setRelation] = useState<SubmitterRelation>('father');
   const [gender, setGender] = useState<'groom' | 'bride'>('groom');
   const [candidateName, setCandidateName] = useState('');
-  const [dobOrAge, setDobOrAge] = useState('');
+  const [dobIso, setDobIso] = useState('');
   const [height, setHeight] = useState('');
   const [complexion, setComplexion] = useState('गोरा');
   const [education, setEducation] = useState('');
@@ -51,12 +53,26 @@ export function RegistrationFormPanel({
   const [mamaGotra, setMamaGotra] = useState('');
   const [fatherName, setFatherName] = useState('');
   const [motherName, setMotherName] = useState('');
-  const [cityState, setCityState] = useState('');
+  const [selectedState, setSelectedState] = useState('मध्य प्रदेश');
+  const [selectedDistrict, setSelectedDistrict] = useState('बुरहानपुर (Burhanpur)');
+  const [customDistrict, setCustomDistrict] = useState('');
+  const [fullAddress, setFullAddress] = useState('');
   const [contactPhone, setContactPhone] = useState('');
+  const [contactPhone2, setContactPhone2] = useState('');
   const [about, setAbout] = useState('');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [photoMissingError, setPhotoMissingError] = useState(false);
+
+  const activeStateObj = useMemo(
+    () => INDIA_STATES_DISTRICTS.find((s) => s.stateHi === selectedState),
+    [selectedState]
+  );
+  const stateDistricts = activeStateObj?.districts ?? [];
+  const effectiveDistrict =
+    stateDistricts.length === 0 || selectedDistrict === '__OTHER__'
+      ? customDistrict.trim()
+      : selectedDistrict;
 
   // Meritorious student state
   const [studentName, setStudentName] = useState('');
@@ -191,6 +207,16 @@ export function RegistrationFormPanel({
               : undefined
           );
         }
+        const formattedDob = dobIso.includes('-')
+          ? dobIso.split('-').reverse().join('/')
+          : dobIso.trim();
+        const combinedCityState = [fullAddress.trim(), effectiveDistrict, selectedState.trim()]
+          .filter(Boolean)
+          .join(', ');
+        const combinedPhones = contactPhone2.trim()
+          ? `${contactPhone.trim()}, ${contactPhone2.trim()}`
+          : contactPhone.trim();
+
         const res = await submitKarmaForm({
           formType,
           submittedByUid: effectiveUid,
@@ -200,7 +226,7 @@ export function RegistrationFormPanel({
             submittedByRelation: relation,
             gender,
             candidateName: candidateName.trim(),
-            dobOrAge: dobOrAge.trim(),
+            dobOrAge: formattedDob,
             height: height.trim(),
             complexion: complexion.trim() || undefined,
             education: education.trim(),
@@ -210,15 +236,15 @@ export function RegistrationFormPanel({
             mamaGotra: mamaGotra.trim() || undefined,
             fatherName: fatherName.trim(),
             motherName: motherName.trim() || '—',
-            cityState: cityState.trim(),
-            contactPhone: contactPhone.trim(),
+            cityState: combinedCityState,
+            contactPhone: combinedPhones,
             about: about.trim(),
             photoUrl,
           },
         });
         setSuccessRef(res.refCode);
         setCandidateName('');
-        setDobOrAge('');
+        setDobIso('');
         setEducation('');
         setOccupation('');
         setMonthlyIncome('');
@@ -226,8 +252,10 @@ export function RegistrationFormPanel({
         setMamaGotra('');
         setFatherName('');
         setMotherName('');
-        setCityState('');
+        setFullAddress('');
+        setCustomDistrict('');
         setContactPhone('');
+        setContactPhone2('');
         setAbout('');
         handlePhotoChange(null);
       } else if (formType === 'meritorious_student') {
@@ -515,14 +543,31 @@ export function RegistrationFormPanel({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'जन्मतिथि (केवल दिनांक) *' : 'Date of Birth *'}
+                  {lang === 'hi' ? 'जन्मतिथि (कैलेंडर से चुनें) *' : 'Date of Birth (Calendar) *'}
                 </label>
                 <input
                   required
-                  value={dobOrAge}
-                  onChange={(e) => setDobOrAge(e.target.value)}
-                  placeholder={lang === 'hi' ? 'उदा. 12/04/2001' : 'e.g. 12/04/2001'}
-                  className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+                  type="date"
+                  value={dobIso}
+                  min="1975-01-01"
+                  max={new Date().toISOString().split('T')[0]}
+                  onClick={(e) => {
+                    try {
+                      e.currentTarget.showPicker?.();
+                    } catch {
+                      // Ignore if browser blocks programmatic showPicker
+                    }
+                  }}
+                  onFocus={(e) => {
+                    try {
+                      e.currentTarget.showPicker?.();
+                    } catch {
+                      // Ignore if browser blocks programmatic showPicker
+                    }
+                  }}
+                  onKeyDown={(e) => e.preventDefault()}
+                  onChange={(e) => setDobIso(e.target.value)}
+                  className="min-h-11 w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
                 />
               </div>
               <div>
@@ -627,24 +672,111 @@ export function RegistrationFormPanel({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'शहर, जिला व राज्य *' : 'City, District & State *'}
+                  {lang === 'hi' ? 'राज्य (State) *' : 'State *'}
+                </label>
+                <select
+                  required
+                  value={selectedState}
+                  onChange={(e) => {
+                    const nextState = e.target.value;
+                    setSelectedState(nextState);
+                    const found = INDIA_STATES_DISTRICTS.find((s) => s.stateHi === nextState);
+                    setSelectedDistrict(found?.districts[0] || '__OTHER__');
+                    setCustomDistrict('');
+                  }}
+                  className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
+                >
+                  {INDIA_STATES_DISTRICTS.map((st) => (
+                    <option key={st.stateHi} value={st.stateHi}>
+                      {lang === 'hi' ? `${st.stateHi} (${st.stateEn})` : st.stateEn}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  {lang === 'hi' ? 'जिला (District) *' : 'District *'}
+                </label>
+                {stateDistricts.length > 0 ? (
+                  <select
+                    required
+                    value={selectedDistrict}
+                    onChange={(e) => setSelectedDistrict(e.target.value)}
+                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
+                  >
+                    {stateDistricts.map((dist) => (
+                      <option key={dist} value={dist}>
+                        {dist}
+                      </option>
+                    ))}
+                    <option value="__OTHER__">
+                      {lang === 'hi' ? 'अन्य जिला (स्वयं लिखें)' : 'Other District (Type)'}
+                    </option>
+                  </select>
+                ) : (
+                  <input
+                    required
+                    value={customDistrict}
+                    onChange={(e) => setCustomDistrict(e.target.value)}
+                    placeholder={lang === 'hi' ? 'जिले का नाम लिखें' : 'Enter district name'}
+                    className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+                  />
+                )}
+              </div>
+              {(stateDistricts.length > 0 && selectedDistrict === '__OTHER__') && (
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    {lang === 'hi' ? 'अन्य जिले का नाम *' : 'Other District Name *'}
+                  </label>
+                  <input
+                    required
+                    value={customDistrict}
+                    onChange={(e) => setCustomDistrict(e.target.value)}
+                    placeholder={lang === 'hi' ? 'अपने जिले का नाम लिखें' : 'Enter district'}
+                    className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+                  />
+                </div>
+              )}
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  {lang === 'hi' ? 'पूरा पता (शहर / गाँव / वार्ड / मकान नं.) *' : 'Complete Address (City / Village / Ward) *'}
                 </label>
                 <input
                   required
-                  value={cityState}
-                  onChange={(e) => setCityState(e.target.value)}
+                  value={fullAddress}
+                  onChange={(e) => setFullAddress(e.target.value)}
+                  placeholder={lang === 'hi' ? 'जैसे: सावतामाली वार्ड, शाहपुर' : 'e.g. Ward No. 9, Shahpur'}
                   className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'अभिभावक संपर्क मोबाइल नंबर *' : 'Guardian Mobile Number *'}
+                  {lang === 'hi' ? 'अभिभावक संपर्क मोबाइल नंबर 1 *' : 'Guardian Mobile Number 1 *'}
                 </label>
                 <input
                   required
                   type="tel"
+                  inputMode="numeric"
+                  maxLength={15}
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
+                  placeholder={lang === 'hi' ? '10 अंकों का मोबाइल नंबर (अनिवार्य)' : 'Primary mobile number'}
+                  className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  {lang === 'hi'
+                    ? 'अभिभावक संपर्क मोबाइल नंबर 2 (वैकल्पिक)'
+                    : 'Guardian Mobile Number 2 (Optional)'}
+                </label>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={15}
+                  value={contactPhone2}
+                  onChange={(e) => setContactPhone2(e.target.value)}
+                  placeholder={lang === 'hi' ? 'अतिरिक्त नंबर (वैकल्पिक)' : 'Alternate number (optional)'}
                   className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
                 />
               </div>
@@ -910,6 +1042,24 @@ export function RegistrationFormPanel({
               />
             </div>
           </>
+        )}
+
+        {isStagingReadOnly && (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-950">
+            {lang === 'hi'
+              ? 'नोट: यह /testing/ (Staging Read-Only) सैंडबॉक्स है — यहाँ नया डेटा लाइव डेटाबेस में सेव नहीं होता। लाइव सबमिशन के लिए मुख्य वेबसाइट (suryapunj.org) का उपयोग करें।'
+              : 'Note: /testing/ runs in Read-Only Staging mode. Live submissions are enabled on main production (suryapunj.org).'}
+          </div>
+        )}
+
+        {submitError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-2xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-900"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+            <span>{submitError}</span>
+          </div>
         )}
 
         <button
