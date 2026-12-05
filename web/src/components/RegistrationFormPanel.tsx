@@ -31,7 +31,7 @@ export function RegistrationFormPanel({
   requirePhotoForMatrimonial = true,
 }: RegistrationFormPanelProps) {
   const { lang, t } = useLanguage();
-  const { user } = useAuth();
+  const { user, isMasterAdmin } = useAuth();
   const [formType, setFormType] = useState<SubmissionType>(initialType);
   const [submitting, setSubmitting] = useState(false);
   const [successRef, setSuccessRef] = useState<string | null>(null);
@@ -157,7 +157,7 @@ export function RegistrationFormPanel({
       return;
     }
 
-    if (formType === 'matrimonial' && requirePhotoForMatrimonial && !photoFile) {
+    if (formType === 'matrimonial' && requirePhotoForMatrimonial && !isMasterAdmin && !photoFile) {
       setPhotoMissingError(true);
       setSubmitError(
         lang === 'hi'
@@ -187,7 +187,7 @@ export function RegistrationFormPanel({
           photoUrl = await uploadPublicOrUserRegistrationMedia(
             photoFile,
             user
-              ? `karma/uploads/${user.uid}/biodata/${Date.now()}_${photoFile.name}`
+              ? `karma/uploads/${user.uid}/biodata/${Date.now()}_${photoFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
               : undefined
           );
         }
@@ -236,7 +236,7 @@ export function RegistrationFormPanel({
           marksheetUrl = await uploadPublicOrUserRegistrationMedia(
             marksheetFile,
             user
-              ? `karma/uploads/${user.uid}/marksheet/${Date.now()}_${marksheetFile.name}`
+              ? `karma/uploads/${user.uid}/marksheet/${Date.now()}_${marksheetFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
               : undefined
           );
         }

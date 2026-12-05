@@ -276,9 +276,18 @@ async function compressImageToDataUrl(file: File, maxLen = 330_000): Promise<str
 export async function fileToUploadUrl(file: File, storagePath: string): Promise<string> {
   assertStagingWritable('fileToUploadUrl');
   if (isFirebaseConfigured && hasStorageBucket && storage) {
-    const storageRef = ref(storage, storagePath);
-    await uploadBytes(storageRef, file);
-    return await getDownloadURL(storageRef);
+    try {
+      const storageRef = ref(storage, storagePath);
+      await uploadBytes(storageRef, file, {
+        contentType: file.type || 'application/octet-stream',
+      });
+      return await getDownloadURL(storageRef);
+    } catch (err) {
+      if (file.type.startsWith('image/')) {
+        return await compressImageToDataUrl(file);
+      }
+      throw err;
+    }
   }
   assertDemoFallbackAllowed('fileToUploadUrl');
   if (file.type.startsWith('image/')) {
@@ -301,9 +310,18 @@ export async function uploadPublicOrUserRegistrationMedia(
 ): Promise<string> {
   assertStagingWritable('uploadPublicOrUserRegistrationMedia');
   if (auth?.currentUser && isFirebaseConfigured && hasStorageBucket && storage && storagePath) {
-    const storageRef = ref(storage, storagePath);
-    await uploadBytes(storageRef, file);
-    return await getDownloadURL(storageRef);
+    try {
+      const storageRef = ref(storage, storagePath);
+      await uploadBytes(storageRef, file, {
+        contentType: file.type || 'image/jpeg',
+      });
+      return await getDownloadURL(storageRef);
+    } catch (err) {
+      if (file.type.startsWith('image/')) {
+        return await compressImageToDataUrl(file);
+      }
+      throw err;
+    }
   }
   if (file.type.startsWith('image/')) {
     return await compressImageToDataUrl(file);
