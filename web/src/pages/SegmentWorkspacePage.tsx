@@ -2,6 +2,7 @@ import { BadgeCheck, Building2, Calendar, ExternalLink, MapPin, ShieldCheck } fr
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppResponsiveShell } from '../components/AppResponsiveShell';
+import { MothersLapProfileView } from '../components/mothersLap/MothersLapProfileView';
 import { SeaProfileView } from '../components/sea/SeaProfileView';
 import { PROJECT_FOUNDATIONS, PROJECT_IDS } from '../config/projects';
 import { useAuth } from '../context/AuthContext';
@@ -156,6 +157,17 @@ export function SegmentWorkspacePage() {
         {/* Dedicated 18-Section Academy Public Profile & Editor Mode for SEA */}
         {segmentId === PROJECT_IDS.SEA && (
           <SeaProfileView
+            onScrollToWorkspace={() => {
+              document
+                .getElementById('sea-workspace-notices')
+                ?.scrollIntoView({ behavior: 'smooth' });
+            }}
+          />
+        )}
+
+        {/* Dedicated Interactive Play-School Public Profile & Editor Mode for Mother's Lap */}
+        {segmentId === PROJECT_IDS.MOTHERS_LAP && (
+          <MothersLapProfileView
             onScrollToWorkspace={() => {
               document
                 .getElementById('sea-workspace-notices')

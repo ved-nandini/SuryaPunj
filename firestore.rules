@@ -1219,5 +1219,32 @@ service cloud.firestore {
     match /seaDraftSections/{sectionId} {
       allow get, list, create, update, delete: if isValidId(sectionId) && isMasterAdmin();
     }
+
+    // 15. Mother's Lap International School Public Profile CMS — Isolated Draft / Publish / Audit
+    match /mothersLapPublishedMeta/{docId} {
+      allow get, list: if isValidId(docId);
+      allow create, update, delete: if isValidId(docId) && isMasterAdmin();
+    }
+
+    match /mothersLapPublishedSections/{sectionId} {
+      allow get, list: if isValidId(sectionId);
+      allow create, update, delete: if isValidId(sectionId) && isMasterAdmin();
+    }
+
+    match /mothersLapDraftMeta/{docId} {
+      allow get, list, create, update, delete: if isValidId(docId) && isMasterAdmin();
+    }
+
+    match /mothersLapDraftSections/{sectionId} {
+      allow get, list, create, update, delete: if isValidId(sectionId) && isMasterAdmin();
+    }
+
+    match /mothersLapAuditLogs/{logId} {
+      allow get, list: if isValidId(logId) && isProjectAdmin('mothers-lap');
+      allow create: if isValidId(logId) &&
+        isMasterAdmin() &&
+        request.resource.data.actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
   }
 }

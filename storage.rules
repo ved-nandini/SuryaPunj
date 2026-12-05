@@ -37,6 +37,16 @@ service firebase.storage {
       );
     }
 
+    // Mother's Lap International School CMS Media — Public read, Master Admin write/delete only
+    match /mothers-lap/media/{sectionId}/{fileName} {
+      allow read: if true;
+      allow write: if isMasterAdmin() && (
+        request.resource == null ||
+        (request.resource.size < 10 * 1024 * 1024 &&
+         request.resource.contentType.matches('image/.*'))
+      );
+    }
+
     function isAdmin() {
       return isMasterAdmin() || (
         isSignedIn() &&

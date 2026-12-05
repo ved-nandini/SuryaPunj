@@ -79,7 +79,7 @@ export const OTHER_SEGMENTS: OrganizationSegment[] = [
   {
     id: 'mothers-lap',
     order: 2,
-    clickable: false,
+    clickable: true,
     logo: mothersLapLogo,
     nameHi: 'मदर्स लैप इंटरनेशनल स्कूल',
     nameEn: "Mother's Lap International School",
