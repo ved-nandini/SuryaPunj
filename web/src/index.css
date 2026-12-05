@@ -3,6 +3,7 @@
 @layer base {
   :root {
     --font-sans: "Noto Sans Devanagari", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    --font-display: "Tiro Devanagari Hindi", "Noto Sans Devanagari", Georgia, serif;
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --safe-top: env(safe-area-inset-top, 0px);
   }
@@ -16,7 +17,20 @@
   body {
     min-height: 100dvh;
     background-color: #fffaf2;
+    line-height: 1.65;
+    text-align: start;
   }
+}
+
+.font-display-hi {
+  font-family: var(--font-display);
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.prose-hi {
+  line-height: 1.85;
+  text-wrap: pretty;
 }
 
 /* Native <dialog> accessibility & scroll containment per modern-web-guidance */

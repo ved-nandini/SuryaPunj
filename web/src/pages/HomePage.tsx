@@ -5,20 +5,15 @@ import {
   ExternalLink,
   Lock,
   MapPin,
-  Phone,
   Sparkles,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AppResponsiveShell } from '../components/AppResponsiveShell';
+import { SansthaAboutView } from '../components/sanstha/SansthaAboutView';
 import { getStaffAdminLandingRoute, useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import {
-  KARMA_SEGMENT,
-  OTHER_SEGMENTS,
-  PRIMARY_SANSTHA,
-  SANSTHA_ABOUT_DATA,
-} from '../data/organizations';
+import { KARMA_SEGMENT, OTHER_SEGMENTS } from '../data/organizations';
 
 export function HomePage() {
   const { lang, t } = useLanguage();
@@ -67,122 +62,12 @@ export function HomePage() {
         )}
 
         {!showPrakalp ? (
-          /* VIEW 1 (DEFAULT): SANSTHA INFORMATION ONLY */
-          <div className="space-y-5">
-            <section className="relative overflow-hidden rounded-3xl border border-amber-200 bg-white p-5 shadow-md sm:p-7">
-              <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-amber-100/70 blur-2xl" />
-              <div className="pointer-events-none absolute -bottom-12 -left-12 h-36 w-36 rounded-full bg-orange-100/60 blur-2xl" />
-
-              <div className="relative flex flex-col items-center text-center">
-                <div className="mb-3 rounded-full border-4 border-amber-100 bg-white p-1.5 shadow-lg">
-                  <img
-                    src={PRIMARY_SANSTHA.logo}
-                    alt={PRIMARY_SANSTHA.nameEn}
-                    className="h-24 w-24 rounded-full object-contain sm:h-28 sm:w-28"
-                  />
-                </div>
-
-                <span className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-0.5 text-[11px] font-bold text-amber-900">
-                  <Sparkles className="h-3 w-3 text-amber-600" />
-                  {t.homeSubtitle}
-                </span>
-
-                <h1 className="text-lg font-extrabold leading-snug text-red-900 sm:text-2xl">
-                  {lang === 'hi' ? PRIMARY_SANSTHA.nameHi : PRIMARY_SANSTHA.nameEn}
-                </h1>
-                <p className="mt-1 text-xs font-medium text-amber-800 sm:text-sm">
-                  {lang === 'hi' ? PRIMARY_SANSTHA.mottoHi : PRIMARY_SANSTHA.mottoEn}
-                </p>
-
-                {/* 4 Core Values Strip */}
-                <div className="mt-4 grid w-full max-w-md grid-cols-4 gap-2 border-t border-amber-100 pt-4">
-                  {PRIMARY_SANSTHA.values.map((v) => (
-                    <div key={v.id} className="flex flex-col items-center gap-1">
-                      <img
-                        src={v.icon}
-                        alt={lang === 'hi' ? v.labelHi : v.labelEn}
-                        className="h-11 w-11 object-contain sm:h-12 sm:w-12"
-                      />
-                      {lang === 'en' && (
-                        <span className="text-[11px] font-bold text-slate-700">{v.labelEn}</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            {/* Sanstha Overview & Leadership / Contact Information */}
-            <section className="rounded-3xl border border-amber-200 bg-white p-5 shadow-sm sm:p-6">
-              <h2 className="text-base font-extrabold text-red-900 sm:text-lg">
-                {lang === 'hi' ? 'संस्था का परिचय एवं उद्देश्य' : 'About the Institution & Mission'}
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-slate-700">
-                {lang === 'hi'
-                  ? 'जयतु सूर्य पुंज जन कल्याण बहुआयामी संस्था, शाहपुर (जिला बुरहानपुर, म.प्र.) शिक्षा, संस्कार, गौ-सेवा, कृषि, उद्यमशीलता और सामाजिक एकता के विभिन्न प्रकल्पों के माध्यम से समाज के सर्वांगीण उत्थान हेतु समर्पित बहुआयामी संस्था है।'
-                  : 'Jayatu Surya Punj Jan Kalyan Bahu Aayami Sanstha, Shahpur (Dist. Burhanpur, M.P.) is dedicated to holistic community upliftment through education, cultural values, cow welfare, agriculture, enterprise, and social unity.'}
-              </p>
-
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-4">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
-                    {lang === 'hi' ? SANSTHA_ABOUT_DATA.designationHi : SANSTHA_ABOUT_DATA.designationEn}
-                  </p>
-                  <p className="mt-1 text-sm font-extrabold text-slate-900">
-                    {lang === 'hi' ? SANSTHA_ABOUT_DATA.founderNameHi : SANSTHA_ABOUT_DATA.founderNameEn}
-                  </p>
-                  <div className="mt-2.5 flex flex-wrap gap-2">
-                    {SANSTHA_ABOUT_DATA.phones.map((phone) => (
-                      <a
-                        key={phone}
-                        href={`tel:${phone.replace(/\s+/g, '')}`}
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-amber-200 bg-white px-3.5 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100"
-                      >
-                        <Phone className="h-3 w-3 text-amber-700" />
-                        <span>{phone}</span>
-                      </a>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-4">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
-                    {lang === 'hi' ? 'संस्था कार्यालय पते' : 'Institutional Addresses'}
-                  </p>
-                  <ul className="mt-1.5 space-y-1.5 text-xs leading-relaxed text-slate-700">
-                    {SANSTHA_ABOUT_DATA.addresses.map((addr) => (
-                      <li key={addr} className="flex items-start gap-1.5">
-                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
-                        <span>{addr}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            </section>
-
-            {/* Positive Institutional Quote Footer */}
-            <footer className="rounded-3xl border border-amber-200 bg-gradient-to-r from-amber-50 via-white to-orange-50 px-5 py-4 text-center shadow-xs">
-              <p className="text-xs font-bold leading-relaxed text-red-900 sm:text-sm">
-                {lang === 'hi' ? PRIMARY_SANSTHA.positiveQuoteHi : PRIMARY_SANSTHA.positiveQuoteEn}
-              </p>
-              <p className="mt-1 text-[11px] font-semibold text-amber-800">
-                {lang === 'hi' ? PRIMARY_SANSTHA.nameHi : PRIMARY_SANSTHA.nameEn}
-              </p>
-            </footer>
-
-            {/* Bottom Button to Open All Prakalp */}
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={openPrakalpView}
-                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-600 via-orange-600 to-red-800 px-6 py-3.5 text-sm font-extrabold text-white shadow-lg transition hover:opacity-95 active:scale-[0.99] sm:text-base"
-              >
-                <span>{lang === 'hi' ? 'सभी प्रकल्प देखें' : 'View All Prakalp'}</span>
-                <ChevronRight className="h-5 w-5" />
-              </button>
-            </div>
-          </div>
+          /* VIEW 1 (DEFAULT): FULL INSTITUTIONAL ABOUT EXPERIENCE (SECTIONS A-K) */
+          <SansthaAboutView
+            onOpenAllPrakalp={openPrakalpView}
+            onOpenKarma={handleOpenKarma}
+            onOpenSegment={handleOpenSegment}
+          />
         ) : (
           /* VIEW 2: ALL PRAKALP / INITIATIVES */
           <div className="space-y-5">

@@ -8,8 +8,22 @@ service firebase.storage {
     function isMasterAdmin() {
       return isSignedIn() && (
         (request.auth.token.email_verified == true &&
-         request.auth.token.email in ['suryapunj.official@gmail.com', 'riturajtomarorchha@gmail.com']) ||
-        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'master_admin'
+         request.auth.token.email in [
+           'suryapunj.official@gmail.com',
+           'riturajtomarorchha@gmail.com',
+           'breakingnewswala.com@gmail.com'
+         ]) ||
+        firestore.get(/databases/ai-studio-android-suryapun-27cb0042-77b2-435b-9ec8-049148b7688d/documents/users/$(request.auth.uid)).data.role == 'master_admin'
+      );
+    }
+
+    // Main Organization (Sanstha) CMS Media — Public read, Master Admin write/delete only
+    match /sanstha/media/{sectionId}/{fileName} {
+      allow read: if true;
+      allow write: if isMasterAdmin() && (
+        request.resource == null ||
+        (request.resource.size < 10 * 1024 * 1024 &&
+         request.resource.contentType.matches('image/.*'))
       );
     }
 

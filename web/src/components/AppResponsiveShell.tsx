@@ -130,9 +130,7 @@ export function AppResponsiveShell({
       ];
     }
 
-    const homeItems: NavItemConfig[] = [
-      { id: 'home', labelHi: 'होम', labelEn: 'Home', to: '/', end: true, icon: Home },
-    ];
+    const homeItems: NavItemConfig[] = [];
     if (canOpenAdmin) {
       homeItems.push({
         id: 'admin',

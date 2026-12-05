@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Clock,
   Crown,
+  Edit3,
   ExternalLink,
   Home,
   LayoutGrid,
@@ -21,6 +22,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { InlineAdminPanel } from '../components/InlineAdminPanel';
 import { getStaffAdminLandingRoute, useAuth } from '../context/AuthContext';
+import { useEditorMode } from '../context/EditorModeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { KARMA_SEGMENT, OTHER_SEGMENTS } from '../data/organizations';
 import { isStagingReadOnly } from '../lib/firebase';
@@ -57,6 +59,13 @@ function getSegmentRoute(segmentId: string): string {
 
 export function ProfilePage() {
   const { lang, t } = useLanguage();
+  const {
+    canUseEditorMode,
+    editorMode,
+    setEditorMode,
+    hasDirtyChanges,
+    publishedBundle,
+  } = useEditorMode();
   const {
     user,
     realIsMasterAdmin,
@@ -289,6 +298,109 @@ export function ProfilePage() {
           </div>
         )}
       </section>
+
+      {/* Master Admin ONLY: Website Editor Mode Control */}
+      {canUseEditorMode && (
+        <section
+          data-testid="master-editor-mode-card"
+          className={`rounded-3xl border-2 p-5 shadow-sm transition ${
+            editorMode
+              ? 'border-amber-500 bg-gradient-to-br from-amber-50 via-white to-orange-50'
+              : 'border-amber-200 bg-white'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-red-900 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-100">
+                  <Edit3 className="h-3 w-3" />
+                  <span>Master Admin CMS</span>
+                </span>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                    editorMode
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {editorMode
+                    ? lang === 'hi'
+                      ? 'एडिटर मोड: चालू (ON)'
+                      : 'Editor Mode: ON'
+                    : lang === 'hi'
+                      ? 'एडिटर मोड: बंद (OFF)'
+                      : 'Editor Mode: OFF'}
+                </span>
+                {hasDirtyChanges && (
+                  <span className="inline-flex items-center rounded-full bg-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-950">
+                    {lang === 'hi' ? 'अप्रकाशित ड्राफ्ट उपलब्ध' : 'Unpublished Draft'}
+                  </span>
+                )}
+              </div>
+              <h2 className="mt-2 text-sm font-extrabold text-slate-900 sm:text-base">
+                {lang === 'hi'
+                  ? 'मुख्य संस्था वेबसाइट एडिटर मोड (Website Editor Mode)'
+                  : 'Main Organization Website Editor Mode'}
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                {lang === 'hi'
+                  ? `संस्था परिचय पृष्ठ (संस्करण v${publishedBundle.meta.version}) के अनुभाग संपादित करने, वास्तविक कार्यक्रम फोटो अपलोड/व्यवस्थित करने और ड्राफ्ट पूर्वावलोकन के लिए एडिटर मोड चालू करें।`
+                  : `Turn ON Editor Mode to edit institutional About sections (v${publishedBundle.meta.version}), upload/reorder verified event photos, and preview drafts before publishing.`}
+              </p>
+              {isStagingReadOnly && (
+                <p className="mt-1.5 text-[11px] font-semibold text-amber-800">
+                  {lang === 'hi'
+                    ? 'स्टेजिंग सैंडबॉक्स: स्थानीय ड्राफ्ट व प्रीव्यू सक्रिय हैं; लाइव Firebase प्रकाशन सुरक्षित रूप से लॉक है।'
+                    : 'Staging sandbox: local draft & preview work safely; remote Firebase publish is locked.'}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                data-testid="master-editor-mode-toggle"
+                aria-pressed={editorMode}
+                onClick={() => setEditorMode(!editorMode)}
+                className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold shadow-sm transition ${
+                  editorMode
+                    ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                    : 'border border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                }`}
+              >
+                <Edit3 className="h-4 w-4" />
+                <span>
+                  {editorMode
+                    ? lang === 'hi'
+                      ? 'एडिटर मोड बंद करें (OFF)'
+                      : 'Turn OFF Editor Mode'
+                    : lang === 'hi'
+                      ? 'एडिटर मोड चालू करें (ON)'
+                      : 'Turn ON Editor Mode'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-sanstha-about-editor-btn"
+                onClick={() => navigate('/about')}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-red-900 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-red-950"
+              >
+                <span>
+                  {editorMode
+                    ? lang === 'hi'
+                      ? 'संपादनीय संस्था पृष्ठ खोलें'
+                      : 'Open Editable About Page'
+                    : lang === 'hi'
+                      ? 'संस्था परिचय पृष्ठ देखें'
+                      : 'View Sanstha About Page'}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Tier 1/2/3: Segment & Prakalp Switcher (STRICTLY for Master Admin, Admin, Staff) */}
       {isStaffOrAdmin ? (

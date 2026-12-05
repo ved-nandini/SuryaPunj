@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from
 import { AuthGateModal } from './components/AuthGateModal';
 import { UserOnboardingModal } from './components/UserOnboardingModal';
 import { AuthProvider, getStaffAdminLandingRoute, useAuth } from './context/AuthContext';
+import { EditorModeProvider, useEditorMode } from './context/EditorModeContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { HomePage } from './pages/HomePage';
 
@@ -44,6 +45,7 @@ function RouteLoadingFallback() {
 
 function RoleAutoRouter() {
   const { user, loading, isStaffOrAdmin } = useAuth();
+  const { editorMode } = useEditorMode();
   const location = useLocation();
   const navigate = useNavigate();
   const autoRoutedUidRef = useRef<string | null>(null);
@@ -53,14 +55,14 @@ function RoleAutoRouter() {
       if (!user) autoRoutedUidRef.current = null;
       return;
     }
-    if (!isStaffOrAdmin) return;
+    if (!isStaffOrAdmin || editorMode) return;
     if (autoRoutedUidRef.current === user.uid) return;
     autoRoutedUidRef.current = user.uid;
 
     if (location.pathname === '/') {
       navigate(getStaffAdminLandingRoute(user), { replace: true });
     }
-  }, [loading, user, isStaffOrAdmin, location.pathname, navigate]);
+  }, [loading, user, isStaffOrAdmin, editorMode, location.pathname, navigate]);
 
   return null;
 }
@@ -70,9 +72,11 @@ export function App() {
   return (
     <LanguageProvider>
       <AuthProvider>
-        <BrowserRouter basename={basename}>
-          <AppRoutesOrConfigError />
-        </BrowserRouter>
+        <EditorModeProvider>
+          <BrowserRouter basename={basename}>
+            <AppRoutesOrConfigError />
+          </BrowserRouter>
+        </EditorModeProvider>
       </AuthProvider>
     </LanguageProvider>
   );
@@ -111,6 +115,7 @@ function AppRoutesOrConfigError() {
       <Suspense fallback={<RouteLoadingFallback />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
+          <Route path="/about" element={<HomePage />} />
           <Route path="/register" element={<PublicRegisterPage />} />
           <Route path="/signup" element={<Navigate to="/register" replace />} />
 

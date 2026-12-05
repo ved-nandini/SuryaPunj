@@ -1170,5 +1170,32 @@ service cloud.firestore {
       allow get, list: if isValidId(uid) && isMasterAdmin();
       allow write: if false;
     }
+
+    // 13. Main Organization (Sanstha) Institutional CMS — Draft / Publish / Audit Isolation
+    match /sansthaPublishedMeta/{docId} {
+      allow get, list: if isValidId(docId);
+      allow create, update, delete: if isValidId(docId) && isMasterAdmin();
+    }
+
+    match /sansthaPublishedSections/{sectionId} {
+      allow get, list: if isValidId(sectionId);
+      allow create, update, delete: if isValidId(sectionId) && isMasterAdmin();
+    }
+
+    match /sansthaDraftMeta/{docId} {
+      allow get, list, create, update, delete: if isValidId(docId) && isMasterAdmin();
+    }
+
+    match /sansthaDraftSections/{sectionId} {
+      allow get, list, create, update, delete: if isValidId(sectionId) && isMasterAdmin();
+    }
+
+    match /sansthaAuditLogs/{logId} {
+      allow get, list: if isValidId(logId) && isMasterAdmin();
+      allow create: if isValidId(logId) &&
+        isMasterAdmin() &&
+        request.resource.data.actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
   }
 }

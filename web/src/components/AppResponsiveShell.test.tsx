@@ -86,9 +86,10 @@ describe('Systematic Responsive Navigation & Role Profile Boundaries', () => {
     renderWithProviders('/');
 
     const desktopLinks = within(screen.getByTestId('desktop-primary-nav'))
-      .getAllByRole('link')
+      .queryAllByRole('link')
       .map((el) => el.textContent?.trim());
     expect(new Set(desktopLinks).size).toBe(desktopLinks.length);
+    expect(desktopLinks).not.toContain('होम');
 
     const viewPrakalpBtn = screen.getByRole('button', {
       name: /सभी प्रकल्प देखें|View All Prakalp/i,
