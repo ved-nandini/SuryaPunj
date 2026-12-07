@@ -873,7 +873,10 @@ export function KarmaDirectoryPage() {
             try {
               const dataUrl = await toJpeg(cardPosterExportRef.current, {
                 quality: 0.96,
-                pixelRatio: 2,
+                pixelRatio: 3,
+                width: 600,
+                height: 750,
+                style: { margin: '0', transform: 'none' },
                 cacheBust: true,
               });
               const a = document.createElement('a');
@@ -960,35 +963,38 @@ export function KarmaDirectoryPage() {
                 <div className="pointer-events-none fixed -left-[9999px] top-0">
                   <div
                     ref={cardPosterExportRef}
-                    className={`flex h-[750px] w-[600px] flex-col justify-between overflow-hidden p-5 ${
+                    style={{ fontFamily: "'Noto Sans Devanagari', sans-serif" }}
+                    className={`flex h-[750px] w-[600px] flex-col justify-between overflow-hidden p-4 ${
                       isGroom
-                        ? 'bg-gradient-to-br from-[#eef5ff] via-[#e2edff] to-[#d6e7ff]'
-                        : 'bg-gradient-to-br from-[#fff1f5] via-[#fde3ec] to-[#fbd5e3]'
+                        ? 'bg-gradient-to-br from-[#eef5ff] via-[#e4eeff] to-[#d9e8ff]'
+                        : 'bg-gradient-to-br from-[#fff3f6] via-[#fde6ed] to-[#fbd8e4]'
                     }`}
                   >
+                    {/* Top Highlighted Event Banner (No Overlap) */}
                     <div
-                      className={`flex items-center justify-between rounded-2xl border-b-2 border-amber-400 px-4 py-3 text-white shadow ${
+                      className={`rounded-2xl border-b-2 border-amber-400 px-4 py-2.5 text-white shadow ${
                         isGroom
-                          ? 'bg-gradient-to-r from-[#0b2c5d] to-[#174891]'
-                          : 'bg-gradient-to-r from-[#881337] to-[#be185d]'
+                          ? 'bg-gradient-to-r from-[#0b2c5d] via-[#174891] to-[#0b2c5d]'
+                          : 'bg-gradient-to-r from-[#7c1218] via-[#9f1239] to-[#7c1218]'
                       }`}
                     >
-                      <div>
-                        <p className="text-[10px] font-bold tracking-wider text-amber-300">
-                          क्षत्रिय राजपूत एकता सम्मेलन 2026 • सूर्यपुंज
-                        </p>
-                        <h2 className="text-lg font-black">
-                          {isGroom ? 'वर परिचय कार्ड' : 'वधू परिचय कार्ड'}
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="whitespace-nowrap text-[17px] font-black tracking-wide text-amber-300">
+                          क्षत्रिय राजपूत एकता सम्मेलन 2026
                         </h2>
+                        <span className="shrink-0 whitespace-nowrap rounded-lg border border-amber-300/60 bg-white/15 px-2.5 py-0.5 text-[11px] font-black text-white">
+                          {selectedProfile.refCode}
+                        </span>
                       </div>
-                      <span className="rounded-xl bg-white/15 px-3 py-1 text-xs font-black">
-                        {selectedProfile.refCode}
-                      </span>
+                      <p className="mt-0.5 text-xs font-extrabold text-white/95">
+                        {isGroom ? 'वर परिचय कार्ड (विवाह निर्देशिका)' : 'वधू परिचय कार्ड (विवाह निर्देशिका)'}
+                      </p>
                     </div>
 
-                    <div className="my-3 flex flex-1 flex-col justify-between rounded-2xl border-2 border-amber-400/80 bg-white/95 p-4 shadow-md">
+                    {/* Main Cream Card Body */}
+                    <div className="my-2.5 flex flex-1 flex-col justify-between rounded-2xl border-2 border-[#d4a353] bg-[#fffdf7] p-4 shadow-md">
                       <div className="flex items-center gap-4">
-                        <div className="h-[210px] w-[168px] shrink-0 overflow-hidden rounded-2xl border-2 border-amber-400 bg-slate-100 shadow-sm">
+                        <div className="h-[225px] w-[180px] shrink-0 overflow-hidden rounded-2xl border-2 border-[#c6933a] bg-[#fdf6e7] shadow-sm">
                           {photoSrc ? (
                             <img
                               src={photoSrc}
@@ -998,32 +1004,32 @@ export function KarmaDirectoryPage() {
                             />
                           ) : (
                             <div className="flex h-full w-full items-center justify-center text-slate-400">
-                              <User className="h-10 w-10" />
+                              <User className="h-12 w-12" />
                             </div>
                           )}
                         </div>
-                        <div className="min-w-0 flex-1 space-y-2">
+                        <div className="min-w-0 flex-1 space-y-1.5 leading-normal">
                           <div
-                            className={`rounded-xl px-3.5 py-2 text-white ${
-                              isGroom ? 'bg-[#0b2c5d]' : 'bg-rose-800'
+                            className={`rounded-xl px-3.5 py-2 text-white shadow-2xs ${
+                              isGroom ? 'bg-[#0b2c5d]' : 'bg-[#7c1218]'
                             }`}
                           >
-                            <h3 className="text-xl font-black leading-snug">{dispName}</h3>
+                            <h3 className="text-[19px] font-black leading-normal">{dispName}</h3>
                           </div>
                           {hasVal(mat.fatherName) && (
-                            <p className="text-sm font-bold text-slate-900">
+                            <p className="text-[13.5px] font-extrabold text-slate-950">
                               <span className="text-slate-600">पिता: </span>
                               {dispFather}
                             </p>
                           )}
                           {hasVal(mat.motherName) && (
-                            <p className="text-sm font-bold text-slate-900">
+                            <p className="text-[13px] font-bold text-slate-900">
                               <span className="text-slate-600">माता: </span>
                               {mat.motherName}
                             </p>
                           )}
                           {hasVal(mat.gotraOrKul) && (
-                            <p className="text-sm font-bold text-slate-900">
+                            <p className="text-[13px] font-bold text-slate-900">
                               <span className="text-slate-600">गोत्र: </span>
                               {mat.gotraOrKul}
                               {hasVal(mat.mamaGotra) ? ` (मामा: ${mat.mamaGotra})` : ''}
@@ -1032,7 +1038,7 @@ export function KarmaDirectoryPage() {
                         </div>
                       </div>
 
-                      <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-amber-200 pt-3 text-xs font-bold text-slate-900">
+                      <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-amber-200 pt-2.5 text-[12.5px] font-bold leading-normal text-slate-900">
                         {hasVal(mat.dobOrAge) && (
                           <div>
                             <span className="text-slate-600">जन्म तिथि: </span>
@@ -1067,21 +1073,30 @@ export function KarmaDirectoryPage() {
                       </div>
 
                       {hasVal(mat.contactPhone) && (
-                        <div className="mt-3 flex justify-center">
-                          <span
-                            className={`rounded-full px-5 py-1.5 text-sm font-black text-white shadow-xs ${
-                              isGroom ? 'bg-[#0b2c5d]' : 'bg-rose-800'
+                        <div className="mt-2.5 flex justify-center">
+                          <div
+                            className={`inline-flex items-center gap-2 rounded-full px-5 py-1.5 text-[13.5px] font-black text-white shadow-xs ${
+                              isGroom ? 'bg-[#0b2c5d]' : 'bg-[#7c1218]'
                             }`}
                           >
-                            अभिभावक संपर्क: {mat.contactPhone}
-                          </span>
+                            <span>अभिभावक संपर्क: {mat.contactPhone}</span>
+                          </div>
                         </div>
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] font-extrabold text-slate-700">
-                      <span>जयतु सूर्य पुंज जन कल्याण संस्था</span>
-                      <span>suryapunj.org</span>
+                    {/* Official Organizer & President Footer */}
+                    <div
+                      className={`rounded-xl border border-amber-400/70 px-3.5 py-2 text-center text-white shadow-xs ${
+                        isGroom ? 'bg-[#0b2c5d]' : 'bg-[#7c1218]'
+                      }`}
+                    >
+                      <p className="text-[11.5px] font-black text-amber-300">
+                        आयोजक: जयतु सूर्यपुंज जन-कल्याण बहुआयामी संस्था • अध्यक्ष: महेश सिंह चौहान
+                      </p>
+                      <p className="mt-0.5 text-[10.5px] font-bold text-white/95">
+                        संपर्क सूत्र: +91 94250 85379 | +91 93001 42171 | +91 98273 91061 • अधिक जानकारी के लिए: suryapunj.org
+                      </p>
                     </div>
                   </div>
                 </div>

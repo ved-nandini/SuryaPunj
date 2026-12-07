@@ -14,22 +14,28 @@ import {
   GraduationCap,
   ImagePlus,
   Loader2,
+  Lock,
   MapPin,
   Phone,
+  Search,
   Sliders,
   Square,
   Trash2,
+  Unlock,
   User,
   Users,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
-import { useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
 import {
   computeBiodataCompleteness,
   formatCandidateDisplayName,
   formatFatherDisplayName,
   isFieldMissingValue,
+  matchesBilingualSearch,
 } from '../lib/biodataCompleteness';
 import type { KarmaSubmission, Language } from '../types/models';
 
@@ -67,6 +73,16 @@ interface SafeZoneMargins {
   rightPct: number;
 }
 
+interface SavedBgAsset {
+  id: string;
+  name: string;
+  dataUrl: string;
+}
+
+const BG_LIBRARY_KEY = 'suryapunj_booklet_bg_library_v1';
+const BG_ACTIVE_KEY = 'suryapunj_booklet_bg_active_v1';
+const BG_LOCKED_KEY = 'suryapunj_booklet_bg_locked_v1';
+
 interface BookletPageChunk {
   pageNumber: number;
   gender: 'groom' | 'bride';
@@ -86,6 +102,13 @@ function chunkArray<T>(items: T[], size: number): T[][] {
     chunks.push(items.slice(i, i + size));
   }
   return chunks;
+}
+
+function extractSheetSerial(submission: KarmaSubmission): string {
+  const m = submission.matrimonial;
+  if (m?.serialNo?.trim()) return m.serialNo.trim();
+  const refMatch = submission.refCode.match(/\d+/);
+  return refMatch ? refMatch[0] : submission.refCode;
 }
 
 function RoyalHeritageBookletCard({
@@ -126,7 +149,7 @@ function RoyalHeritageBookletCard({
         icon: 'text-[#7c1218]',
       };
 
-  const serialLabel = m.serialNo?.trim() || submission.refCode.replace('JSP-', '');
+  const serialLabel = extractSheetSerial(submission);
 
   const dobPart = hasVal(m.dobOrAge) ? `जन्म: ${clean(m.dobOrAge)}` : '';
   const heightPart = hasVal(m.height) ? `कद: ${clean(m.height)}` : '';
@@ -137,51 +160,50 @@ function RoyalHeritageBookletCard({
 
   return (
     <div
-      className={`flex h-full items-center overflow-hidden rounded-xl border-[1.5px] shadow-xs ${
-        isEight ? 'gap-2 p-2' : isDense ? 'gap-2.5 p-2.5' : 'gap-3 p-3'
+      className={`flex h-full min-h-0 items-center overflow-hidden rounded-xl border-[1.5px] shadow-xs ${
+        isEight ? 'gap-2 px-2 py-1.5' : isDense ? 'gap-2.5 p-2.5' : 'gap-3 p-3'
       } ${theme.card}`}
     >
-      {/* Left: Exact 4:5 Portrait Photo inside Clean Outer Frame */}
-      <div
-        className={`aspect-[4/5] shrink-0 overflow-hidden rounded-xl border-2 shadow-2xs ${theme.photo} ${
-          isEight ? 'w-[90px]' : isDense ? 'w-[112px]' : 'w-[140px]'
-        }`}
-      >
-        {resolvedPhotoUrl ? (
-          <img
-            src={resolvedPhotoUrl}
-            alt={displayName}
-            crossOrigin="anonymous"
-            className="h-full w-full object-cover object-top"
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center text-amber-800/50">
-            <User className="h-7 w-7" />
-          </div>
-        )}
+      {/* Left Column: Exact 4:5 Photo + Serial Number Box Directly Below Photo */}
+      <div className="flex shrink-0 flex-col items-center gap-1">
+        <div
+          className={`aspect-[4/5] overflow-hidden rounded-xl border-2 shadow-2xs ${theme.photo} ${
+            isEight ? 'w-[86px]' : isDense ? 'w-[106px]' : 'w-[134px]'
+          }`}
+        >
+          {resolvedPhotoUrl ? (
+            <img
+              src={resolvedPhotoUrl}
+              alt={displayName}
+              crossOrigin="anonymous"
+              className="h-full w-full object-cover object-top"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-amber-800/50">
+              <User className="h-7 w-7" />
+            </div>
+          )}
+        </div>
+        <span
+          className={`inline-flex min-w-10 items-center justify-center rounded-md border px-1.5 py-0.5 text-[9.5px] font-black leading-none ${theme.serialBox}`}
+        >
+          क्र. {serialLabel}
+        </span>
       </div>
 
-      {/* Right: Unified Info List (Name + Square Serial Box at top, Contact at bottom of list) */}
+      {/* Right Column: Bigger Candidate Name + Balanced Info List */}
       <div
-        className={`flex min-w-0 flex-1 flex-col justify-center space-y-0.5 leading-snug text-slate-900 ${
+        className={`flex min-h-0 min-w-0 flex-1 flex-col justify-center space-y-0.5 leading-normal text-slate-900 ${
           isEight ? 'text-[9px]' : isDense ? 'text-[10px]' : 'text-[11.5px]'
         }`}
       >
-        {/* Top Row: Dark Bold Name + Square Serial Number Box in Corner */}
-        <div className="mb-0.5 flex items-start justify-between gap-1.5 border-b border-amber-300/60 pb-0.5">
-          <h4
-            className={`min-w-0 flex-1 truncate font-black tracking-wide ${theme.nameColor} ${
-              isEight ? 'text-[12px]' : isDense ? 'text-[13.5px]' : 'text-[15px]'
-            }`}
-          >
-            {displayName}
-          </h4>
-          <span
-            className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md border px-1 text-[9.5px] font-black ${theme.serialBox}`}
-          >
-            {serialLabel}
-          </span>
-        </div>
+        <h4
+          className={`mb-0.5 truncate border-b border-amber-300/60 pb-0.5 font-black leading-normal tracking-wide ${theme.nameColor} ${
+            isEight ? 'text-[13px]' : isDense ? 'text-[14.5px]' : 'text-[16.5px]'
+          }`}
+        >
+          {displayName}
+        </h4>
 
         {fields.father && hasVal(m.fatherName) && (
           <p
@@ -189,7 +211,7 @@ function RoyalHeritageBookletCard({
               isEight ? 'text-[9.8px]' : isDense ? 'text-[11px]' : 'text-[12.5px]'
             }`}
           >
-            <User className={`mt-0.5 h-3 w-3 shrink-0 ${theme.icon}`} />
+            <User className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
             <span className="line-clamp-1">
               <span className={theme.icon}>पिता:</span> {displayFather}
             </span>
@@ -197,7 +219,7 @@ function RoyalHeritageBookletCard({
         )}
         {fields.mother && hasVal(m.motherName) && (
           <p className="flex items-start gap-1">
-            <Users className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <Users className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
             <span className="line-clamp-1">
               <strong className={theme.icon}>माता:</strong> {clean(m.motherName)}
             </span>
@@ -205,7 +227,7 @@ function RoyalHeritageBookletCard({
         )}
         {fields.gotra && hasVal(m.gotraOrKul) && (
           <p className="flex items-start gap-1">
-            <MapPin className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <MapPin className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
             <span className="line-clamp-1">
               <strong className={theme.icon}>गोत्र:</strong> {clean(m.gotraOrKul)}
               {fields.mamaGotra && hasVal(m.mamaGotra) ? ` (${clean(m.mamaGotra)})` : ''}
@@ -222,7 +244,7 @@ function RoyalHeritageBookletCard({
         )}
         {fields.education && hasVal(m.education) && (
           <p className="flex items-start gap-1">
-            <GraduationCap className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <GraduationCap className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
             <span className="line-clamp-1">
               <strong className={theme.icon}>शिक्षा:</strong> {clean(m.education)}
             </span>
@@ -230,7 +252,7 @@ function RoyalHeritageBookletCard({
         )}
         {fields.occupationIncome && (occPart || incPart) && (
           <p className="flex items-start gap-1">
-            <Briefcase className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <Briefcase className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
             <span className="line-clamp-2">
               <strong className={theme.icon}>कार्य:</strong> {occPart}{' '}
               {incPart && <span className="whitespace-nowrap font-bold">{incPart}</span>}
@@ -270,16 +292,72 @@ export function BookletExportModal({
   const [cardsPerPage, setCardsPerPage] = useState<BookletCardsPerPage>(8);
   const [genderScope, setGenderScope] = useState<BookletGenderScope>('both');
   const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null);
+  const [checklistSearch, setChecklistSearch] = useState('');
   const [fields, setFields] = useState<BookletFieldConfig>(DEFAULT_FIELDS);
+  const [zoomPct, setZoomPct] = useState(90);
 
-  // Custom Background & Safe-Zone Marking
-  const [customBgUrl, setCustomBgUrl] = useState<string | null>(null);
+  // Background Library + Lock
+  const [bgLibrary, setBgLibrary] = useState<SavedBgAsset[]>(() => {
+    try {
+      const raw = localStorage.getItem(BG_LIBRARY_KEY);
+      return raw ? (JSON.parse(raw) as SavedBgAsset[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeBgId, setActiveBgId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(BG_ACTIVE_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [bgLocked, setBgLocked] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(BG_LOCKED_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const customBgUrl = useMemo(() => {
+    if (!activeBgId) return null;
+    return bgLibrary.find((b) => b.id === activeBgId)?.dataUrl || null;
+  }, [bgLibrary, activeBgId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BG_LIBRARY_KEY, JSON.stringify(bgLibrary));
+    } catch {
+      // ignore quota errors
+    }
+  }, [bgLibrary]);
+
+  useEffect(() => {
+    try {
+      if (activeBgId) localStorage.setItem(BG_ACTIVE_KEY, activeBgId);
+      else localStorage.removeItem(BG_ACTIVE_KEY);
+    } catch {
+      // ignore
+    }
+  }, [activeBgId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BG_LOCKED_KEY, String(bgLocked));
+    } catch {
+      // ignore
+    }
+  }, [bgLocked]);
+
+  // Safe-Zone Marking + Size Lock
+  const [sizeLocked, setSizeLocked] = useState(false);
   const [hideDefaultChrome, setHideDefaultChrome] = useState(true);
   const [showSafeZoneGuide, setShowSafeZoneGuide] = useState(true);
   const [isExportingNow, setIsExportingNow] = useState(false);
   const [safeZone, setSafeZone] = useState<SafeZoneMargins>({
-    topPct: 4,
-    bottomPct: 4,
+    topPct: 19,
+    bottomPct: 11,
     leftPct: 4,
     rightPct: 4,
   });
@@ -305,6 +383,35 @@ export function BookletExportModal({
       return p.matrimonial?.gender === genderScope;
     });
   }, [eligibleProfiles, genderScope]);
+
+  const checklistFilteredProfiles = useMemo(() => {
+    const q = checklistSearch.trim();
+    if (!q) return scopedProfiles;
+    const tokens = q
+      .split(/[,\s]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const allNumeric = tokens.length > 0 && tokens.every((t) => /^\d+$/.test(t));
+
+    return scopedProfiles.filter((p) => {
+      const m = p.matrimonial;
+      if (!m) return false;
+      const sno = extractSheetSerial(p);
+      const aboutSnoMatch = m.about?.match(/(\d+)/)?.[1];
+      if (allNumeric) {
+        return tokens.some(
+          (tok) =>
+            sno === tok ||
+            sno.replace(/^0+/, '') === tok.replace(/^0+/, '') ||
+            aboutSnoMatch === tok
+        );
+      }
+      return matchesBilingualSearch(
+        [m.candidateName, m.fatherName, sno, p.refCode, m.cityState],
+        q
+      );
+    });
+  }, [scopedProfiles, checklistSearch]);
 
   const effectiveSelectedIds = useMemo(() => {
     if (selectedIds) return selectedIds;
@@ -342,10 +449,16 @@ export function BookletExportModal({
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      setCustomBgUrl(String(reader.result));
-      // Default safe-zone suited for header+footer heritage A4 template
-      setSafeZone({ topPct: 16, bottomPct: 11, leftPct: 3.5, rightPct: 3.5 });
-      setHideDefaultChrome(true);
+      const newAsset: SavedBgAsset = {
+        id: `bg-${Date.now()}`,
+        name: file.name.slice(0, 22),
+        dataUrl: String(reader.result),
+      };
+      setBgLibrary((prev) => [newAsset, ...prev].slice(0, 8));
+      if (!bgLocked) {
+        setActiveBgId(newAsset.id);
+        setHideDefaultChrome(true);
+      }
     };
     reader.readAsDataURL(file);
   };
@@ -437,12 +550,13 @@ export function BookletExportModal({
   ];
 
   const useDefaultChrome = !customBgUrl || !hideDefaultChrome;
+  const previewScale = zoomPct / 100;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-1 sm:p-3 backdrop-blur-xs">
-      <div className="flex h-[96dvh] w-full max-w-[96vw] flex-col overflow-hidden rounded-3xl border-2 border-amber-400 bg-[#fdf8eb] shadow-2xl">
+      <div className="flex h-[96dvh] w-full max-w-[97vw] flex-col overflow-hidden rounded-3xl border-2 border-amber-400 bg-[#fdf8eb] shadow-2xl">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-300 bg-gradient-to-r from-[#0b2c5d] to-[#133c7a] px-5 py-3 text-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-300 bg-gradient-to-r from-[#0b2c5d] to-[#133c7a] px-5 py-2.5 text-white">
           <div className="flex items-center gap-2.5">
             <BookOpen className="h-5 w-5 text-amber-300" />
             <div>
@@ -452,9 +566,8 @@ export function BookletExportModal({
                   : 'A4 Matrimonial Booklet Studio (Print Quality)'}
               </h2>
               <p className="text-[11px] font-medium text-amber-200">
-                Approved: {approvedProfiles.length} | 100% पूर्ण (प्रिंट योग्य):{' '}
-                {eligibleProfiles.length} | चयनित: {selectedProfiles.length} | A4 पेज:{' '}
-                {pages.length}
+                Approved: {approvedProfiles.length} | 100% पूर्ण: {eligibleProfiles.length} |
+                चयनित: {selectedProfiles.length} | A4 पेज: {pages.length}
               </p>
             </div>
           </div>
@@ -468,15 +581,14 @@ export function BookletExportModal({
         </div>
 
         {/* Main Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-white px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-white px-4 py-2">
           <div className="flex flex-wrap items-center gap-2">
-            {/* Gender Scope */}
             <div className="inline-flex rounded-xl border border-amber-300 bg-amber-50/70 p-0.5 text-xs font-extrabold">
               {(
                 [
                   ['both', 'दोनों (वर + वधू)'],
-                  ['groom', 'केवल वर (Blue)'],
-                  ['bride', 'केवल वधू (Pink)'],
+                  ['groom', 'केवल वर'],
+                  ['bride', 'केवल वधू'],
                 ] as const
               ).map(([val, label]) => (
                 <button
@@ -486,7 +598,7 @@ export function BookletExportModal({
                     setGenderScope(val);
                     setSelectedIds(null);
                   }}
-                  className={`rounded-lg px-2.5 py-1.5 transition ${
+                  className={`rounded-lg px-2.5 py-1 transition ${
                     genderScope === val
                       ? 'bg-[#0b2c5d] text-white'
                       : 'text-slate-700 hover:bg-amber-100'
@@ -497,14 +609,13 @@ export function BookletExportModal({
               ))}
             </div>
 
-            {/* Cards per Page */}
             <div className="inline-flex rounded-xl border border-amber-300 bg-amber-50/70 p-0.5 text-xs font-extrabold">
               {([4, 6, 8] as BookletCardsPerPage[]).map((count) => (
                 <button
                   key={count}
                   type="button"
                   onClick={() => setCardsPerPage(count)}
-                  className={`rounded-lg px-2.5 py-1.5 transition ${
+                  className={`rounded-lg px-2.5 py-1 transition ${
                     cardsPerPage === count
                       ? 'bg-amber-600 text-white'
                       : 'text-slate-700 hover:bg-amber-100'
@@ -515,7 +626,7 @@ export function BookletExportModal({
               ))}
             </div>
 
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-extrabold text-emerald-950">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-extrabold text-emerald-950">
               <input
                 type="checkbox"
                 checked={onlyComplete100}
@@ -525,35 +636,49 @@ export function BookletExportModal({
                 }}
                 className="h-3.5 w-3.5 accent-emerald-700"
               />
-              <span>केवल 100% पूर्ण कार्ड</span>
+              <span>केवल 100% पूर्ण</span>
             </label>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#0b2c5d]/30 bg-sky-50 px-3 py-1.5 text-xs font-extrabold text-[#0b2c5d] hover:bg-sky-100">
-              <ImagePlus className="h-3.5 w-3.5" />
-              <span>{customBgUrl ? 'बैकग्राउंड बदलें' : 'बैकग्राउंड अपलोड करें'}</span>
-              <input type="file" accept="image/*" className="hidden" onChange={handleBgUpload} />
-            </label>
-            {customBgUrl && (
+            {/* Zoom Controls */}
+            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-slate-50 px-2 py-1 text-xs font-extrabold text-slate-700">
               <button
                 type="button"
-                onClick={() => {
-                  setCustomBgUrl(null);
-                  setSafeZone({ topPct: 4, bottomPct: 4, leftPct: 4, rightPct: 4 });
-                }}
-                className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100"
+                onClick={() => setZoomPct((z) => Math.max(55, z - 15))}
+                className="rounded p-0.5 hover:bg-slate-200"
+                title="Zoom Out"
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>बैकग्राउंड हटाएँ</span>
+                <ZoomOut className="h-3.5 w-3.5" />
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => setZoomPct(100)}
+                className="min-w-10 text-center text-[11px]"
+              >
+                {zoomPct}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomPct((z) => Math.min(150, z + 15))}
+                className="rounded p-0.5 hover:bg-slate-200"
+                title="Zoom In"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#0b2c5d]/30 bg-sky-50 px-3 py-1.5 text-xs font-extrabold text-[#0b2c5d] hover:bg-sky-100">
+              <ImagePlus className="h-3.5 w-3.5" />
+              <span>बैकग्राउंड जोड़ें</span>
+              <input type="file" accept="image/*" className="hidden" onChange={handleBgUpload} />
+            </label>
 
             <button
               type="button"
               disabled={exportingPdf || pages.length === 0}
               onClick={downloadAllPdf}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-black text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-1.5 text-xs font-black text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50"
             >
               {exportingPdf ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -566,25 +691,38 @@ export function BookletExportModal({
         </div>
 
         {exportNotice && (
-          <div className="border-b border-emerald-200 bg-emerald-50 px-5 py-2 text-xs font-bold text-emerald-900">
+          <div className="border-b border-emerald-200 bg-emerald-50 px-5 py-1.5 text-xs font-bold text-emerald-900">
             {exportNotice}
           </div>
         )}
 
         {/* Workspace */}
         <div className="grid flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
-          {/* Left Panel: Safe Zone Marking + Field Ticks + Profile Selection */}
-          <div className="flex flex-col gap-3 overflow-y-auto border-b border-amber-200 bg-white p-3 lg:col-span-3 lg:border-r lg:border-b-0">
-            {/* Safe Zone Marking Box */}
-            <div className="rounded-2xl border border-amber-300 bg-[#fdf8eb] p-3">
-              <div className="mb-2 flex items-center justify-between gap-1">
-                <span className="inline-flex items-center gap-1.5 text-xs font-black text-[#0b2c5d]">
+          {/* Left Panel */}
+          <div className="flex flex-col gap-2.5 overflow-y-auto border-b border-amber-200 bg-white p-3 lg:col-span-3 lg:border-r lg:border-b-0">
+            {/* Safe Zone Marking + Lock */}
+            <div className="rounded-2xl border border-amber-300 bg-[#fdf8eb] p-2.5">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+                <span className="inline-flex items-center gap-1 text-xs font-black text-[#0b2c5d]">
                   <Sliders className="h-3.5 w-3.5 text-amber-700" />
-                  सेफ ज़ोन मार्किंग (%)
+                  सेफ ज़ोन (%)
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
+                    onClick={() => setSizeLocked((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black transition ${
+                      sizeLocked
+                        ? 'border-emerald-700 bg-emerald-700 text-white'
+                        : 'border-amber-400 bg-white text-amber-900 hover:bg-amber-50'
+                    }`}
+                  >
+                    {sizeLocked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                    <span>{sizeLocked ? 'साइज लॉक' : 'लॉक करें'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sizeLocked}
                     onClick={() => {
                       const avgLR = Number(((safeZone.leftPct + safeZone.rightPct) / 2).toFixed(1));
                       setSafeZone((prev) => ({
@@ -593,42 +731,43 @@ export function BookletExportModal({
                         rightPct: avgLR,
                       }));
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#0b2c5d]/30 bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#0b2c5d] hover:bg-sky-50"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#0b2c5d]/30 bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#0b2c5d] hover:bg-sky-50 disabled:opacity-50"
                   >
                     <AlignCenter className="h-3 w-3" />
-                    <span>सेंटर करें</span>
+                    <span>सेंटर</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowSafeZoneGuide((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700"
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-700"
                   >
                     {showSafeZoneGuide ? (
                       <Eye className="h-3 w-3" />
                     ) : (
                       <EyeOff className="h-3 w-3" />
                     )}
-                    <span>{showSafeZoneGuide ? 'गाइड चालू' : 'गाइड बंद'}</span>
                   </button>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px] font-bold text-slate-700">
+              <div className="grid grid-cols-2 gap-1.5 text-[10.5px] font-bold text-slate-700">
                 <label>
-                  ऊपर (Top): {safeZone.topPct}%
+                  ऊपर: {safeZone.topPct}%
                   <input
                     type="range"
+                    disabled={sizeLocked}
                     min={1}
                     max={30}
                     step={0.5}
                     value={safeZone.topPct}
                     onChange={(e) => setSafeZone({ ...safeZone, topPct: Number(e.target.value) })}
-                    className="w-full accent-[#0b2c5d]"
+                    className="w-full accent-[#0b2c5d] disabled:opacity-50"
                   />
                 </label>
                 <label>
-                  नीचे (Bottom): {safeZone.bottomPct}%
+                  नीचे: {safeZone.bottomPct}%
                   <input
                     type="range"
+                    disabled={sizeLocked}
                     min={1}
                     max={25}
                     step={0.5}
@@ -636,25 +775,27 @@ export function BookletExportModal({
                     onChange={(e) =>
                       setSafeZone({ ...safeZone, bottomPct: Number(e.target.value) })
                     }
-                    className="w-full accent-[#0b2c5d]"
+                    className="w-full accent-[#0b2c5d] disabled:opacity-50"
                   />
                 </label>
                 <label>
-                  बाएँ (Left): {safeZone.leftPct}%
+                  बाएँ: {safeZone.leftPct}%
                   <input
                     type="range"
+                    disabled={sizeLocked}
                     min={1}
                     max={15}
                     step={0.5}
                     value={safeZone.leftPct}
                     onChange={(e) => setSafeZone({ ...safeZone, leftPct: Number(e.target.value) })}
-                    className="w-full accent-[#0b2c5d]"
+                    className="w-full accent-[#0b2c5d] disabled:opacity-50"
                   />
                 </label>
                 <label>
-                  दाएँ (Right): {safeZone.rightPct}%
+                  दाएँ: {safeZone.rightPct}%
                   <input
                     type="range"
+                    disabled={sizeLocked}
                     min={1}
                     max={15}
                     step={0.5}
@@ -662,12 +803,12 @@ export function BookletExportModal({
                     onChange={(e) =>
                       setSafeZone({ ...safeZone, rightPct: Number(e.target.value) })
                     }
-                    className="w-full accent-[#0b2c5d]"
+                    className="w-full accent-[#0b2c5d] disabled:opacity-50"
                   />
                 </label>
               </div>
               {customBgUrl && (
-                <label className="mt-2 flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-800">
+                <label className="mt-1.5 flex cursor-pointer items-center gap-1.5 text-[10.5px] font-bold text-slate-800">
                   <input
                     type="checkbox"
                     checked={hideDefaultChrome}
@@ -679,19 +820,82 @@ export function BookletExportModal({
               )}
             </div>
 
+            {/* Background Asset Library + Background Lock */}
+            {bgLibrary.length > 0 && (
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-2.5">
+                <div className="mb-1.5 flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-black text-[#0b2c5d]">
+                    बैकग्राउंड लाइब्रेरी ({bgLibrary.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setBgLocked((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black ${
+                      bgLocked
+                        ? 'border-emerald-700 bg-emerald-700 text-white'
+                        : 'border-slate-300 bg-white text-slate-700'
+                    }`}
+                  >
+                    {bgLocked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                    <span>{bgLocked ? 'बैकग्राउंड लॉक' : 'लॉक करें'}</span>
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={bgLocked}
+                    onClick={() => setActiveBgId(null)}
+                    className={`rounded-lg border px-2 py-1 text-[10px] font-bold disabled:opacity-50 ${
+                      !activeBgId
+                        ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white'
+                        : 'border-slate-300 bg-white text-slate-700'
+                    }`}
+                  >
+                    डिफ़ॉल्ट
+                  </button>
+                  {bgLibrary.map((bg) => (
+                    <div key={bg.id} className="inline-flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        disabled={bgLocked}
+                        onClick={() => setActiveBgId(bg.id)}
+                        className={`max-w-24 truncate rounded-lg border px-2 py-1 text-[10px] font-bold disabled:opacity-50 ${
+                          activeBgId === bg.id
+                            ? 'border-amber-600 bg-amber-600 text-white'
+                            : 'border-slate-300 bg-white text-slate-700'
+                        }`}
+                      >
+                        {bg.name}
+                      </button>
+                      {!bgLocked && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBgLibrary((prev) => prev.filter((item) => item.id !== bg.id));
+                            if (activeBgId === bg.id) setActiveBgId(null);
+                          }}
+                          className="rounded p-0.5 text-red-600 hover:bg-red-50"
+                          title="Delete Background"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Field Tick-Marks */}
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
-              <p className="mb-1.5 text-xs font-black text-[#0b2c5d]">
-                कार्ड में दिखने वाली जानकारियाँ (टिक करें)
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-2.5">
+              <p className="mb-1 text-xs font-black text-[#0b2c5d]">
+                कार्ड जानकारियाँ (टिक करें)
               </p>
-              <p className="mb-2 text-[10px] font-semibold text-slate-500">
-                * जो जानकारी "उपलब्ध नहीं है" होगी, वह प्रिंट में स्वतः हट जाएगी।
-              </p>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-1">
                 {FIELD_LABELS.map(([key, label]) => (
                   <label
                     key={key}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-800"
+                    className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-bold text-slate-800"
                   >
                     <input
                       type="checkbox"
@@ -705,16 +909,20 @@ export function BookletExportModal({
               </div>
             </div>
 
-            {/* Candidate Selection Checklist */}
-            <div>
-              <div className="mb-1.5 flex items-center justify-between">
+            {/* Candidate Selection Checklist + Sheet Serial Search */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
                 <p className="text-xs font-black text-[#0b2c5d]">
                   कार्ड चुनें ({selectedProfiles.length}/{scopedProfiles.length})
                 </p>
                 <div className="flex gap-1">
                   <button
                     type="button"
-                    onClick={() => setSelectedIds(new Set(scopedProfiles.map((p) => p.id)))}
+                    onClick={() => {
+                      const next = new Set(effectiveSelectedIds);
+                      checklistFilteredProfiles.forEach((p) => next.add(p.id));
+                      setSelectedIds(next);
+                    }}
                     className="inline-flex items-center gap-0.5 rounded border border-slate-300 px-1.5 py-0.5 text-[10px] font-bold"
                   >
                     <CheckSquare className="h-3 w-3 text-emerald-700" /> सभी
@@ -728,16 +936,37 @@ export function BookletExportModal({
                   </button>
                 </div>
               </div>
-              <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
-                {scopedProfiles.map((p) => {
+
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  value={checklistSearch}
+                  onChange={(e) => setChecklistSearch(e.target.value)}
+                  placeholder="क्रमांक (108, 109, 111) या नाम से खोजें..."
+                  className="h-8 w-full rounded-xl border border-slate-300 bg-white pl-8 pr-7 text-[11px] font-semibold outline-none focus:border-amber-600"
+                />
+                {checklistSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setChecklistSearch('')}
+                    className="absolute right-2 top-2 text-slate-400 hover:text-slate-700"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
+                {checklistFilteredProfiles.map((p) => {
                   const checked = effectiveSelectedIds.has(p.id);
                   const isGroom = p.matrimonial?.gender === 'groom';
+                  const sno = extractSheetSerial(p);
                   return (
                     <button
                       key={p.id}
                       type="button"
                       onClick={() => toggleSelect(p.id)}
-                      className={`flex w-full items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left text-xs transition ${
+                      className={`flex w-full items-center gap-2 rounded-xl border px-2 py-1 text-left text-xs transition ${
                         checked
                           ? isGroom
                             ? 'border-sky-300 bg-sky-50/70'
@@ -753,6 +982,9 @@ export function BookletExportModal({
                         }`}
                       >
                         {checked && <Check className="h-3 w-3" />}
+                      </span>
+                      <span className="shrink-0 rounded bg-amber-100 px-1 py-0.5 text-[9px] font-black text-amber-950">
+                        #{sno}
                       </span>
                       <span className="min-w-0 flex-1 truncate font-bold text-slate-900">
                         {formatCandidateDisplayName(p.matrimonial?.candidateName || '')}
@@ -771,8 +1003,8 @@ export function BookletExportModal({
             </div>
           </div>
 
-          {/* Right Panel: Live A4 Page Previews */}
-          <div className="overflow-y-auto bg-slate-200/80 p-4 lg:col-span-9">
+          {/* Right Panel: Zoomable A4 Page Previews */}
+          <div className="overflow-auto bg-slate-200/80 p-4 lg:col-span-9">
             {pages.length === 0 ? (
               <div className="rounded-2xl border-2 border-dashed border-slate-400 bg-white p-10 text-center text-sm font-bold text-slate-600">
                 प्रिंट हेतु योग्य (Approved + 100% पूर्ण) कोई कार्ड चयनित नहीं है।
@@ -793,8 +1025,7 @@ export function BookletExportModal({
                       <div className="flex w-full max-w-[794px] items-center justify-between rounded-xl bg-white px-4 py-2 shadow-xs">
                         <span className="text-xs font-black text-slate-800">
                           पेज #{page.pageNumber} —{' '}
-                          {isGroomPage ? 'वर परिचय (Blue)' : 'वधू परिचय (Pink)'} ({page.items.length}{' '}
-                          कार्ड)
+                          {isGroomPage ? 'वर परिचय' : 'वधू परिचय'} ({page.items.length} कार्ड)
                         </span>
                         <button
                           type="button"
@@ -812,13 +1043,27 @@ export function BookletExportModal({
                         </button>
                       </div>
 
-                      <div className="w-full overflow-x-auto pb-2">
-                        <div className="mx-auto w-[794px] shrink-0 shadow-xl">
+                      {/* Zoom Wrapper (never affects capture dimensions) */}
+                      <div
+                        style={{
+                          width: isExportingNow ? 794 : Math.round(794 * previewScale),
+                          height: isExportingNow ? 1123 : Math.round(1123 * previewScale),
+                        }}
+                        className="mx-auto shrink-0 overflow-hidden shadow-xl"
+                      >
+                        <div
+                          style={{
+                            transform: isExportingNow ? 'none' : `scale(${previewScale})`,
+                            transformOrigin: 'top left',
+                          }}
+                          className="h-[1123px] w-[794px]"
+                        >
                           <div
                             ref={(el) => {
                               pageRefs.current[page.pageNumber] = el;
                             }}
                             style={{
+                              fontFamily: "'Noto Sans Devanagari', sans-serif",
                               backgroundImage: customBgUrl ? `url(${customBgUrl})` : undefined,
                               backgroundSize: '100% 100%',
                               backgroundPosition: 'center',
@@ -835,58 +1080,58 @@ export function BookletExportModal({
                                   : 'bg-gradient-to-br from-[#fff1f5] via-[#fde5ed] to-[#fbd7e4]'
                             }`}
                           >
-                          {useDefaultChrome && (
-                            <div
-                              className={`mb-2.5 flex items-center justify-between rounded-xl border-b-2 border-amber-400 px-4 py-2 text-white shadow-xs ${
-                                isGroomPage
-                                  ? 'bg-gradient-to-r from-[#0b2c5d] via-[#133c7a] to-[#0b2c5d]'
-                                  : 'bg-gradient-to-r from-[#881337] via-[#be185d] to-[#881337]'
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <p className="text-[10px] font-bold tracking-wider text-amber-300">
-                                  क्षत्रिय राजपूत एकता सम्मेलन 2026 • सूर्यपुंज
-                                </p>
-                                <h3 className="whitespace-nowrap text-base font-black">
-                                  {isGroomPage ? 'वर परिचय पुस्तिका' : 'वधू परिचय पुस्तिका'}
-                                </h3>
+                            {useDefaultChrome && (
+                              <div
+                                className={`mb-2.5 flex items-center justify-between rounded-xl border-b-2 border-amber-400 px-4 py-2 text-white shadow-xs ${
+                                  isGroomPage
+                                    ? 'bg-gradient-to-r from-[#0b2c5d] via-[#133c7a] to-[#0b2c5d]'
+                                    : 'bg-gradient-to-r from-[#881337] via-[#be185d] to-[#881337]'
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-[10px] font-bold tracking-wider text-amber-300">
+                                    क्षत्रिय राजपूत एकता सम्मेलन 2026 • सूर्यपुंज
+                                  </p>
+                                  <h3 className="whitespace-nowrap text-base font-black">
+                                    {isGroomPage ? 'वर परिचय पुस्तिका' : 'वधू परिचय पुस्तिका'}
+                                  </h3>
+                                </div>
+                                <span className="shrink-0 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-extrabold">
+                                  पृष्ठ {String(page.pageNumber).padStart(2, '0')}
+                                </span>
                               </div>
-                              <span className="shrink-0 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-extrabold">
-                                पृष्ठ {String(page.pageNumber).padStart(2, '0')}
-                              </span>
-                            </div>
-                          )}
+                            )}
 
-                          {/* Safe-Zone Cards Container */}
-                          <div
-                            className={`grid flex-1 grid-cols-2 gap-2.5 ${gridRows} ${
-                              showSafeZoneGuide && !isExportingNow
-                                ? 'rounded-xl border-2 border-dashed border-amber-500/80 p-1.5'
-                                : ''
-                            }`}
-                          >
-                            {page.items.map((item) => (
-                              <RoyalHeritageBookletCard
-                                key={item.id}
-                                submission={item}
-                                cardsPerPage={cardsPerPage}
-                                fields={fields}
-                              />
-                            ))}
-                          </div>
-
-                          {useDefaultChrome && (
+                            {/* Fixed-Row Safe-Zone Grid (locked cell heights) */}
                             <div
-                              className={`mt-2 flex items-center justify-between border-t pt-1.5 text-[10px] font-bold ${
-                                isGroomPage
-                                  ? 'border-sky-300 text-[#0b2c5d]/80'
-                                  : 'border-rose-300 text-rose-900/80'
+                              className={`grid min-h-0 flex-1 grid-cols-2 gap-2.5 ${gridRows} ${
+                                showSafeZoneGuide && !isExportingNow
+                                  ? 'rounded-xl border-2 border-dashed border-amber-500/80 p-1.5'
+                                  : ''
                               }`}
                             >
-                              <span>सूर्यपुंज सामाजिक कल्याण संस्थान • suryapunj.org</span>
-                              <span>100% सत्यापित एवं स्वीकृत (Approved) परिचय</span>
+                              {page.items.map((item) => (
+                                <RoyalHeritageBookletCard
+                                  key={item.id}
+                                  submission={item}
+                                  cardsPerPage={cardsPerPage}
+                                  fields={fields}
+                                />
+                              ))}
                             </div>
-                          )}
+
+                            {useDefaultChrome && (
+                              <div
+                                className={`mt-2 flex items-center justify-between border-t pt-1.5 text-[10px] font-bold ${
+                                  isGroomPage
+                                    ? 'border-sky-300 text-[#0b2c5d]/80'
+                                    : 'border-rose-300 text-rose-900/80'
+                                }`}
+                              >
+                                <span>सूर्यपुंज सामाजिक कल्याण संस्थान • suryapunj.org</span>
+                                <span>100% सत्यापित एवं स्वीकृत (Approved) परिचय</span>
+                              </div>
+                            )}
                           </div>
                         </div>
                       </div>
