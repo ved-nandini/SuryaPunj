@@ -664,13 +664,16 @@ export function KarmaDirectoryPage() {
           )}
 
           {canManageDirectory && (
-            <div data-testid="admin-status-filter-row" className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <div
+              data-testid="admin-status-filter-row"
+              className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5"
+            >
               {(
                 [
                   ['all', lang === 'hi' ? `सभी (${profiles.length})` : `All (${profiles.length})`],
                   ['pending', lang === 'hi' ? `लंबित (${pendingCount})` : `Pending (${pendingCount})`],
                   ['approved', lang === 'hi' ? `स्वीकृत (${approvedCount})` : `Approved (${approvedCount})`],
-                  ['complete', lang === 'hi' ? `पूर्ण 100% (${complete100Count})` : `100% Complete (${complete100Count})`],
+                  ['complete', lang === 'hi' ? `पूर्ण 100% (${complete100Count})` : `100% (${complete100Count})`],
                   ['incomplete', lang === 'hi' ? `अपूर्ण <100% (${incompleteCount})` : `Incomplete (${incompleteCount})`],
                 ] as const
               ).map(([val, label]) => (
@@ -678,7 +681,7 @@ export function KarmaDirectoryPage() {
                   key={val}
                   type="button"
                   onClick={() => setStatusFilter(val)}
-                  className={`min-h-11 rounded-xl border px-2 py-2 text-xs font-extrabold transition ${
+                  className={`h-8 shrink-0 whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-extrabold transition ${
                     statusFilter === val
                       ? 'border-amber-700 bg-amber-600 text-white'
                       : 'border-amber-200 bg-amber-50/70 text-amber-950 hover:bg-amber-100'
@@ -695,7 +698,7 @@ export function KarmaDirectoryPage() {
                   setHasCustomSort(true);
                   setSortMode(effectiveSortMode === 'newest_first' ? 'shuffled' : 'newest_first');
                 }}
-                className={`col-span-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition sm:col-span-1 ${
+                className={`ml-auto inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-extrabold transition ${
                   effectiveSortMode === 'newest_first'
                     ? 'border-emerald-700 bg-emerald-700 text-white'
                     : 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'

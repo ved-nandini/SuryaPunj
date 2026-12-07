@@ -1,6 +1,7 @@
 import { toJpeg } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import {
+  AlignCenter,
   BookOpen,
   Briefcase,
   Check,
@@ -111,20 +112,20 @@ function RoyalHeritageBookletCard({
 
   const theme = isGroom
     ? {
-        card: 'border-[#1d4ed8]/65 bg-[#f5f9ff]/95',
+        card: 'border-[#d4a353] bg-[#fffaf0]/95',
         header: 'bg-gradient-to-r from-[#0b2c5d] via-[#174891] to-[#0b2c5d] text-white',
         badge: 'bg-amber-300 text-[#0b2c5d]',
-        photo: 'border-[#c6933a] bg-sky-50',
+        photo: 'border-[#c6933a] bg-[#fdf6e7]',
         icon: 'text-[#0b2c5d]',
-        phone: 'bg-gradient-to-r from-[#0b2c5d] to-[#174891] text-white',
+        phone: 'border border-[#d4a353] bg-[#fdf2dc] text-[#0b2c5d]',
       }
     : {
-        card: 'border-[#be185d]/60 bg-[#fff7f9]/95',
-        header: 'bg-gradient-to-r from-[#7c1229] via-[#be185d] to-[#7c1229] text-white',
-        badge: 'bg-amber-200 text-[#7c1229]',
-        photo: 'border-[#c6933a] bg-rose-50',
+        card: 'border-[#d495a3] bg-[#fff8f6]/95',
+        header: 'bg-gradient-to-r from-[#9f1239] via-[#be185d] to-[#9f1239] text-white',
+        badge: 'bg-amber-200 text-[#881337]',
+        photo: 'border-[#c97a8b] bg-[#fdf2f4]',
         icon: 'text-[#9f1239]',
-        phone: 'bg-gradient-to-r from-[#881337] to-[#be185d] text-white',
+        phone: 'border border-[#d495a3] bg-[#fceef2] text-[#881337]',
       };
 
   const serialLabel = m.serialNo?.trim() || submission.refCode.replace('JSP-', '');
@@ -135,18 +136,17 @@ function RoyalHeritageBookletCard({
 
   const occPart = hasVal(m.occupation) ? clean(m.occupation) : '';
   const incPart = hasVal(m.monthlyIncome) ? `(${clean(m.monthlyIncome)})` : '';
-  const occIncomeLine = [occPart, incPart].filter(Boolean).join(' ');
 
   return (
     <div
       className={`flex h-full flex-col overflow-hidden rounded-xl border-[1.5px] shadow-xs ${theme.card}`}
     >
-      {/* Top Heritage Golden Accent + Name & Serial Header */}
+      {/* Top Heritage Golden Accent + Groom(Blue)/Bride(Pink) Headline Only */}
       <div className="h-[2px] w-full bg-gradient-to-r from-amber-300 via-amber-500 to-amber-300" />
       <div className={`flex items-center justify-between gap-1.5 px-2.5 py-1 ${theme.header}`}>
         <h4
           className={`min-w-0 flex-1 truncate font-black tracking-wide ${
-            isEight ? 'text-[11.5px]' : isDense ? 'text-[12.5px]' : 'text-[14px]'
+            isEight ? 'text-[11.5px]' : isDense ? 'text-[13px]' : 'text-[14.5px]'
           }`}
         >
           {displayName}
@@ -158,44 +158,48 @@ function RoyalHeritageBookletCard({
         </span>
       </div>
 
-      {/* 2-Column Body: Full-Height Left Photo + Balanced Right Info & Bottom Contact */}
+      {/* 2-Column Body: Exact 4:5 Portrait Photo + Balanced Cream Details */}
       <div
-        className={`flex min-h-0 flex-1 items-stretch ${
-          isEight ? 'gap-2 p-1.5' : isDense ? 'gap-2.5 p-2' : 'gap-3 p-2.5'
+        className={`flex min-h-0 flex-1 flex-col justify-between ${
+          isEight ? 'gap-1 p-1.5' : isDense ? 'gap-1.5 p-2' : 'gap-2 p-2.5'
         }`}
       >
-        {/* Full-Height Left Portrait Photo */}
-        <div
-          className={`shrink-0 overflow-hidden rounded-xl border-2 shadow-2xs ${theme.photo} ${
-            isEight ? 'w-[92px]' : isDense ? 'w-[112px]' : 'w-[136px]'
-          }`}
-        >
-          {resolvedPhotoUrl ? (
-            <img
-              src={resolvedPhotoUrl}
-              alt={displayName}
-              crossOrigin="anonymous"
-              className="h-full w-full object-cover object-top"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center text-amber-800/50">
-              <User className="h-7 w-7" />
-            </div>
-          )}
-        </div>
-
-        {/* Right Column: Balanced Info Rows + Contact Pill */}
-        <div className="flex min-w-0 flex-1 flex-col justify-between">
+        <div className="flex items-start gap-2.5">
+          {/* Exact 4:5 Portrait Photo (never vertically stretched) */}
           <div
-            className={`space-y-0.5 leading-snug text-slate-900 ${
-              isEight ? 'text-[9px]' : isDense ? 'text-[10px]' : 'text-[11.2px]'
+            className={`aspect-[4/5] shrink-0 overflow-hidden rounded-xl border-2 shadow-2xs ${theme.photo} ${
+              isEight ? 'w-[92px]' : isDense ? 'w-[112px]' : 'w-[140px]'
+            }`}
+          >
+            {resolvedPhotoUrl ? (
+              <img
+                src={resolvedPhotoUrl}
+                alt={displayName}
+                crossOrigin="anonymous"
+                className="h-full w-full object-cover object-top"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-amber-800/50">
+                <User className="h-7 w-7" />
+              </div>
+            )}
+          </div>
+
+          {/* Right Column: Bigger Father Name, 2-Line Address & Balanced Info */}
+          <div
+            className={`min-w-0 flex-1 space-y-0.5 leading-snug text-slate-900 ${
+              isEight ? 'text-[9.2px]' : isDense ? 'text-[10.2px]' : 'text-[11.5px]'
             }`}
           >
             {fields.father && hasVal(m.fatherName) && (
-              <p className="flex items-start gap-1">
-                <User className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+              <p
+                className={`flex items-start gap-1 font-extrabold text-slate-950 ${
+                  isEight ? 'text-[10px]' : isDense ? 'text-[11.2px]' : 'text-[12.5px]'
+                }`}
+              >
+                <User className={`mt-0.5 h-3 w-3 shrink-0 ${theme.icon}`} />
                 <span className="line-clamp-1">
-                  <strong className={theme.icon}>पिता:</strong> {displayFather}
+                  <span className={theme.icon}>पिता:</span> {displayFather}
                 </span>
               </p>
             )}
@@ -232,34 +236,36 @@ function RoyalHeritageBookletCard({
                 </span>
               </p>
             )}
-            {fields.occupationIncome && occIncomeLine && (
+            {fields.occupationIncome && (occPart || incPart) && (
               <p className="flex items-start gap-1">
                 <Briefcase className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
                 <span className="line-clamp-2">
-                  <strong className={theme.icon}>कार्य:</strong> {occIncomeLine}
+                  <strong className={theme.icon}>कार्य:</strong> {occPart}{' '}
+                  {incPart && <span className="whitespace-nowrap font-bold">{incPart}</span>}
                 </span>
               </p>
             )}
             {fields.address && hasVal(m.cityState) && (
-              <p className="line-clamp-2 text-slate-700">
+              <p className="line-clamp-2 break-words text-slate-800">
                 <strong className={theme.icon}>पता:</strong> {clean(m.cityState)}
               </p>
             )}
           </div>
-
-          {fields.phone && hasVal(m.contactPhone) && (
-            <div className="pt-1">
-              <span
-                className={`inline-flex w-full items-center justify-center gap-1 rounded-lg px-2 py-0.5 font-extrabold shadow-2xs ${theme.phone} ${
-                  isEight ? 'text-[8.8px]' : isDense ? 'text-[9.8px]' : 'text-[11px]'
-                }`}
-              >
-                <Phone className="h-2.5 w-2.5 shrink-0" />
-                <span className="truncate">{clean(m.contactPhone)}</span>
-              </span>
-            </div>
-          )}
         </div>
+
+        {/* Bottom Cream-Gold Contact Bar */}
+        {fields.phone && hasVal(m.contactPhone) && (
+          <div className="mt-auto">
+            <span
+              className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-0.5 font-black shadow-2xs ${theme.phone} ${
+                isEight ? 'text-[9px]' : isDense ? 'text-[10px]' : 'text-[11px]'
+              }`}
+            >
+              <Phone className="h-2.5 w-2.5 shrink-0" />
+              <span className="truncate">संपर्क: {clean(m.contactPhone)}</span>
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -587,19 +593,39 @@ export function BookletExportModal({
           <div className="flex flex-col gap-3 overflow-y-auto border-b border-amber-200 bg-white p-3 lg:col-span-3 lg:border-r lg:border-b-0">
             {/* Safe Zone Marking Box */}
             <div className="rounded-2xl border border-amber-300 bg-[#fdf8eb] p-3">
-              <div className="mb-2 flex items-center justify-between">
+              <div className="mb-2 flex items-center justify-between gap-1">
                 <span className="inline-flex items-center gap-1.5 text-xs font-black text-[#0b2c5d]">
                   <Sliders className="h-3.5 w-3.5 text-amber-700" />
                   सेफ ज़ोन मार्किंग (%)
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setShowSafeZoneGuide((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700"
-                >
-                  {showSafeZoneGuide ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                  <span>{showSafeZoneGuide ? 'गाइड चालू' : 'गाइड बंद'}</span>
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSafeZone(
+                        customBgUrl
+                          ? { topPct: 19, bottomPct: 10, leftPct: 4, rightPct: 4 }
+                          : { topPct: 4, bottomPct: 4, leftPct: 4, rightPct: 4 }
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#0b2c5d]/30 bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#0b2c5d] hover:bg-sky-50"
+                  >
+                    <AlignCenter className="h-3 w-3" />
+                    <span>सेंटर करें</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSafeZoneGuide((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700"
+                  >
+                    {showSafeZoneGuide ? (
+                      <Eye className="h-3 w-3" />
+                    ) : (
+                      <EyeOff className="h-3 w-3" />
+                    )}
+                    <span>{showSafeZoneGuide ? 'गाइड चालू' : 'गाइड बंद'}</span>
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2 text-[11px] font-bold text-slate-700">
                 <label>
