@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Camera,
   Check,
   CheckSquare,
@@ -17,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { BookletExportModal } from '../../components/BookletExportModal';
 import { HeritageBiodataCard } from '../../components/HeritageBiodataCard';
 import { MasterBiodataEditorModal } from '../../components/MasterBiodataEditorModal';
 import { MasterSpreadsheetImportBox } from '../../components/MasterSpreadsheetImportBox';
@@ -76,6 +78,7 @@ export function KarmaDirectoryPage() {
   const [selectedProfile, setSelectedProfile] = useState<KarmaSubmission | null>(null);
   const [editingProfile, setEditingProfile] = useState<KarmaSubmission | null>(null);
   const [pendingDelete, setPendingDelete] = useState<KarmaSubmission | null>(null);
+  const [bookletOpen, setBookletOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const detailDialogRef = useRef<HTMLDialogElement>(null);
@@ -741,6 +744,20 @@ export function KarmaDirectoryPage() {
                 </span>
               </button>
             )}
+
+            {canManageDirectory && (
+              <button
+                type="button"
+                data-testid="open-booklet-studio-btn"
+                onClick={() => setBookletOpen(true)}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-emerald-700 bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-amber-300" />
+                <span>
+                  {lang === 'hi' ? 'A4 बुकलेट (PDF / JPEG)' : 'A4 Booklet (PDF / JPEG)'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -938,6 +955,15 @@ export function KarmaDirectoryPage() {
           onClose={() => setEditingProfile(null)}
           onSaved={loadData}
           onDelete={setPendingDelete}
+        />
+      )}
+
+      {canManageDirectory && (
+        <BookletExportModal
+          open={bookletOpen}
+          onClose={() => setBookletOpen(false)}
+          profiles={profiles}
+          lang={lang}
         />
       )}
     </div>

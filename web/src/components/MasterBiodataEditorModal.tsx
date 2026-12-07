@@ -64,16 +64,16 @@ function EditableFieldWithNotAvailable({
   const isNotAvail = value.trim() === NOT_AVAILABLE_TEXT;
   return (
     <div>
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <label className="text-xs font-bold text-slate-700">{label}</label>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <label className="text-xs font-extrabold text-slate-700">{label}</label>
         <button
           type="button"
           data-testid="quick-not-available-btn"
           onClick={() => onChange(NOT_AVAILABLE_TEXT)}
-          className={`inline-flex min-h-11 items-center rounded-xl border px-2.5 py-1 text-[10px] font-extrabold transition ${
+          className={`inline-flex items-center rounded-lg border px-2 py-0.5 text-[10px] font-bold transition ${
             isNotAvail
               ? 'border-amber-600 bg-amber-600 text-white'
-              : 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+              : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
           }`}
         >
           {lang === 'hi' ? NOT_AVAILABLE_TEXT : 'Not Available'}
@@ -84,10 +84,10 @@ function EditableFieldWithNotAvailable({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className={`min-h-11 w-full rounded-xl border px-3 py-2 text-sm outline-none transition focus:border-amber-600 ${
+        className={`h-11 w-full rounded-xl border px-3.5 text-sm outline-none transition focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20 ${
           isNotAvail
             ? 'border-amber-300 bg-amber-50/40 font-semibold text-amber-900'
-            : 'border-slate-200 bg-white text-slate-900'
+            : 'border-slate-300 bg-white text-slate-900'
         }`}
       />
     </div>
@@ -320,44 +320,68 @@ function MasterBiodataEditorForm({
           </div>
         </div>
 
-        {/* Editable Fields with Quick "उपलब्ध नहीं है" Pills */}
-        <div className="grid gap-3 sm:grid-cols-2">
+        {/* Category (Var/Vadhu), Serial No & Approval Status */}
+        <div className="grid gap-4 rounded-2xl border border-amber-200 bg-amber-50/30 p-4 sm:grid-cols-3">
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
+            <label className="mb-1.5 block text-xs font-extrabold text-slate-700">
+              {lang === 'hi' ? 'वर / वधू श्रेणी *' : 'Category (Groom / Bride) *'}
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, gender: 'groom' })}
+                className={`h-11 rounded-xl border text-xs font-black transition ${
+                  form.gender === 'groom'
+                    ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white shadow-xs'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-sky-50'
+                }`}
+              >
+                {lang === 'hi' ? 'वर (युवक)' : 'Groom'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, gender: 'bride' })}
+                className={`h-11 rounded-xl border text-xs font-black transition ${
+                  form.gender === 'bride'
+                    ? 'border-rose-700 bg-rose-700 text-white shadow-xs'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-rose-50'
+                }`}
+              >
+                {lang === 'hi' ? 'वधू (युवती)' : 'Bride'}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-extrabold text-slate-700">
               {lang === 'hi' ? 'क्रमांक (Serial No.)' : 'Serial No.'}
             </label>
             <input
               value={form.serialNo || ''}
               onChange={(e) => setForm({ ...form, serialNo: e.target.value })}
               placeholder="01"
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-600"
+              className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              {lang === 'hi' ? 'वर / वधू व अप्रूवल स्थिति' : 'Category & Approval'}
+            <label className="mb-1.5 block text-xs font-extrabold text-slate-700">
+              {lang === 'hi' ? 'अप्रूवल स्थिति' : 'Approval Status'}
             </label>
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={form.gender}
-                onChange={(e) => setForm({ ...form, gender: e.target.value as 'groom' | 'bride' })}
-                className="min-h-11 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold outline-none focus:border-amber-600"
-              >
-                <option value="groom">{lang === 'hi' ? 'वर (युवक)' : 'Groom'}</option>
-                <option value="bride">{lang === 'hi' ? 'वधू (युवती)' : 'Bride'}</option>
-              </select>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as ModerationStatus)}
-                className="min-h-11 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold outline-none focus:border-amber-600"
-              >
-                <option value="approved">{lang === 'hi' ? 'स्वीकृत (Approved)' : 'Approved'}</option>
-                <option value="pending">{lang === 'hi' ? 'लंबित (Pending)' : 'Pending'}</option>
-                <option value="rejected">{lang === 'hi' ? 'अस्वीकृत (Rejected)' : 'Rejected'}</option>
-              </select>
-            </div>
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as ModerationStatus)}
+              className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 outline-none focus:border-amber-600"
+            >
+              <option value="approved">{lang === 'hi' ? 'स्वीकृत (Approved)' : 'Approved'}</option>
+              <option value="pending">{lang === 'hi' ? 'लंबित (Pending)' : 'Pending'}</option>
+              <option value="rejected">{lang === 'hi' ? 'अस्वीकृत (Rejected)' : 'Rejected'}</option>
+            </select>
           </div>
+        </div>
+
+        {/* Editable Fields matching Registration Form */}
+        <div className="grid gap-4 sm:grid-cols-2">
 
           <EditableFieldWithNotAvailable
             label={lang === 'hi' ? 'पूरा नाम *' : 'Full Name *'}
@@ -448,19 +472,35 @@ function MasterBiodataEditorForm({
           onChange={(v) => setField('cityState', v)}
         />
 
-        <div>
-          <label className="mb-1 block text-xs font-bold text-slate-700">
-            {lang === 'hi' ? 'एडमिन सत्यापन नोट (केवल टीम हेतु)' : 'Admin Verification Note'}
-          </label>
-          <input
-            value={adminNote}
-            onChange={(e) => setAdminNote(e.target.value)}
-            placeholder={lang === 'hi' ? 'लंबित जानकारी का विवरण...' : 'Verification note...'}
-            className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 outline-none focus:border-amber-600"
-          />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-xs font-extrabold text-slate-700">
+              {lang === 'hi' ? 'परिवार व अतिरिक्त जानकारी' : 'Family & Additional Info'}
+            </label>
+            <textarea
+              rows={2}
+              value={form.about || ''}
+              onChange={(e) => setForm({ ...form, about: e.target.value })}
+              placeholder={lang === 'hi' ? 'परिवार या अन्य विशेष विवरण...' : 'Family or additional notes...'}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-800 outline-none focus:border-amber-600"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-extrabold text-slate-700">
+              {lang === 'hi' ? 'एडमिन सत्यापन नोट (केवल टीम हेतु)' : 'Admin Verification Note'}
+            </label>
+            <textarea
+              rows={2}
+              value={adminNote}
+              onChange={(e) => setAdminNote(e.target.value)}
+              placeholder={lang === 'hi' ? 'लंबित जानकारी का विवरण...' : 'Verification note...'}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-800 outline-none focus:border-amber-600"
+            />
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+        {/* Simple Single-Row Footer Actions */}
+        <div className="sticky bottom-0 z-10 -mx-5 -mb-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/95 px-5 py-3.5 backdrop-blur-xs">
           <div>
             {canDelete && onDelete && (
               <button
@@ -469,9 +509,9 @@ function MasterBiodataEditorForm({
                   onClose();
                   onDelete(submission);
                 }}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-red-300 bg-red-50 px-3.5 py-2 text-xs font-extrabold text-red-800 hover:bg-red-600 hover:text-white"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-red-300 bg-white px-3.5 text-xs font-extrabold text-red-700 transition hover:bg-red-600 hover:text-white"
               >
-                <Trash2 className="h-4 w-4" />
+                <Trash2 className="h-3.5 w-3.5" />
                 <span>{lang === 'hi' ? 'प्रोफ़ाइल डिलीट करें' : 'Delete Profile'}</span>
               </button>
             )}
@@ -480,36 +520,36 @@ function MasterBiodataEditorForm({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-11 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              className="h-10 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
             >
               {lang === 'hi' ? 'रद्द करें' : 'Cancel'}
             </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void saveWithStatus('pending')}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-4 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
-          >
-            <Clock className="h-4 w-4" />
-            <span>{lang === 'hi' ? 'पेंडिंग में सहेजें' : 'Save as Pending'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void saveWithStatus('approved')}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2 text-xs font-extrabold text-white shadow hover:bg-emerald-800 disabled:opacity-50"
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            <span>
-              {saving
-                ? lang === 'hi'
-                  ? 'सहेजा जा रहा है...'
-                  : 'Saving...'
-                : lang === 'hi'
-                  ? 'अप्रूव कर लाइव करें'
-                  : 'Approve & Go Live'}
-            </span>
-          </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void saveWithStatus('pending')}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-4 text-xs font-extrabold text-amber-950 transition hover:bg-amber-100 disabled:opacity-50"
+            >
+              <Clock className="h-3.5 w-3.5" />
+              <span>{lang === 'hi' ? 'पेंडिंग में सहेजें' : 'Save as Pending'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void saveWithStatus('approved')}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-700 px-5 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-800 disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>
+                {saving
+                  ? lang === 'hi'
+                    ? 'सहेजा जा रहा है...'
+                    : 'Saving...'
+                  : lang === 'hi'
+                    ? 'अप्रूव कर लाइव करें'
+                    : 'Approve & Go Live'}
+              </span>
+            </button>
           </div>
         </div>
       </div>
@@ -542,7 +582,7 @@ export function MasterBiodataEditorModal({
         e.preventDefault();
         onClose();
       }}
-      className="w-full max-w-2xl rounded-3xl bg-white p-0 shadow-2xl"
+      className="m-auto w-[96vw] max-w-4xl rounded-3xl bg-white p-0 shadow-2xl backdrop:bg-slate-950/65 backdrop:backdrop-blur-xs"
     >
       {submission?.matrimonial && (
         <MasterBiodataEditorForm

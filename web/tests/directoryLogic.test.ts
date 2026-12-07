@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   formatCandidateDisplayName,
   formatFatherDisplayName,
+  isSameMatrimonialIdentity,
   matchesBilingualSearch,
   NOT_AVAILABLE_TEXT,
 } from '../src/lib/biodataCompleteness.ts';
+import { SAMMELAN_DIRECTORY_2026 } from '../src/data/sammelanDirectory2026.ts';
 import { buildShuffleOrderMap, sortDirectorySubmissions } from '../src/lib/directorySort.ts';
 import type { KarmaSubmission } from '../src/types/models.ts';
 
@@ -93,5 +95,57 @@ describe('Directory sorting & shuffling', () => {
     const shuffled = sortDirectorySubmissions(items, 'shuffled', rankMap);
     assert.equal(shuffled.length, 3);
     assert.deepEqual(new Set(shuffled.map((s) => s.id)), new Set(['1', '2', '3']));
+  });
+});
+
+describe('Directory dataset & smart deduplication', () => {
+  it('contains no duplicate IDs, refCodes, or excluded duplicate serials (129, 142, 144)', () => {
+    const ids = SAMMELAN_DIRECTORY_2026.map((s) => s.id);
+    const refs = SAMMELAN_DIRECTORY_2026.map((s) => s.refCode);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.equal(new Set(refs).size, refs.length);
+    assert.equal(ids.includes('sammelan-sno-129'), false);
+    assert.equal(ids.includes('sammelan-sno-142'), false);
+    assert.equal(ids.includes('sammelan-sno-144'), false);
+    assert.equal(ids.includes('sammelan-sno-147'), true);
+  });
+
+  it('detects manual offline duplicates while preserving siblings', () => {
+    assert.equal(
+      isSameMatrimonialIdentity(
+        {
+          gender: 'groom',
+          candidateName: 'Deepak Thakur',
+          fatherName: 'Bhimsing Thakur',
+          contactPhone: '9977446275',
+        },
+        {
+          gender: 'groom',
+          candidateName: 'कुंवर दीपक भीमसिंह ठाकुर',
+          fatherName: 'श्री भीमसिंह ठाकुर',
+          contactPhone: '+91 9977446275',
+        }
+      ),
+      true
+    );
+
+    // Siblings sharing father & phone must NOT be treated as duplicates
+    assert.equal(
+      isSameMatrimonialIdentity(
+        {
+          gender: 'bride',
+          candidateName: 'Neha Verma',
+          fatherName: 'Rajesh Verma',
+          contactPhone: '9907701119',
+        },
+        {
+          gender: 'bride',
+          candidateName: 'Megha Verma',
+          fatherName: 'Rajesh Verma',
+          contactPhone: '9907701119',
+        }
+      ),
+      false
+    );
   });
 });

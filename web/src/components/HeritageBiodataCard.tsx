@@ -149,13 +149,17 @@ export function HeritageBiodataCard({
       value: displayOrNA(m.height),
       icon: Ruler,
     },
-    {
-      key: 'complexion',
-      labelHi: 'रंग',
-      labelEn: 'Complexion',
-      value: displayOrNA(m.complexion),
-      icon: Sparkles,
-    },
+    ...(!isFieldMissingValue(m.complexion) || canMasterEdit
+      ? [
+          {
+            key: 'complexion',
+            labelHi: 'रंग',
+            labelEn: 'Complexion',
+            value: displayOrNA(m.complexion),
+            icon: Sparkles,
+          },
+        ]
+      : []),
     {
       key: 'mamaGotra',
       labelHi: 'मामा का गोत्र',
@@ -204,8 +208,10 @@ export function HeritageBiodataCard({
       data-testid="heritage-biodata-card"
       data-serial={canMasterEdit ? serialBadge : undefined}
       data-gender={m.gender}
-      className={`relative flex h-full flex-col overflow-hidden rounded-3xl border-2 shadow-md transition hover:shadow-lg ${palette.cardSurface}`}
+      className={`relative flex h-full flex-col overflow-hidden rounded-3xl border-2 shadow-md ring-1 ring-amber-400/25 transition duration-200 hover:-translate-y-0.5 hover:shadow-xl ${palette.cardSurface}`}
     >
+      {/* Heritage Golden Top Accent Line */}
+      <div className="h-1 w-full bg-gradient-to-r from-amber-400 via-amber-500 to-amber-400" />
       {/* Subtle Gender-Tinted Header Trim */}
       <div className={`px-4 py-2 ${palette.topTrim}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -287,7 +293,8 @@ export function HeritageBiodataCard({
                 <img
                   src={resolvedPhotoUrl}
                   alt={displayCandidateName}
-                  className="h-full w-full scale-[1.03] object-cover object-top"
+                  crossOrigin="anonymous"
+                  className="h-full w-full object-cover object-top"
                   loading="lazy"
                 />
               ) : (

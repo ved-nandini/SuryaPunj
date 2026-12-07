@@ -20,6 +20,7 @@ import { SAMMELAN_DIRECTORY_2026 } from '../data/sammelanDirectory2026';
 import {
   formatCandidateDisplayName,
   formatFatherDisplayName,
+  isSameMatrimonialIdentity,
   NOT_AVAILABLE_TEXT,
 } from './biodataCompleteness';
 import type {
@@ -662,7 +663,32 @@ export async function importMatrimonialEntriesBatch(
   startingSerial = 1
 ): Promise<KarmaSubmission[]> {
   const now = Date.now();
-  const createdRecords: KarmaSubmission[] = entries.map((entry, idx) => {
+  const dedupedInputs: MatrimonialDetails[] = [];
+  for (const entry of entries) {
+    if (!dedupedInputs.some((existing) => isSameMatrimonialIdentity(existing, entry))) {
+      dedupedInputs.push(entry);
+    }
+  }
+
+  let existingMatrimonials: Partial<MatrimonialDetails>[] = [];
+  if (isFirebaseConfigured && db) {
+    const existingSnap = await getDocs(
+      query(collection(db, 'karmaSubmissions'), where('formType', '==', 'matrimonial'))
+    );
+    existingMatrimonials = existingSnap.docs
+      .map((d) => d.data().matrimonial as Partial<MatrimonialDetails> | undefined)
+      .filter((m): m is Partial<MatrimonialDetails> => Boolean(m));
+  } else {
+    existingMatrimonials = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
+      .filter((s) => s.formType === 'matrimonial' && s.matrimonial)
+      .map((s) => s.matrimonial as Partial<MatrimonialDetails>);
+  }
+
+  const filteredInputs = dedupedInputs.filter(
+    (entry) => !existingMatrimonials.some((existing) => isSameMatrimonialIdentity(existing, entry))
+  );
+
+  const createdRecords: KarmaSubmission[] = filteredInputs.map((entry, idx) => {
     const serialNo =
       entry.serialNo?.trim() || String(startingSerial + idx).padStart(2, '0');
     const refCode = `JSP-MAT-${String(2000 + idx).padStart(4, '0')}`;
@@ -716,6 +742,8 @@ export async function importMatrimonialEntriesBatch(
   return createdRecords;
 }
 
+export { isSameMatrimonialIdentity };
+
 export async function syncDirectoryDatasetToFirestore(
   syncedBy: {
     uid: string;
@@ -733,7 +761,13 @@ export async function syncDirectoryDatasetToFirestore(
     let updatedCount = 0;
 
     for (const rec of SAMMELAN_DIRECTORY_2026) {
-      const cur = byId.get(rec.id);
+      const cur =
+        byId.get(rec.id) ||
+        nextList.find(
+          (item) =>
+            item.formType === 'matrimonial' &&
+            isSameMatrimonialIdentity(item.matrimonial, rec.matrimonial)
+        );
       if (!cur) {
         nextList.push(rec);
         createdCount++;
@@ -747,7 +781,7 @@ export async function syncDirectoryDatasetToFirestore(
           ...rec.matrimonial,
           photoUrl: keepCustom ? curPhoto : rec.matrimonial.photoUrl,
         };
-        const idx = nextList.findIndex((s) => s.id === rec.id);
+        const idx = nextList.findIndex((s) => s.id === cur.id);
         if (idx >= 0) nextList[idx] = { ...cur, matrimonial: merged };
         updatedCount++;
       }
@@ -770,16 +804,38 @@ export async function syncDirectoryDatasetToFirestore(
   );
   const existingRefs = new Set(existingSnap.docs.map((d) => String(d.data().refCode || '')));
 
-  const toWrite: { rec: KarmaSubmission; mode: 'create' | 'update'; existingPhoto?: string }[] = [];
+  const existingDocsList = existingSnap.docs.map((d) => ({
+    id: d.id,
+    data: d.data() as Record<string, unknown>,
+  }));
+
+  const toWrite: {
+    docId: string;
+    rec: KarmaSubmission;
+    mode: 'create' | 'update';
+    existingPhoto?: string;
+  }[] = [];
   for (const entry of SAMMELAN_DIRECTORY_2026) {
     const existingDoc = existingById.get(entry.id);
-    if (!existingDoc && !existingRefs.has(entry.refCode)) {
-      toWrite.push({ rec: entry, mode: 'create' });
-    } else if (existingDoc && refreshExisting && entry.matrimonial) {
-      const prevMat = existingDoc.matrimonial as Record<string, unknown> | undefined;
+    const matchedManualDoc =
+      !existingDoc && !existingRefs.has(entry.refCode)
+        ? existingDocsList.find((docItem) =>
+            isSameMatrimonialIdentity(
+              docItem.data.matrimonial as Partial<MatrimonialDetails> | undefined,
+              entry.matrimonial
+            )
+          )
+        : undefined;
+
+    if (!existingDoc && !existingRefs.has(entry.refCode) && !matchedManualDoc) {
+      toWrite.push({ docId: entry.id, rec: entry, mode: 'create' });
+    } else if ((existingDoc || matchedManualDoc) && refreshExisting && entry.matrimonial) {
+      const targetDocId = existingDoc ? entry.id : matchedManualDoc!.id;
+      const targetData = existingDoc || matchedManualDoc!.data;
+      const prevMat = targetData.matrimonial as Record<string, unknown> | undefined;
       const existingPhoto =
         typeof prevMat?.photoUrl === 'string' ? prevMat.photoUrl.trim() : undefined;
-      toWrite.push({ rec: entry, mode: 'update', existingPhoto });
+      toWrite.push({ docId: targetDocId, rec: entry, mode: 'update', existingPhoto });
     }
   }
 
@@ -792,7 +848,7 @@ export async function syncDirectoryDatasetToFirestore(
     const chunk = toWrite.slice(i, i + 40);
     const batch = writeBatch(firestore);
     for (const item of chunk) {
-      const refDoc = doc(collection(firestore, 'karmaSubmissions'), item.rec.id);
+      const refDoc = doc(collection(firestore, 'karmaSubmissions'), item.docId);
       if (item.mode === 'create') {
         batch.set(
           refDoc,

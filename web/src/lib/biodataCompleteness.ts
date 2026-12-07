@@ -11,6 +11,62 @@ export function isFieldMissingValue(val?: string | null): boolean {
   return EMPTY_VALUE_PATTERN.test(clean);
 }
 
+function normalizeIdentityText(value?: string): string {
+  if (!value) return '';
+  return value
+    .toLowerCase()
+    .replace(/\b(mr|mrs|ms|miss|dr|smt|shri|late|chi|ku|kumari|kunwar|lt)\b\.?/gi, ' ')
+    .replace(/(कुंवर|कुमारी|सुश्री|श्रीमती|श्री|स्व\.|स्वर्गीय|डॉ\.|ठाकुर)/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractPhoneDigitsSet(phone?: string): Set<string> {
+  const digits = new Set<string>();
+  if (!phone) return digits;
+  const matches = phone.match(/\d{10,}/g) || [];
+  for (const m of matches) {
+    digits.add(m.slice(-10));
+  }
+  return digits;
+}
+
+export function isSameMatrimonialIdentity(
+  a?: Partial<MatrimonialDetails>,
+  b?: Partial<MatrimonialDetails>
+): boolean {
+  if (!a || !b) return false;
+  if (a.gender && b.gender && a.gender !== b.gender) return false;
+
+  const nameA = normalizeIdentityText(a.candidateName);
+  const nameB = normalizeIdentityText(b.candidateName);
+  if (!nameA || !nameB) return false;
+
+  const firstA = nameA.split(' ')[0];
+  const firstB = nameB.split(' ')[0];
+  const nameMatches = nameA === nameB || (firstA.length >= 3 && firstA === firstB);
+
+  const fatherA = normalizeIdentityText(a.fatherName);
+  const fatherB = normalizeIdentityText(b.fatherName);
+  if (nameA === nameB && fatherA && fatherB && fatherA === fatherB) {
+    return true;
+  }
+
+  const phonesA = extractPhoneDigitsSet(a.contactPhone);
+  const phonesB = extractPhoneDigitsSet(b.contactPhone);
+  const phoneOverlap = [...phonesA].some((p) => phonesB.has(p));
+  const bilingualNameMatch =
+    nameMatches ||
+    (firstA.length >= 3 && matchesBilingualSearch([b.candidateName || ''], firstA)) ||
+    (firstB.length >= 3 && matchesBilingualSearch([a.candidateName || ''], firstB));
+  if (phoneOverlap && bilingualNameMatch) {
+    return true;
+  }
+
+  return false;
+}
+
 export interface BiodataCompletenessSummary {
   filled: number;
   total: number;
