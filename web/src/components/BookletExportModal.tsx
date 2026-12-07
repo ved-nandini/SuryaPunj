@@ -112,20 +112,18 @@ function RoyalHeritageBookletCard({
 
   const theme = isGroom
     ? {
-        card: 'border-[#d4a353] bg-[#fffaf0]/95',
-        header: 'bg-gradient-to-r from-[#0b2c5d] via-[#174891] to-[#0b2c5d] text-white',
-        badge: 'bg-amber-300 text-[#0b2c5d]',
+        card: 'border-[#c8a96e] bg-[#fffdf6]/95',
+        nameColor: 'text-[#0b2c5d]',
+        serialBox: 'border-[#0b2c5d]/40 bg-[#edf4ff] text-[#0b2c5d]',
         photo: 'border-[#c6933a] bg-[#fdf6e7]',
         icon: 'text-[#0b2c5d]',
-        phone: 'border border-[#d4a353] bg-[#fdf2dc] text-[#0b2c5d]',
       }
     : {
-        card: 'border-[#d495a3] bg-[#fff8f6]/95',
-        header: 'bg-gradient-to-r from-[#9f1239] via-[#be185d] to-[#9f1239] text-white',
-        badge: 'bg-amber-200 text-[#881337]',
-        photo: 'border-[#c97a8b] bg-[#fdf2f4]',
-        icon: 'text-[#9f1239]',
-        phone: 'border border-[#d495a3] bg-[#fceef2] text-[#881337]',
+        card: 'border-[#c88d7f] bg-[#fffaf7]/95',
+        nameColor: 'text-[#7c1218]',
+        serialBox: 'border-[#7c1218]/40 bg-[#fdf0ee] text-[#7c1218]',
+        photo: 'border-[#b96b5c] bg-[#fdf2f0]',
+        icon: 'text-[#7c1218]',
       };
 
   const serialLabel = m.serialNo?.trim() || submission.refCode.replace('JSP-', '');
@@ -139,132 +137,118 @@ function RoyalHeritageBookletCard({
 
   return (
     <div
-      className={`flex h-full flex-col overflow-hidden rounded-xl border-[1.5px] shadow-xs ${theme.card}`}
+      className={`flex h-full items-center overflow-hidden rounded-xl border-[1.5px] shadow-xs ${
+        isEight ? 'gap-2 p-2' : isDense ? 'gap-2.5 p-2.5' : 'gap-3 p-3'
+      } ${theme.card}`}
     >
-      {/* Top Heritage Golden Accent + Groom(Blue)/Bride(Pink) Headline Only */}
-      <div className="h-[2px] w-full bg-gradient-to-r from-amber-300 via-amber-500 to-amber-300" />
-      <div className={`flex items-center justify-between gap-1.5 px-2.5 py-1 ${theme.header}`}>
-        <h4
-          className={`min-w-0 flex-1 truncate font-black tracking-wide ${
-            isEight ? 'text-[11.5px]' : isDense ? 'text-[13px]' : 'text-[14.5px]'
-          }`}
-        >
-          {displayName}
-        </h4>
-        <span
-          className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[9.5px] font-black shadow-2xs ${theme.badge}`}
-        >
-          {serialLabel}
-        </span>
-      </div>
-
-      {/* 2-Column Body: Exact 4:5 Portrait Photo + Balanced Cream Details */}
+      {/* Left: Exact 4:5 Portrait Photo inside Clean Outer Frame */}
       <div
-        className={`flex min-h-0 flex-1 flex-col justify-between ${
-          isEight ? 'gap-1 p-1.5' : isDense ? 'gap-1.5 p-2' : 'gap-2 p-2.5'
+        className={`aspect-[4/5] shrink-0 overflow-hidden rounded-xl border-2 shadow-2xs ${theme.photo} ${
+          isEight ? 'w-[90px]' : isDense ? 'w-[112px]' : 'w-[140px]'
         }`}
       >
-        <div className="flex items-start gap-2.5">
-          {/* Exact 4:5 Portrait Photo (never vertically stretched) */}
-          <div
-            className={`aspect-[4/5] shrink-0 overflow-hidden rounded-xl border-2 shadow-2xs ${theme.photo} ${
-              isEight ? 'w-[92px]' : isDense ? 'w-[112px]' : 'w-[140px]'
-            }`}
-          >
-            {resolvedPhotoUrl ? (
-              <img
-                src={resolvedPhotoUrl}
-                alt={displayName}
-                crossOrigin="anonymous"
-                className="h-full w-full object-cover object-top"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-amber-800/50">
-                <User className="h-7 w-7" />
-              </div>
-            )}
+        {resolvedPhotoUrl ? (
+          <img
+            src={resolvedPhotoUrl}
+            alt={displayName}
+            crossOrigin="anonymous"
+            className="h-full w-full object-cover object-top"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-amber-800/50">
+            <User className="h-7 w-7" />
           </div>
+        )}
+      </div>
 
-          {/* Right Column: Bigger Father Name, 2-Line Address & Balanced Info */}
-          <div
-            className={`min-w-0 flex-1 space-y-0.5 leading-snug text-slate-900 ${
-              isEight ? 'text-[9.2px]' : isDense ? 'text-[10.2px]' : 'text-[11.5px]'
+      {/* Right: Unified Info List (Name + Square Serial Box at top, Contact at bottom of list) */}
+      <div
+        className={`flex min-w-0 flex-1 flex-col justify-center space-y-0.5 leading-snug text-slate-900 ${
+          isEight ? 'text-[9px]' : isDense ? 'text-[10px]' : 'text-[11.5px]'
+        }`}
+      >
+        {/* Top Row: Dark Bold Name + Square Serial Number Box in Corner */}
+        <div className="mb-0.5 flex items-start justify-between gap-1.5 border-b border-amber-300/60 pb-0.5">
+          <h4
+            className={`min-w-0 flex-1 truncate font-black tracking-wide ${theme.nameColor} ${
+              isEight ? 'text-[12px]' : isDense ? 'text-[13.5px]' : 'text-[15px]'
             }`}
           >
-            {fields.father && hasVal(m.fatherName) && (
-              <p
-                className={`flex items-start gap-1 font-extrabold text-slate-950 ${
-                  isEight ? 'text-[10px]' : isDense ? 'text-[11.2px]' : 'text-[12.5px]'
-                }`}
-              >
-                <User className={`mt-0.5 h-3 w-3 shrink-0 ${theme.icon}`} />
-                <span className="line-clamp-1">
-                  <span className={theme.icon}>पिता:</span> {displayFather}
-                </span>
-              </p>
-            )}
-            {fields.mother && hasVal(m.motherName) && (
-              <p className="flex items-start gap-1">
-                <Users className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
-                <span className="line-clamp-1">
-                  <strong className={theme.icon}>माता:</strong> {clean(m.motherName)}
-                </span>
-              </p>
-            )}
-            {fields.gotra && hasVal(m.gotraOrKul) && (
-              <p className="flex items-start gap-1">
-                <MapPin className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
-                <span className="line-clamp-1">
-                  <strong className={theme.icon}>गोत्र:</strong> {clean(m.gotraOrKul)}
-                  {fields.mamaGotra && hasVal(m.mamaGotra) ? ` (${clean(m.mamaGotra)})` : ''}
-                </span>
-              </p>
-            )}
-            {!fields.gotra && fields.mamaGotra && hasVal(m.mamaGotra) && (
-              <p className="line-clamp-1">
-                <strong className={theme.icon}>मामा गोत्र:</strong> {clean(m.mamaGotra)}
-              </p>
-            )}
-            {fields.dobHeight && dobHeightLine && (
-              <p className="line-clamp-1 font-semibold text-slate-900">{dobHeightLine}</p>
-            )}
-            {fields.education && hasVal(m.education) && (
-              <p className="flex items-start gap-1">
-                <GraduationCap className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
-                <span className="line-clamp-2">
-                  <strong className={theme.icon}>शिक्षा:</strong> {clean(m.education)}
-                </span>
-              </p>
-            )}
-            {fields.occupationIncome && (occPart || incPart) && (
-              <p className="flex items-start gap-1">
-                <Briefcase className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
-                <span className="line-clamp-2">
-                  <strong className={theme.icon}>कार्य:</strong> {occPart}{' '}
-                  {incPart && <span className="whitespace-nowrap font-bold">{incPart}</span>}
-                </span>
-              </p>
-            )}
-            {fields.address && hasVal(m.cityState) && (
-              <p className="line-clamp-2 break-words text-slate-800">
-                <strong className={theme.icon}>पता:</strong> {clean(m.cityState)}
-              </p>
-            )}
-          </div>
+            {displayName}
+          </h4>
+          <span
+            className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md border px-1 text-[9.5px] font-black ${theme.serialBox}`}
+          >
+            {serialLabel}
+          </span>
         </div>
 
-        {/* Bottom Cream-Gold Contact Bar */}
-        {fields.phone && hasVal(m.contactPhone) && (
-          <div className="mt-auto">
-            <span
-              className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-0.5 font-black shadow-2xs ${theme.phone} ${
-                isEight ? 'text-[9px]' : isDense ? 'text-[10px]' : 'text-[11px]'
-              }`}
-            >
-              <Phone className="h-2.5 w-2.5 shrink-0" />
-              <span className="truncate">संपर्क: {clean(m.contactPhone)}</span>
+        {fields.father && hasVal(m.fatherName) && (
+          <p
+            className={`flex items-start gap-1 font-extrabold text-slate-950 ${
+              isEight ? 'text-[9.8px]' : isDense ? 'text-[11px]' : 'text-[12.5px]'
+            }`}
+          >
+            <User className={`mt-0.5 h-3 w-3 shrink-0 ${theme.icon}`} />
+            <span className="line-clamp-1">
+              <span className={theme.icon}>पिता:</span> {displayFather}
             </span>
-          </div>
+          </p>
+        )}
+        {fields.mother && hasVal(m.motherName) && (
+          <p className="flex items-start gap-1">
+            <Users className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="line-clamp-1">
+              <strong className={theme.icon}>माता:</strong> {clean(m.motherName)}
+            </span>
+          </p>
+        )}
+        {fields.gotra && hasVal(m.gotraOrKul) && (
+          <p className="flex items-start gap-1">
+            <MapPin className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="line-clamp-1">
+              <strong className={theme.icon}>गोत्र:</strong> {clean(m.gotraOrKul)}
+              {fields.mamaGotra && hasVal(m.mamaGotra) ? ` (${clean(m.mamaGotra)})` : ''}
+            </span>
+          </p>
+        )}
+        {!fields.gotra && fields.mamaGotra && hasVal(m.mamaGotra) && (
+          <p className="line-clamp-1">
+            <strong className={theme.icon}>मामा गोत्र:</strong> {clean(m.mamaGotra)}
+          </p>
+        )}
+        {fields.dobHeight && dobHeightLine && (
+          <p className="line-clamp-1 font-semibold text-slate-900">{dobHeightLine}</p>
+        )}
+        {fields.education && hasVal(m.education) && (
+          <p className="flex items-start gap-1">
+            <GraduationCap className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="line-clamp-1">
+              <strong className={theme.icon}>शिक्षा:</strong> {clean(m.education)}
+            </span>
+          </p>
+        )}
+        {fields.occupationIncome && (occPart || incPart) && (
+          <p className="flex items-start gap-1">
+            <Briefcase className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="line-clamp-2">
+              <strong className={theme.icon}>कार्य:</strong> {occPart}{' '}
+              {incPart && <span className="whitespace-nowrap font-bold">{incPart}</span>}
+            </span>
+          </p>
+        )}
+        {fields.address && hasVal(m.cityState) && (
+          <p className="line-clamp-2 break-words text-slate-800">
+            <strong className={theme.icon}>पता:</strong> {clean(m.cityState)}
+          </p>
+        )}
+        {fields.phone && hasVal(m.contactPhone) && (
+          <p className="flex items-center gap-1 pt-0.5 font-extrabold text-slate-950">
+            <Phone className={`h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="truncate">
+              <strong className={theme.icon}>संपर्क:</strong> {clean(m.contactPhone)}
+            </span>
+          </p>
         )}
       </div>
     </div>
@@ -601,13 +585,14 @@ export function BookletExportModal({
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() =>
-                      setSafeZone(
-                        customBgUrl
-                          ? { topPct: 19, bottomPct: 10, leftPct: 4, rightPct: 4 }
-                          : { topPct: 4, bottomPct: 4, leftPct: 4, rightPct: 4 }
-                      )
-                    }
+                    onClick={() => {
+                      const avgLR = Number(((safeZone.leftPct + safeZone.rightPct) / 2).toFixed(1));
+                      setSafeZone((prev) => ({
+                        ...prev,
+                        leftPct: avgLR,
+                        rightPct: avgLR,
+                      }));
+                    }}
                     className="inline-flex items-center gap-1 rounded-lg border border-[#0b2c5d]/30 bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#0b2c5d] hover:bg-sky-50"
                   >
                     <AlignCenter className="h-3 w-3" />
