@@ -2296,7 +2296,8 @@ const SORTED_ROWS = [...RAW_CLEAN_ROWS].sort((a, b) => a.sheetSerial - b.sheetSe
 export const SAMMELAN_DIRECTORY_2026: KarmaSubmission[] = SORTED_ROWS.map((row, idx) => {
   const displaySerial = String(idx + 1).padStart(2, '0');
   const note = row.adminNote || PENDING_REVIEW_NOTES[row.sheetSerial];
-  const rowStatus: ModerationStatus = row.status || (note ? 'pending' : 'approved');
+  const rowStatus: ModerationStatus =
+    row.status || (row.sheetSerial >= 106 || note ? 'pending' : 'approved');
 
   const details: MatrimonialDetails = {
     serialNo: displaySerial,

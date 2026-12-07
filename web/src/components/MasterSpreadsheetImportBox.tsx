@@ -41,12 +41,12 @@ export function MasterSpreadsheetImportBox({
           email: user.email,
           displayName: user.displayName,
         },
-        { refreshExisting: true }
+        { refreshExisting: false }
       );
       setMessage(
         lang === 'hi'
-          ? `${res.total} में से ${res.createdCount} नए व ${res.updatedCount} रिकॉर्ड्स अपडेट हुए (कस्टम फ़ोटो सुरक्षित रहे)।`
-          : `Synced ${res.createdCount} created and ${res.updatedCount} updated records (${res.skippedCount} unchanged out of ${res.total}).`
+          ? `${res.createdCount} नए रिकॉर्ड्स Pending स्थिति में Firestore में जुड़ गए (${res.skippedCount} पहले से मौजूद रिकॉर्ड्स बिना डुप्लीकेट सुरक्षित रहे)।`
+          : `Added ${res.createdCount} new profiles as Pending (${res.skippedCount} existing profiles preserved without duplicates).`
       );
       await onImported();
     } catch (err) {
@@ -131,8 +131,8 @@ export function MasterSpreadsheetImportBox({
                   ? 'सिंक हो रहा है...'
                   : 'Syncing...'
                 : lang === 'hi'
-                  ? `${SAMMELAN_DIRECTORY_2026.length} रिकॉर्ड्स Firestore में सिंक करें`
-                  : `Sync ${SAMMELAN_DIRECTORY_2026.length} Profiles to Firestore`}
+                  ? `नए रिकॉर्ड्स Pending में सिंक करें (${SAMMELAN_DIRECTORY_2026.length})`
+                  : `Sync New Profiles as Pending (${SAMMELAN_DIRECTORY_2026.length})`}
             </span>
           </button>
           <button
