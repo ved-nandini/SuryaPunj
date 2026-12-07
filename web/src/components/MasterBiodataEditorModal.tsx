@@ -161,6 +161,20 @@ function MasterBiodataEditorForm({
   onDelete?: (submission: KarmaSubmission) => void;
 }) {
   const [form, setForm] = useState<MatrimonialDetails>(() => ({ ...initialDetails }));
+  const [phone1, setPhone1] = useState<string>(() => {
+    const parts = (initialDetails.contactPhone || '')
+      .split(/[,/]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return parts[0] || '';
+  });
+  const [phone2, setPhone2] = useState<string>(() => {
+    const parts = (initialDetails.contactPhone || '')
+      .split(/[,/]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return parts.slice(1).join(', ');
+  });
   const [status, setStatus] = useState<ModerationStatus>(submission.status);
   const [adminNote, setAdminNote] = useState<string>(submission.adminNote || '');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -169,12 +183,18 @@ function MasterBiodataEditorForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const mergedContactPhone =
+    phone1.trim() === NOT_AVAILABLE_TEXT
+      ? NOT_AVAILABLE_TEXT
+      : [phone1.trim(), phone2.trim()].filter(Boolean).join(', ');
+
   const completeness = computeBiodataCompleteness({
     ...form,
+    contactPhone: mergedContactPhone,
     photoUrl: previewUrl,
   });
 
-  const callablePhone = extractCallableTenDigitPhone(form.contactPhone);
+  const callablePhone = extractCallableTenDigitPhone(mergedContactPhone);
   const waHref = callablePhone
     ? `https://wa.me/91${callablePhone}?text=${encodeURIComponent(
         `जयतु सूर्य पुंज जन कल्याण संस्था — क्षत्रिय राजपूत एकता सम्मेलन 2026।\nनमस्ते, ${form.candidateName} की विवाह परिचय निर्देशिका प्रोफ़ाइल (Ref: ${submission.refCode}) हेतु कृपया निम्न जानकारी भेजें:\n${
@@ -213,6 +233,7 @@ function MasterBiodataEditorForm({
         submission.id,
         {
           ...form,
+          contactPhone: mergedContactPhone,
           photoUrl: nextPhotoUrl || undefined,
         },
         targetStatus,
@@ -517,14 +538,30 @@ function MasterBiodataEditorForm({
             onChange={(v) => setField('monthlyIncome', v)}
           />
           <EditableFieldWithNotAvailable
-            label={lang === 'hi' ? 'अभिभावक नं. *' : 'Guardian Phone(s) *'}
-            value={form.contactPhone}
+            label={lang === 'hi' ? 'अभिभावक नं. 1 *' : 'Guardian Phone 1 *'}
+            value={phone1}
             required
             inputType="tel"
             inputMode="tel"
+            placeholder={lang === 'hi' ? '10 अंकों का मोबाइल नंबर' : '10-digit mobile'}
             lang={lang}
-            onChange={(v) => setField('contactPhone', v)}
+            onChange={setPhone1}
           />
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="text-xs font-extrabold text-slate-700">
+                {lang === 'hi' ? 'अभिभावक नं. 2 (वैकल्पिक)' : 'Guardian Phone 2 (Optional)'}
+              </label>
+            </div>
+            <input
+              type="tel"
+              inputMode="tel"
+              value={phone2}
+              onChange={(e) => setPhone2(e.target.value)}
+              placeholder={lang === 'hi' ? 'दूसरा मोबाइल नंबर (यदि हो)' : 'Alternate phone'}
+              className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 outline-none transition focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20"
+            />
+          </div>
         </div>
 
         <EditableFieldWithNotAvailable

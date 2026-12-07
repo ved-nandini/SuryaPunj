@@ -135,16 +135,7 @@ export function MasterSpreadsheetImportBox({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {unsyncedCount === 0 ? (
-            <span className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-emerald-900">
-              <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-              <span>
-                {lang === 'hi'
-                  ? `सभी ${SAMMELAN_DIRECTORY_2026.length} शीट रिकॉर्ड्स सिंक हैं (0 नए शेष)`
-                  : `All ${SAMMELAN_DIRECTORY_2026.length} Sheet Profiles Synced`}
-              </span>
-            </span>
-          ) : (
+          {unsyncedCount > 0 && (
             <button
               type="button"
               disabled={syncingSeed}

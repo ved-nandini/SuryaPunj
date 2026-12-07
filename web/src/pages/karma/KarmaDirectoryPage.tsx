@@ -74,7 +74,7 @@ export function KarmaDirectoryPage() {
   // Directory filters, sort/shuffle & progressive reveal
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'all' | 'groom' | 'bride'>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'incomplete'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'complete' | 'incomplete'>('all');
   const [photoPendingOnly, setPhotoPendingOnly] = useState(false);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [sortMode, setSortMode] = useState<DirectorySortMode>('shuffled');
@@ -270,6 +270,7 @@ export function KarmaDirectoryPage() {
       if (canManageDirectory) {
         if (statusFilter === 'pending' && p.status !== 'pending') return false;
         if (statusFilter === 'approved' && p.status !== 'approved') return false;
+        if (statusFilter === 'complete' && !computeBiodataCompleteness(m).isComplete) return false;
         if (statusFilter === 'incomplete' && computeBiodataCompleteness(m).isComplete) return false;
       }
       if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
@@ -312,9 +313,10 @@ export function KarmaDirectoryPage() {
   const missingPhotoCount = profiles.filter((p) => !p.matrimonial?.photoUrl).length;
   const approvedCount = profiles.filter((p) => p.status === 'approved').length;
   const pendingCount = profiles.filter((p) => p.status === 'pending').length;
-  const incompleteCount = profiles.filter(
-    (p) => !computeBiodataCompleteness(p.matrimonial).isComplete
+  const complete100Count = profiles.filter(
+    (p) => computeBiodataCompleteness(p.matrimonial).isComplete
   ).length;
+  const incompleteCount = profiles.length - complete100Count;
 
   if (loading) {
     return <div className="h-64 animate-pulse rounded-3xl bg-amber-100/60" />;
@@ -668,6 +670,7 @@ export function KarmaDirectoryPage() {
                   ['all', lang === 'hi' ? `सभी (${profiles.length})` : `All (${profiles.length})`],
                   ['pending', lang === 'hi' ? `लंबित (${pendingCount})` : `Pending (${pendingCount})`],
                   ['approved', lang === 'hi' ? `स्वीकृत (${approvedCount})` : `Approved (${approvedCount})`],
+                  ['complete', lang === 'hi' ? `पूर्ण 100% (${complete100Count})` : `100% Complete (${complete100Count})`],
                   ['incomplete', lang === 'hi' ? `अपूर्ण <100% (${incompleteCount})` : `Incomplete (${incompleteCount})`],
                 ] as const
               ).map(([val, label]) => (

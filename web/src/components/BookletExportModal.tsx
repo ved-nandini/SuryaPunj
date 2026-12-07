@@ -91,12 +91,10 @@ function RoyalHeritageBookletCard({
   submission,
   cardsPerPage,
   fields,
-  useHeritageTheme,
 }: {
   submission: KarmaSubmission;
   cardsPerPage: BookletCardsPerPage;
   fields: BookletFieldConfig;
-  useHeritageTheme: boolean;
 }) {
   const m = submission.matrimonial;
   if (!m) return null;
@@ -111,38 +109,29 @@ function RoyalHeritageBookletCard({
   const hasVal = (v?: string) => !isFieldMissingValue(v);
   const clean = (v?: string) => (v || '').trim();
 
-  const theme = useHeritageTheme
+  const theme = isGroom
     ? {
-        card: 'border-[#c6933a] bg-[#fffcf4]/95',
-        header: 'bg-gradient-to-r from-[#5a0b0b] via-[#7c1212] to-[#5a0b0b] text-white',
-        badge: 'bg-amber-300 text-[#4a0909]',
-        photo: 'border-[#c6933a] bg-amber-50',
-        icon: 'text-[#7c1212]',
-        phone: 'bg-gradient-to-r from-[#6d0f0f] to-[#8f1818] text-white',
+        card: 'border-[#1d4ed8]/65 bg-[#f5f9ff]/95',
+        header: 'bg-gradient-to-r from-[#0b2c5d] via-[#174891] to-[#0b2c5d] text-white',
+        badge: 'bg-amber-300 text-[#0b2c5d]',
+        photo: 'border-[#c6933a] bg-sky-50',
+        icon: 'text-[#0b2c5d]',
+        phone: 'bg-gradient-to-r from-[#0b2c5d] to-[#174891] text-white',
       }
-    : isGroom
-      ? {
-          card: 'border-sky-400/90 bg-white/95',
-          header: 'bg-gradient-to-r from-[#0b2c5d] via-[#154284] to-[#0b2c5d] text-white',
-          badge: 'bg-amber-300 text-[#0b2c5d]',
-          photo: 'border-sky-300 bg-sky-50',
-          icon: 'text-[#0b2c5d]',
-          phone: 'bg-[#0b2c5d] text-white',
-        }
-      : {
-          card: 'border-rose-400/90 bg-white/95',
-          header: 'bg-gradient-to-r from-[#881337] via-[#be185d] to-[#881337] text-white',
-          badge: 'bg-amber-200 text-[#881337]',
-          photo: 'border-rose-300 bg-rose-50',
-          icon: 'text-rose-800',
-          phone: 'bg-[#9f1239] text-white',
-        };
+    : {
+        card: 'border-[#be185d]/60 bg-[#fff7f9]/95',
+        header: 'bg-gradient-to-r from-[#7c1229] via-[#be185d] to-[#7c1229] text-white',
+        badge: 'bg-amber-200 text-[#7c1229]',
+        photo: 'border-[#c6933a] bg-rose-50',
+        icon: 'text-[#9f1239]',
+        phone: 'bg-gradient-to-r from-[#881337] to-[#be185d] text-white',
+      };
 
   const serialLabel = m.serialNo?.trim() || submission.refCode.replace('JSP-', '');
 
   const dobPart = hasVal(m.dobOrAge) ? `जन्म: ${clean(m.dobOrAge)}` : '';
   const heightPart = hasVal(m.height) ? `कद: ${clean(m.height)}` : '';
-  const dobHeightLine = [dobPart, heightPart].filter(Boolean).join('  |  ');
+  const dobHeightLine = [dobPart, heightPart].filter(Boolean).join(' • ');
 
   const occPart = hasVal(m.occupation) ? clean(m.occupation) : '';
   const incPart = hasVal(m.monthlyIncome) ? `(${clean(m.monthlyIncome)})` : '';
@@ -152,57 +141,54 @@ function RoyalHeritageBookletCard({
     <div
       className={`flex h-full flex-col overflow-hidden rounded-xl border-[1.5px] shadow-xs ${theme.card}`}
     >
-      {/* Top Name Header */}
+      {/* Top Heritage Golden Accent + Name & Serial Header */}
+      <div className="h-[2px] w-full bg-gradient-to-r from-amber-300 via-amber-500 to-amber-300" />
       <div className={`flex items-center justify-between gap-1.5 px-2.5 py-1 ${theme.header}`}>
         <h4
           className={`min-w-0 flex-1 truncate font-black tracking-wide ${
-            isEight ? 'text-[11px]' : isDense ? 'text-[12px]' : 'text-[13.5px]'
+            isEight ? 'text-[11.5px]' : isDense ? 'text-[12.5px]' : 'text-[14px]'
           }`}
         >
           {displayName}
         </h4>
         <span
-          className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[9.5px] font-black ${theme.badge}`}
+          className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[9.5px] font-black shadow-2xs ${theme.badge}`}
         >
           {serialLabel}
         </span>
       </div>
 
-      {/* Body */}
+      {/* 2-Column Body: Full-Height Left Photo + Balanced Right Info & Bottom Contact */}
       <div
-        className={`flex flex-1 flex-col justify-between ${
-          isEight ? 'gap-1 p-1.5' : isDense ? 'gap-1.5 p-2' : 'gap-2 p-2.5'
+        className={`flex min-h-0 flex-1 items-stretch ${
+          isEight ? 'gap-2 p-1.5' : isDense ? 'gap-2.5 p-2' : 'gap-3 p-2.5'
         }`}
       >
-        <div className="flex items-start gap-2">
-          {/* 4:5 Portrait Photo */}
-          <div
-            className={`shrink-0 overflow-hidden rounded-lg border ${theme.photo} ${
-              isEight
-                ? 'h-[78px] w-[62px]'
-                : isDense
-                  ? 'h-[92px] w-[74px]'
-                  : 'h-[116px] w-[93px]'
-            }`}
-          >
-            {resolvedPhotoUrl ? (
-              <img
-                src={resolvedPhotoUrl}
-                alt={displayName}
-                crossOrigin="anonymous"
-                className="h-full w-full object-cover object-top"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-amber-800/50">
-                <User className="h-5 w-5" />
-              </div>
-            )}
-          </div>
+        {/* Full-Height Left Portrait Photo */}
+        <div
+          className={`shrink-0 overflow-hidden rounded-xl border-2 shadow-2xs ${theme.photo} ${
+            isEight ? 'w-[92px]' : isDense ? 'w-[112px]' : 'w-[136px]'
+          }`}
+        >
+          {resolvedPhotoUrl ? (
+            <img
+              src={resolvedPhotoUrl}
+              alt={displayName}
+              crossOrigin="anonymous"
+              className="h-full w-full object-cover object-top"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-amber-800/50">
+              <User className="h-7 w-7" />
+            </div>
+          )}
+        </div>
 
-          {/* Right Info Rows — Strictly omit missing/unchecked fields */}
+        {/* Right Column: Balanced Info Rows + Contact Pill */}
+        <div className="flex min-w-0 flex-1 flex-col justify-between">
           <div
-            className={`min-w-0 flex-1 space-y-0.5 leading-snug text-slate-900 ${
-              isEight ? 'text-[8.8px]' : isDense ? 'text-[9.5px]' : 'text-[10.8px]'
+            className={`space-y-0.5 leading-snug text-slate-900 ${
+              isEight ? 'text-[9px]' : isDense ? 'text-[10px]' : 'text-[11.2px]'
             }`}
           >
             {fields.father && hasVal(m.fatherName) && (
@@ -226,7 +212,7 @@ function RoyalHeritageBookletCard({
                 <MapPin className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
                 <span className="line-clamp-1">
                   <strong className={theme.icon}>गोत्र:</strong> {clean(m.gotraOrKul)}
-                  {fields.mamaGotra && hasVal(m.mamaGotra) ? ` (मामा: ${clean(m.mamaGotra)})` : ''}
+                  {fields.mamaGotra && hasVal(m.mamaGotra) ? ` (${clean(m.mamaGotra)})` : ''}
                 </span>
               </p>
             )}
@@ -236,7 +222,7 @@ function RoyalHeritageBookletCard({
               </p>
             )}
             {fields.dobHeight && dobHeightLine && (
-              <p className="line-clamp-1 font-semibold">{dobHeightLine}</p>
+              <p className="line-clamp-1 font-semibold text-slate-900">{dobHeightLine}</p>
             )}
             {fields.education && hasVal(m.education) && (
               <p className="flex items-start gap-1">
@@ -255,26 +241,25 @@ function RoyalHeritageBookletCard({
               </p>
             )}
             {fields.address && hasVal(m.cityState) && (
-              <p className="line-clamp-1 text-slate-700">
+              <p className="line-clamp-2 text-slate-700">
                 <strong className={theme.icon}>पता:</strong> {clean(m.cityState)}
               </p>
             )}
           </div>
-        </div>
 
-        {/* Bottom Contact Pill */}
-        {fields.phone && hasVal(m.contactPhone) && (
-          <div className="flex justify-center pt-0.5">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-extrabold shadow-2xs ${theme.phone} ${
-                isEight ? 'text-[8.8px]' : isDense ? 'text-[9.5px]' : 'text-[10.5px]'
-              }`}
-            >
-              <Phone className="h-2.5 w-2.5 shrink-0" />
-              <span>संपर्क: {clean(m.contactPhone)}</span>
-            </span>
-          </div>
-        )}
+          {fields.phone && hasVal(m.contactPhone) && (
+            <div className="pt-1">
+              <span
+                className={`inline-flex w-full items-center justify-center gap-1 rounded-lg px-2 py-0.5 font-extrabold shadow-2xs ${theme.phone} ${
+                  isEight ? 'text-[8.8px]' : isDense ? 'text-[9.8px]' : 'text-[11px]'
+                }`}
+              >
+                <Phone className="h-2.5 w-2.5 shrink-0" />
+                <span className="truncate">{clean(m.contactPhone)}</span>
+              </span>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -395,6 +380,9 @@ export function BookletExportModal({
       const dataUrl = await toJpeg(node, {
         quality: 0.96,
         pixelRatio: 3,
+        width: 794,
+        height: 1123,
+        style: { margin: '0', transform: 'none' },
         cacheBust: true,
       });
       const link = document.createElement('a');
@@ -424,6 +412,9 @@ export function BookletExportModal({
         const dataUrl = await toJpeg(node, {
           quality: 0.94,
           pixelRatio: 3,
+          width: 794,
+          height: 1123,
+          style: { margin: '0', transform: 'none' },
           cacheBust: true,
         });
         if (i > 0) pdf.addPage('a4', 'portrait');
@@ -811,27 +802,28 @@ export function BookletExportModal({
                       </div>
 
                       <div className="w-full overflow-x-auto pb-2">
-                        <div
-                          ref={(el) => {
-                            pageRefs.current[page.pageNumber] = el;
-                          }}
-                          style={{
-                            backgroundImage: customBgUrl ? `url(${customBgUrl})` : undefined,
-                            backgroundSize: 'cover',
-                            backgroundPosition: 'center',
-                            paddingTop: `${safeZone.topPct}%`,
-                            paddingBottom: `${safeZone.bottomPct}%`,
-                            paddingLeft: `${safeZone.leftPct}%`,
-                            paddingRight: `${safeZone.rightPct}%`,
-                          }}
-                          className={`relative mx-auto flex h-[1123px] w-[794px] shrink-0 flex-col justify-between shadow-xl ${
-                            customBgUrl
-                              ? 'bg-[#fbf4e2]'
-                              : isGroomPage
-                                ? 'bg-gradient-to-br from-[#eef5ff] via-[#e4eeff] to-[#d9e8ff]'
-                                : 'bg-gradient-to-br from-[#fff1f5] via-[#fde5ed] to-[#fbd7e4]'
-                          }`}
-                        >
+                        <div className="mx-auto w-[794px] shrink-0 shadow-xl">
+                          <div
+                            ref={(el) => {
+                              pageRefs.current[page.pageNumber] = el;
+                            }}
+                            style={{
+                              backgroundImage: customBgUrl ? `url(${customBgUrl})` : undefined,
+                              backgroundSize: '100% 100%',
+                              backgroundPosition: 'center',
+                              paddingTop: `${safeZone.topPct}%`,
+                              paddingBottom: `${safeZone.bottomPct}%`,
+                              paddingLeft: `${safeZone.leftPct}%`,
+                              paddingRight: `${safeZone.rightPct}%`,
+                            }}
+                            className={`relative flex h-[1123px] w-[794px] flex-col justify-between ${
+                              customBgUrl
+                                ? 'bg-[#fbf4e2]'
+                                : isGroomPage
+                                  ? 'bg-gradient-to-br from-[#eef5ff] via-[#e4eeff] to-[#d9e8ff]'
+                                  : 'bg-gradient-to-br from-[#fff1f5] via-[#fde5ed] to-[#fbd7e4]'
+                            }`}
+                          >
                           {useDefaultChrome && (
                             <div
                               className={`mb-2.5 flex items-center justify-between rounded-xl border-b-2 border-amber-400 px-4 py-2 text-white shadow-xs ${
@@ -868,7 +860,6 @@ export function BookletExportModal({
                                 submission={item}
                                 cardsPerPage={cardsPerPage}
                                 fields={fields}
-                                useHeritageTheme={Boolean(customBgUrl)}
                               />
                             ))}
                           </div>
@@ -885,6 +876,7 @@ export function BookletExportModal({
                               <span>100% सत्यापित एवं स्वीकृत (Approved) परिचय</span>
                             </div>
                           )}
+                          </div>
                         </div>
                       </div>
                     </div>
