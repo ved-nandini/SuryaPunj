@@ -1,6 +1,8 @@
 import {
+  Calendar,
   CheckCircle2,
   Clock,
+  Crop,
   MessageCircle,
   Trash2,
   Upload,
@@ -8,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
+import { PhotoCropModal } from './PhotoCropModal';
 import {
   computeBiodataCompleteness,
   extractCallableTenDigitPhone,
@@ -51,6 +54,9 @@ function EditableFieldWithNotAvailable({
   value,
   placeholder,
   required,
+  inputMode,
+  inputType = 'text',
+  showDatePicker = false,
   lang,
   onChange,
 }: {
@@ -58,10 +64,23 @@ function EditableFieldWithNotAvailable({
   value: string;
   placeholder?: string;
   required?: boolean;
+  inputMode?: 'text' | 'tel' | 'numeric';
+  inputType?: 'text' | 'tel';
+  showDatePicker?: boolean;
   lang: Language;
   onChange: (nextVal: string) => void;
 }) {
   const isNotAvail = value.trim() === NOT_AVAILABLE_TEXT;
+  const dateInputRef = useRef<HTMLInputElement>(null);
+
+  const handleDatePicked = (isoDate: string) => {
+    if (!isoDate) return;
+    const [yyyy, mm, dd] = isoDate.split('-');
+    if (yyyy && mm && dd) {
+      onChange(`${dd}/${mm}/${yyyy}`);
+    }
+  };
+
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -79,17 +98,47 @@ function EditableFieldWithNotAvailable({
           {lang === 'hi' ? NOT_AVAILABLE_TEXT : 'Not Available'}
         </button>
       </div>
-      <input
-        required={required}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className={`h-11 w-full rounded-xl border px-3.5 text-sm outline-none transition focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20 ${
-          isNotAvail
-            ? 'border-amber-300 bg-amber-50/40 font-semibold text-amber-900'
-            : 'border-slate-300 bg-white text-slate-900'
-        }`}
-      />
+      <div className="relative flex items-center gap-1.5">
+        <input
+          type={inputType}
+          inputMode={inputMode}
+          required={required}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          className={`h-11 w-full rounded-xl border px-3.5 text-sm outline-none transition focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20 ${
+            isNotAvail
+              ? 'border-amber-300 bg-amber-50/40 font-semibold text-amber-900'
+              : 'border-slate-300 bg-white text-slate-900'
+          }`}
+        />
+        {showDatePicker && (
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              aria-label={lang === 'hi' ? 'कैलेंडर खोलें' : 'Open Calendar'}
+              onClick={() => {
+                const el = dateInputRef.current;
+                if (!el) return;
+                if (typeof el.showPicker === 'function') el.showPicker();
+                else el.click();
+              }}
+              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-amber-50 text-[#0b2c5d] transition hover:bg-amber-100"
+            >
+              <Calendar className="h-4 w-4" />
+            </button>
+            <input
+              ref={dateInputRef}
+              type="date"
+              min="1970-01-01"
+              max="2015-12-31"
+              onChange={(e) => handleDatePicked(e.target.value)}
+              className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
+              tabIndex={-1}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -116,6 +165,7 @@ function MasterBiodataEditorForm({
   const [adminNote, setAdminNote] = useState<string>(submission.adminNote || '');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | undefined>(initialDetails.photoUrl);
+  const [cropOpen, setCropOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -185,7 +235,7 @@ function MasterBiodataEditorForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="max-h-[90dvh] overflow-y-auto rounded-3xl border-2 border-amber-300 bg-white"
+      className="flex h-full w-full flex-col overflow-hidden rounded-3xl border-2 border-amber-400 bg-white shadow-2xl"
     >
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-amber-200 bg-gradient-to-r from-[#0b2c5d] to-[#133c7a] px-5 py-3.5 text-white">
         <div>
@@ -208,7 +258,7 @@ function MasterBiodataEditorForm({
         </button>
       </div>
 
-      <div className="space-y-4 p-5">
+      <div className="flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
         {/* Live Completeness Ratio Bar */}
         <div
           data-testid="editor-completeness-box"
@@ -292,18 +342,28 @@ function MasterBiodataEditorForm({
                   onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
                 />
               </label>
-              {previewUrl && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPhotoFile(null);
-                    setPreviewUrl(undefined);
-                  }}
-                  className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>{lang === 'hi' ? 'फ़ोटो हटाएँ' : 'Clear Photo'}</span>
-                </button>
+              {previewUrl && !isFieldMissingValue(previewUrl) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setCropOpen(true)}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-3.5 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-100"
+                  >
+                    <Crop className="h-3.5 w-3.5 text-amber-700" />
+                    <span>{lang === 'hi' ? 'फ़ोटो क्रॉप / बैलेंस करें' : 'Crop / Balance'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhotoFile(null);
+                      setPreviewUrl(undefined);
+                    }}
+                    className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>{lang === 'hi' ? 'फ़ोटो हटाएँ' : 'Clear Photo'}</span>
+                  </button>
+                </>
               )}
               {waHref && (
                 <a
@@ -407,6 +467,7 @@ function MasterBiodataEditorForm({
             label={lang === 'hi' ? 'जन्म तिथि *' : 'DOB / Age *'}
             value={form.dobOrAge}
             required
+            showDatePicker
             lang={lang}
             onChange={(v) => setField('dobOrAge', v)}
           />
@@ -459,6 +520,8 @@ function MasterBiodataEditorForm({
             label={lang === 'hi' ? 'अभिभावक नं. *' : 'Guardian Phone(s) *'}
             value={form.contactPhone}
             required
+            inputType="tel"
+            inputMode="tel"
             lang={lang}
             onChange={(v) => setField('contactPhone', v)}
           />
@@ -500,7 +563,7 @@ function MasterBiodataEditorForm({
         </div>
 
         {/* Simple Single-Row Footer Actions */}
-        <div className="sticky bottom-0 z-10 -mx-5 -mb-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/95 px-5 py-3.5 backdrop-blur-xs">
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/95 px-5 py-3.5">
           <div>
             {canDelete && onDelete && (
               <button
@@ -553,6 +616,18 @@ function MasterBiodataEditorForm({
           </div>
         </div>
       </div>
+      {previewUrl && !isFieldMissingValue(previewUrl) && (
+        <PhotoCropModal
+          open={cropOpen}
+          imageUrl={resolveDirectoryPhotoUrl(previewUrl) || previewUrl}
+          lang={lang}
+          onClose={() => setCropOpen(false)}
+          onApply={(file, dataUrl) => {
+            setPhotoFile(file);
+            setPreviewUrl(dataUrl);
+          }}
+        />
+      )}
     </form>
   );
 }
@@ -565,26 +640,25 @@ export function MasterBiodataEditorModal({
   onSaved,
   onDelete,
 }: MasterBiodataEditorModalProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (submission?.matrimonial && !dialog.open) dialog.showModal();
-    else if (!submission?.matrimonial && dialog.open) dialog.close();
-  }, [submission]);
+    if (!submission?.matrimonial) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [submission, onClose]);
+
+  if (!submission?.matrimonial) return null;
 
   return (
-    <dialog
-      ref={dialogRef}
+    <div
+      role="dialog"
+      aria-modal="true"
       aria-labelledby="master-biodata-editor-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      className="m-auto w-[96vw] max-w-4xl rounded-3xl bg-white p-0 shadow-2xl backdrop:bg-slate-950/65 backdrop:backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-1.5 backdrop-blur-xs sm:p-4"
     >
-      {submission?.matrimonial && (
+      <div className="h-[96dvh] w-full max-w-6xl">
         <MasterBiodataEditorForm
           key={submission.id}
           submission={submission}
@@ -595,7 +669,7 @@ export function MasterBiodataEditorModal({
           onSaved={onSaved}
           onDelete={onDelete}
         />
-      )}
-    </dialog>
+      </div>
+    </div>
   );
 }

@@ -1,23 +1,26 @@
 import { CheckCircle2, Database, FileSpreadsheet, Upload } from 'lucide-react';
-import { useState, type ChangeEvent } from 'react';
+import { useMemo, useState, type ChangeEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { SAMMELAN_DIRECTORY_2026 } from '../data/sammelanDirectory2026';
+import { isSameMatrimonialIdentity } from '../lib/biodataCompleteness';
 import { parseSpreadsheetRowsToMatrimonial } from '../lib/matrimonialImport';
 import {
   importMatrimonialEntriesBatch,
   syncDirectoryDatasetToFirestore,
 } from '../lib/storeService';
-import type { Language, MatrimonialDetails } from '../types/models';
+import type { KarmaSubmission, Language, MatrimonialDetails } from '../types/models';
 
 export interface MasterSpreadsheetImportBoxProps {
   lang: Language;
   existingCount: number;
+  existingProfiles?: KarmaSubmission[];
   onImported: () => Promise<void> | void;
 }
 
 export function MasterSpreadsheetImportBox({
   lang,
   existingCount,
+  existingProfiles = [],
   onImported,
 }: MasterSpreadsheetImportBoxProps) {
   const { user, isMasterAdmin } = useAuth();
@@ -28,6 +31,20 @@ export function MasterSpreadsheetImportBox({
   const [importing, setImporting] = useState(false);
   const [syncingSeed, setSyncingSeed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+
+  const unsyncedCount = useMemo(() => {
+    if (existingProfiles.length === 0) return SAMMELAN_DIRECTORY_2026.length;
+    const byId = new Set(existingProfiles.map((p) => p.id));
+    const byRef = new Set(existingProfiles.map((p) => p.refCode));
+    return SAMMELAN_DIRECTORY_2026.filter(
+      (entry) =>
+        !byId.has(entry.id) &&
+        !byRef.has(entry.refCode) &&
+        !existingProfiles.some((existing) =>
+          isSameMatrimonialIdentity(existing.matrimonial, entry.matrimonial)
+        )
+    ).length;
+  }, [existingProfiles]);
 
   if (!isMasterAdmin || !user) return null;
 
@@ -118,23 +135,34 @@ export function MasterSpreadsheetImportBox({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={syncingSeed}
-            onClick={() => void handleSyncDataset()}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-extrabold text-white shadow hover:bg-amber-700 disabled:opacity-50"
-          >
-            <Database className="h-3.5 w-3.5" />
-            <span>
-              {syncingSeed
-                ? lang === 'hi'
-                  ? 'सिंक हो रहा है...'
-                  : 'Syncing...'
-                : lang === 'hi'
-                  ? `नए रिकॉर्ड्स Pending में सिंक करें (${SAMMELAN_DIRECTORY_2026.length})`
-                  : `Sync New Profiles as Pending (${SAMMELAN_DIRECTORY_2026.length})`}
+          {unsyncedCount === 0 ? (
+            <span className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-emerald-900">
+              <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+              <span>
+                {lang === 'hi'
+                  ? `सभी ${SAMMELAN_DIRECTORY_2026.length} शीट रिकॉर्ड्स सिंक हैं (0 नए शेष)`
+                  : `All ${SAMMELAN_DIRECTORY_2026.length} Sheet Profiles Synced`}
+              </span>
             </span>
-          </button>
+          ) : (
+            <button
+              type="button"
+              disabled={syncingSeed}
+              onClick={() => void handleSyncDataset()}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-extrabold text-white shadow hover:bg-amber-700 disabled:opacity-50"
+            >
+              <Database className="h-3.5 w-3.5" />
+              <span>
+                {syncingSeed
+                  ? lang === 'hi'
+                    ? 'सिंक हो रहा है...'
+                    : 'Syncing...'
+                  : lang === 'hi'
+                    ? `${unsyncedCount} नए रिकॉर्ड्स Pending में सिंक करें`
+                    : `Sync ${unsyncedCount} New Profiles as Pending`}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setOpen((prev) => !prev)}

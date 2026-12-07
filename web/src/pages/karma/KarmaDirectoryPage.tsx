@@ -1,3 +1,4 @@
+import { toJpeg } from 'html-to-image';
 import {
   BookOpen,
   Camera,
@@ -5,6 +6,7 @@ import {
   CheckSquare,
   Clock,
   Copy,
+  Download,
   Lock,
   Search,
   Share2,
@@ -15,6 +17,7 @@ import {
   Square,
   Trash2,
   Upload,
+  User,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -27,8 +30,11 @@ import { useLanguage } from '../../context/LanguageContext';
 import {
   computeBiodataCompleteness,
   formatCandidateDisplayName,
+  formatFatherDisplayName,
+  isFieldMissingValue,
   matchesBilingualSearch,
 } from '../../lib/biodataCompleteness';
+import { resolveDirectoryPhotoUrl } from '../../data/sammelanDirectory2026';
 import {
   buildShuffleOrderMap,
   sortDirectorySubmissions,
@@ -79,10 +85,12 @@ export function KarmaDirectoryPage() {
   const [editingProfile, setEditingProfile] = useState<KarmaSubmission | null>(null);
   const [pendingDelete, setPendingDelete] = useState<KarmaSubmission | null>(null);
   const [bookletOpen, setBookletOpen] = useState(false);
+  const [downloadingCardJpeg, setDownloadingCardJpeg] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const detailDialogRef = useRef<HTMLDialogElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
+  const cardPosterExportRef = useRef<HTMLDivElement>(null);
 
   const canManageDirectory = Boolean(isKarmaAdmin || isMasterAdmin);
   const canDeleteDirectory = Boolean(realIsMasterAdmin && isMasterAdmin);
@@ -766,6 +774,7 @@ export function KarmaDirectoryPage() {
         <MasterSpreadsheetImportBox
           lang={lang}
           existingCount={profiles.length}
+          existingProfiles={profiles}
           onImported={loadData}
         />
       )}
@@ -840,50 +849,240 @@ export function KarmaDirectoryPage() {
           e.preventDefault();
           setSelectedProfile(null);
         }}
-        className="w-full max-w-xl rounded-3xl bg-transparent p-0 shadow-2xl"
+        className="m-auto w-[96vw] max-w-2xl rounded-3xl bg-transparent p-0 shadow-2xl"
       >
-        {selectedProfile && (
-          <div className="max-h-[90dvh] overflow-y-auto rounded-3xl bg-white p-2 sm:p-3">
-            <div className="mb-2 flex items-center justify-between gap-2 px-2 pt-1">
-              <h1 id="profile-detail-title" className="text-sm font-black text-[#0b2c5d]">
-                {lang === 'hi'
-                  ? 'विवाह परिचय निर्देशिका — पूर्ण कार्ड प्रीव्यू'
-                  : 'Vivah Parichay — Full Poster Preview'}
-              </h1>
-              <button
-                type="button"
-                onClick={() => setSelectedProfile(null)}
-                aria-label={lang === 'hi' ? 'बंद करें' : 'Close'}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200"
-              >
-                <X className="h-4 w-4" />
-              </button>
+        {selectedProfile && (() => {
+          const mat = selectedProfile.matrimonial;
+          const comp = mat ? computeBiodataCompleteness(mat) : null;
+          const canDownload4x5 = Boolean((isUnlocked || canManageDirectory) && comp?.isComplete);
+          const isGroom = mat?.gender === 'groom';
+          const dispName = mat ? formatCandidateDisplayName(mat.candidateName) || mat.candidateName : '';
+          const dispFather = mat ? formatFatherDisplayName(mat.fatherName) : '';
+          const photoSrc = mat ? resolveDirectoryPhotoUrl(mat.photoUrl) : undefined;
+          const hasVal = (v?: string) => !isFieldMissingValue(v);
+
+          const handleDownload4x5Jpeg = async () => {
+            if (!cardPosterExportRef.current || !mat) return;
+            setDownloadingCardJpeg(true);
+            try {
+              const dataUrl = await toJpeg(cardPosterExportRef.current, {
+                quality: 0.96,
+                pixelRatio: 2,
+                cacheBust: true,
+              });
+              const a = document.createElement('a');
+              a.download = `suryapunj-${dispName.replace(/\s+/g, '-')}-4x5.jpg`;
+              a.href = dataUrl;
+              a.click();
+            } finally {
+              setDownloadingCardJpeg(false);
+            }
+          };
+
+          return (
+            <div className="max-h-[90dvh] overflow-y-auto rounded-3xl bg-white p-2 sm:p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-2 pt-1">
+                <h1 id="profile-detail-title" className="text-sm font-black text-[#0b2c5d]">
+                  {lang === 'hi'
+                    ? 'विवाह परिचय निर्देशिका — पूर्ण कार्ड प्रीव्यू'
+                    : 'Vivah Parichay — Full Poster Preview'}
+                </h1>
+                <div className="flex items-center gap-2">
+                  {canDownload4x5 ? (
+                    <button
+                      type="button"
+                      disabled={downloadingCardJpeg}
+                      onClick={() => void handleDownload4x5Jpeg()}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-50"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>
+                        {downloadingCardJpeg
+                          ? lang === 'hi'
+                            ? 'तैयार हो रहा है...'
+                            : 'Exporting...'
+                          : lang === 'hi'
+                            ? '4:5 कार्ड JPEG डाउनलोड'
+                            : 'Download 4:5 JPEG'}
+                      </span>
+                    </button>
+                  ) : (
+                    (isUnlocked || canManageDirectory) && (
+                      <span className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-900">
+                        {lang === 'hi'
+                          ? '4:5 JPEG डाउनलोड हेतु 100% पूर्ण होना आवश्यक'
+                          : '100% complete required for 4:5 JPEG'}
+                      </span>
+                    )
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProfile(null)}
+                    aria-label={lang === 'hi' ? 'बंद करें' : 'Close'}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <HeritageBiodataCard
+                submission={selectedProfile}
+                lang={lang}
+                variant="poster"
+                canMasterEdit={canManageDirectory}
+                canDelete={canDeleteDirectory}
+                onEditByMaster={(sub) => {
+                  setSelectedProfile(null);
+                  setEditingProfile(sub);
+                }}
+                onApproveByAdmin={(sub) => {
+                  setSelectedProfile(null);
+                  void handleQuickModerate(sub, 'approved');
+                }}
+                onHoldByAdmin={(sub) => {
+                  setSelectedProfile(null);
+                  void handleQuickModerate(sub, 'pending');
+                }}
+                onDeleteByMaster={(sub) => {
+                  setSelectedProfile(null);
+                  setPendingDelete(sub);
+                }}
+              />
+
+              {/* Offscreen 4:5 (600x750) High-Quality Graphic Card for JPEG Download */}
+              {canDownload4x5 && mat && (
+                <div className="pointer-events-none fixed -left-[9999px] top-0">
+                  <div
+                    ref={cardPosterExportRef}
+                    className={`flex h-[750px] w-[600px] flex-col justify-between overflow-hidden p-5 ${
+                      isGroom
+                        ? 'bg-gradient-to-br from-[#eef5ff] via-[#e2edff] to-[#d6e7ff]'
+                        : 'bg-gradient-to-br from-[#fff1f5] via-[#fde3ec] to-[#fbd5e3]'
+                    }`}
+                  >
+                    <div
+                      className={`flex items-center justify-between rounded-2xl border-b-2 border-amber-400 px-4 py-3 text-white shadow ${
+                        isGroom
+                          ? 'bg-gradient-to-r from-[#0b2c5d] to-[#174891]'
+                          : 'bg-gradient-to-r from-[#881337] to-[#be185d]'
+                      }`}
+                    >
+                      <div>
+                        <p className="text-[10px] font-bold tracking-wider text-amber-300">
+                          क्षत्रिय राजपूत एकता सम्मेलन 2026 • सूर्यपुंज
+                        </p>
+                        <h2 className="text-lg font-black">
+                          {isGroom ? 'वर परिचय कार्ड' : 'वधू परिचय कार्ड'}
+                        </h2>
+                      </div>
+                      <span className="rounded-xl bg-white/15 px-3 py-1 text-xs font-black">
+                        {selectedProfile.refCode}
+                      </span>
+                    </div>
+
+                    <div className="my-3 flex flex-1 flex-col justify-between rounded-2xl border-2 border-amber-400/80 bg-white/95 p-4 shadow-md">
+                      <div className="flex items-center gap-4">
+                        <div className="h-[210px] w-[168px] shrink-0 overflow-hidden rounded-2xl border-2 border-amber-400 bg-slate-100 shadow-sm">
+                          {photoSrc ? (
+                            <img
+                              src={photoSrc}
+                              alt={dispName}
+                              crossOrigin="anonymous"
+                              className="h-full w-full object-cover object-top"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-slate-400">
+                              <User className="h-10 w-10" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div
+                            className={`rounded-xl px-3.5 py-2 text-white ${
+                              isGroom ? 'bg-[#0b2c5d]' : 'bg-rose-800'
+                            }`}
+                          >
+                            <h3 className="text-xl font-black leading-snug">{dispName}</h3>
+                          </div>
+                          {hasVal(mat.fatherName) && (
+                            <p className="text-sm font-bold text-slate-900">
+                              <span className="text-slate-600">पिता: </span>
+                              {dispFather}
+                            </p>
+                          )}
+                          {hasVal(mat.motherName) && (
+                            <p className="text-sm font-bold text-slate-900">
+                              <span className="text-slate-600">माता: </span>
+                              {mat.motherName}
+                            </p>
+                          )}
+                          {hasVal(mat.gotraOrKul) && (
+                            <p className="text-sm font-bold text-slate-900">
+                              <span className="text-slate-600">गोत्र: </span>
+                              {mat.gotraOrKul}
+                              {hasVal(mat.mamaGotra) ? ` (मामा: ${mat.mamaGotra})` : ''}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-amber-200 pt-3 text-xs font-bold text-slate-900">
+                        {hasVal(mat.dobOrAge) && (
+                          <div>
+                            <span className="text-slate-600">जन्म तिथि: </span>
+                            {mat.dobOrAge}
+                          </div>
+                        )}
+                        {hasVal(mat.height) && (
+                          <div>
+                            <span className="text-slate-600">कद: </span>
+                            {mat.height}
+                          </div>
+                        )}
+                        {hasVal(mat.education) && (
+                          <div className="col-span-2">
+                            <span className="text-slate-600">शिक्षा: </span>
+                            {mat.education}
+                          </div>
+                        )}
+                        {hasVal(mat.occupation) && (
+                          <div className="col-span-2">
+                            <span className="text-slate-600">व्यवसाय / आय: </span>
+                            {mat.occupation}
+                            {hasVal(mat.monthlyIncome) ? ` (${mat.monthlyIncome})` : ''}
+                          </div>
+                        )}
+                        {hasVal(mat.cityState) && (
+                          <div className="col-span-2">
+                            <span className="text-slate-600">निवास पता: </span>
+                            {mat.cityState}
+                          </div>
+                        )}
+                      </div>
+
+                      {hasVal(mat.contactPhone) && (
+                        <div className="mt-3 flex justify-center">
+                          <span
+                            className={`rounded-full px-5 py-1.5 text-sm font-black text-white shadow-xs ${
+                              isGroom ? 'bg-[#0b2c5d]' : 'bg-rose-800'
+                            }`}
+                          >
+                            अभिभावक संपर्क: {mat.contactPhone}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] font-extrabold text-slate-700">
+                      <span>जयतु सूर्य पुंज जन कल्याण संस्था</span>
+                      <span>suryapunj.org</span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
-            <HeritageBiodataCard
-              submission={selectedProfile}
-              lang={lang}
-              variant="poster"
-              canMasterEdit={canManageDirectory}
-              canDelete={canDeleteDirectory}
-              onEditByMaster={(sub) => {
-                setSelectedProfile(null);
-                setEditingProfile(sub);
-              }}
-              onApproveByAdmin={(sub) => {
-                setSelectedProfile(null);
-                void handleQuickModerate(sub, 'approved');
-              }}
-              onHoldByAdmin={(sub) => {
-                setSelectedProfile(null);
-                void handleQuickModerate(sub, 'pending');
-              }}
-              onDeleteByMaster={(sub) => {
-                setSelectedProfile(null);
-                setPendingDelete(sub);
-              }}
-            />
-          </div>
-        )}
+          );
+        })()}
       </dialog>
 
       {/* Delete Confirmation Dialog (Master Admin Only) */}
