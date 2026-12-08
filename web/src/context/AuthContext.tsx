@@ -9,7 +9,7 @@ import {
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { auth, db, googleProvider, isFirebaseConfigured, isMasterAdminEmail } from '../lib/firebase';
-import { stripUndefined, toIsoString } from '../lib/firestoreUtils';
+import { isFirestoreRecoverableReadError, stripUndefined, toIsoString } from '../lib/firestoreUtils';
 import type { AdminRoleAssignment, UserProfile, UserRole } from '../types/models';
 
 export interface OnboardingPayload {
@@ -26,13 +26,14 @@ interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
   isPreviewMode: boolean;
+  firestoreQuotaLimited: boolean;
   loginModalOpen: boolean;
   openLoginModal: (onSuccess?: () => void) => void;
   closeLoginModal: () => void;
   signInWithGoogle: () => Promise<UserProfile | null>;
   signInPreviewEmail: (email: string, displayName?: string) => void;
   completeUserOnboarding: (payload: OnboardingPayload) => Promise<UserProfile>;
-  refreshUserProfile: () => Promise<void>;
+  refreshUserProfile: (force?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   needsOnboarding: boolean;
   realIsMasterAdmin: boolean;
@@ -48,8 +49,74 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 const DEMO_USER_KEY = 'suryapunj_demo_user';
 const LOCAL_USERS_KEY = 'suryapunj_users';
 const LOCAL_ROLE_ASSIGNMENTS_KEY = 'suryapunj_role_assignments';
+const CACHED_AUTH_PROFILES_KEY = 'suryapunj_cached_auth_profiles_v1';
 
-const inFlightProfileResolutions = new Map<string, Promise<UserProfile>>();
+interface ProfileResolutionResult {
+  profile: UserProfile;
+  fromQuotaFallback: boolean;
+}
+
+const inFlightProfileResolutions = new Map<string, Promise<ProfileResolutionResult>>();
+const lastProfileSyncByUid = new Map<string, number>();
+const PROFILE_SYNC_COOLDOWN_MS = 15_000;
+
+function readCachedAuthProfile(uid: string, email: string): UserProfile | null {
+  try {
+    const raw = localStorage.getItem(CACHED_AUTH_PROFILES_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, UserProfile>;
+    const cached = map[uid];
+    if (!cached || cached.uid !== uid) return null;
+    if (email && cached.email && cached.email.toLowerCase() !== email.toLowerCase()) return null;
+    return cached;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedAuthProfile(profile: UserProfile): void {
+  try {
+    const raw = localStorage.getItem(CACHED_AUTH_PROFILES_KEY);
+    const map: Record<string, UserProfile> = raw ? JSON.parse(raw) : {};
+    map[profile.uid] = profile;
+    localStorage.setItem(CACHED_AUTH_PROFILES_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function getValidFbPhotoUrl(fbUser: User): string | undefined {
+  return fbUser.photoURL && /^https?:\/\//i.test(fbUser.photoURL) && fbUser.photoURL.length <= 1000
+    ? fbUser.photoURL
+    : undefined;
+}
+
+function buildQuotaFallbackProfile(fbUser: User): UserProfile {
+  const email = (fbUser.email || '').trim().toLowerCase();
+  const isMaster = isMasterAdminEmail(email);
+  const cached = readCachedAuthProfile(fbUser.uid, email);
+  if (cached) {
+    return {
+      ...cached,
+      role: isMaster ? 'master_admin' : cached.role,
+      assignedSegments: isMaster ? ['all'] : cached.assignedSegments,
+      onboardingCompleted: true,
+    };
+  }
+  const fallbackName = (fbUser.displayName || email.split('@')[0] || 'सूर्य पुंज सदस्य').slice(0, 100);
+  return {
+    uid: fbUser.uid,
+    email,
+    displayName: fallbackName,
+    photoURL: getValidFbPhotoUrl(fbUser),
+    role: isMaster ? 'master_admin' : 'user',
+    assignedSegments: isMaster ? ['all'] : [],
+    karmaDirectoryPaid: false,
+    language: 'hi',
+    createdAt: new Date().toISOString(),
+    onboardingCompleted: true,
+  };
+}
 
 export function getStaffAdminLandingRoute(user: UserProfile | null): string {
   if (!user) return '/';
@@ -142,7 +209,7 @@ function formatFirestoreAuthError(stage: string, err: unknown): Error {
   return err instanceof Error ? err : new Error(rawMsg);
 }
 
-async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
+async function resolveUserProfileInternal(fbUser: User): Promise<ProfileResolutionResult> {
   const email = (fbUser.email || '').trim().toLowerCase();
   const userRef = doc(db!, 'users', fbUser.uid);
 
@@ -150,6 +217,9 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
   try {
     snap = await getDoc(userRef);
   } catch (err) {
+    if (isFirestoreRecoverableReadError(err)) {
+      return { profile: buildQuotaFallbackProfile(fbUser), fromQuotaFallback: true };
+    }
     throw formatFirestoreAuthError(`users/${fbUser.uid} read`, err);
   }
 
@@ -172,11 +242,14 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
       } catch {
         // Keep local Master Admin elevation even if update is retried later
       }
-      return {
+      const elevated: UserProfile = {
         ...existing,
         role: 'master_admin',
         assignedSegments: ['all'],
       };
+      writeCachedAuthProfile(elevated);
+      lastProfileSyncByUid.set(fbUser.uid, Date.now());
+      return { profile: elevated, fromQuotaFallback: false };
     }
 
     if (!isMaster && email) {
@@ -199,17 +272,22 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
         } catch {
           // Ignore sync failure if rules prevent self-update without matching assignment
         }
-        return {
+        const synced: UserProfile = {
           ...existing,
           role: resolved.role,
           assignedSegments: resolved.assignedSegments,
           segmentRoles: resolved.segmentRoles ?? existing.segmentRoles,
           staffPermissions: resolved.staffPermissions ?? existing.staffPermissions,
         };
+        writeCachedAuthProfile(synced);
+        lastProfileSyncByUid.set(fbUser.uid, Date.now());
+        return { profile: synced, fromQuotaFallback: false };
       }
     }
 
-    return existing;
+    writeCachedAuthProfile(existing);
+    lastProfileSyncByUid.set(fbUser.uid, Date.now());
+    return { profile: existing, fromQuotaFallback: false };
   }
 
   let assignedRole: UserRole = 'user';
@@ -228,10 +306,7 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
     staffPermissions = resolved.staffPermissions;
   }
 
-  const validPhotoUrl =
-    fbUser.photoURL && /^https?:\/\//i.test(fbUser.photoURL) && fbUser.photoURL.length <= 1000
-      ? fbUser.photoURL
-      : undefined;
+  const validPhotoUrl = getValidFbPhotoUrl(fbUser);
 
   const fallbackName = (fbUser.displayName || email.split('@')[0] || 'सूर्य पुंज सदस्य').slice(0, 100);
 
@@ -252,10 +327,13 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
   try {
     await setDoc(userRef, createdPayload);
   } catch (err) {
+    if (isFirestoreRecoverableReadError(err)) {
+      return { profile: buildQuotaFallbackProfile(fbUser), fromQuotaFallback: true };
+    }
     throw formatFirestoreAuthError(`users/${fbUser.uid} create`, err);
   }
 
-  return {
+  const createdProfile: UserProfile = {
     uid: fbUser.uid,
     email,
     displayName: fallbackName,
@@ -268,9 +346,12 @@ async function resolveUserProfileInternal(fbUser: User): Promise<UserProfile> {
     language: 'hi',
     createdAt: new Date().toISOString(),
   };
+  writeCachedAuthProfile(createdProfile);
+  lastProfileSyncByUid.set(fbUser.uid, Date.now());
+  return { profile: createdProfile, fromQuotaFallback: false };
 }
 
-function resolveUserProfileFromFirebase(fbUser: User): Promise<UserProfile> {
+function resolveUserProfileFromFirebase(fbUser: User): Promise<ProfileResolutionResult> {
   const existingPromise = inFlightProfileResolutions.get(fbUser.uid);
   if (existingPromise) return existingPromise;
 
@@ -302,6 +383,7 @@ function resolveLocalRoleForEmail(email: string): { role: UserRole; assignedSegm
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [firestoreQuotaLimited, setFirestoreQuotaLimited] = useState<boolean>(false);
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   const [viewAsRoleState, setViewAsRoleState] = useState<UserRole | null>(null);
@@ -331,12 +413,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         setUser(null);
+        setFirestoreQuotaLimited(false);
         setLoading(false);
         return;
       }
       try {
-        const profile = await resolveUserProfileFromFirebase(fbUser);
-        setUser(profile);
+        const result = await resolveUserProfileFromFirebase(fbUser);
+        setUser(result.profile);
+        setFirestoreQuotaLimited(result.fromQuotaFallback);
       } catch (err) {
         console.error('Auth state profile sync failed:', err);
       } finally {
@@ -376,10 +460,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     try {
       const res = await signInWithPopup(auth, googleProvider);
-      const profile = await resolveUserProfileFromFirebase(res.user);
-      setUser(profile);
+      const result = await resolveUserProfileFromFirebase(res.user);
+      setUser(result.profile);
+      setFirestoreQuotaLimited(result.fromQuotaFallback);
       finishPending();
-      return profile;
+      return result.profile;
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request') {
@@ -462,10 +547,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return updated;
   };
 
-  const refreshUserProfile = async () => {
+  const refreshUserProfile = async (force = false) => {
     if (isFirebaseConfigured && auth?.currentUser) {
-      const profile = await resolveUserProfileFromFirebase(auth.currentUser);
-      setUser(profile);
+      const uid = auth.currentUser.uid;
+      const lastSync = lastProfileSyncByUid.get(uid) || 0;
+      if (!force && user?.uid === uid && Date.now() - lastSync < PROFILE_SYNC_COOLDOWN_MS) {
+        return;
+      }
+      const result = await resolveUserProfileFromFirebase(auth.currentUser);
+      setUser(result.profile);
+      setFirestoreQuotaLimited(result.fromQuotaFallback);
       return;
     }
     const raw = localStorage.getItem(DEMO_USER_KEY);
@@ -482,6 +573,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     localStorage.removeItem(DEMO_USER_KEY);
     setViewAsRoleState(null);
+    setFirestoreQuotaLimited(false);
     setUser(null);
   };
 
@@ -510,6 +602,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         loading,
         isPreviewMode: !isFirebaseConfigured,
+        firestoreQuotaLimited,
         loginModalOpen,
         openLoginModal,
         closeLoginModal,

@@ -1,7 +1,13 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
-import { getFirestore, type Firestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from 'firebase/firestore';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
 
 const DEFAULT_FIRESTORE_DATABASE_ID =
@@ -57,7 +63,20 @@ if (isFirebaseConfigured) {
     }
   }
   auth = getAuth(app);
-  db = getFirestore(app, firestoreDatabaseId);
+  try {
+    db = initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      firestoreDatabaseId
+    );
+  } catch {
+    // Fallback if Firestore was already initialized during HMR or IndexedDB is unavailable
+    db = getFirestore(app, firestoreDatabaseId);
+  }
   storage = firebaseConfig.storageBucket ? getStorage(app) : null;
   googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({ prompt: 'select_account' });

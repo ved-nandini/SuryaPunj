@@ -36,7 +36,7 @@ import type {
   UserRole,
 } from '../types/models';
 import { auth, db, hasStorageBucket, isFirebaseConfigured, storage } from './firebase';
-import { stripUndefined, toIsoString } from './firestoreUtils';
+import { isFirestoreRecoverableReadError, stripUndefined, toIsoString } from './firestoreUtils';
 
 const DRAWABLE_MEDIA_MAP: Record<string, string> = {
   media_sammelan_poster: sammelanPoster,
@@ -209,6 +209,40 @@ function writeLocal<T>(key: string, value: T): void {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
+const memoryReadCache = new Map<string, { value: unknown; expiresAt: number }>();
+
+function invalidateReadCache(prefix: string): void {
+  for (const key of memoryReadCache.keys()) {
+    if (key.startsWith(prefix)) {
+      memoryReadCache.delete(key);
+    }
+  }
+}
+
+async function cachedFirestoreRead<T>(
+  cacheKey: string,
+  ttlMs: number,
+  fetcher: () => Promise<T>,
+  fallback: () => T
+): Promise<T> {
+  const now = Date.now();
+  const cached = memoryReadCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.value as T;
+  }
+  try {
+    const value = await fetcher();
+    memoryReadCache.set(cacheKey, { value, expiresAt: now + ttlMs });
+    return value;
+  } catch (err) {
+    if (isFirestoreRecoverableReadError(err)) {
+      if (cached) return cached.value as T;
+      return fallback();
+    }
+    throw err;
+  }
+}
+
 async function compressImageToDataUrl(file: File, maxLen = 330_000): Promise<string> {
   const rawUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -304,11 +338,22 @@ export async function uploadPublicOrUserRegistrationMedia(
 // --- Config ---
 export async function getKarmaConfig(): Promise<AppKarmaConfig> {
   if (isFirebaseConfigured && db) {
-    const snap = await getDoc(doc(db, 'appConfig', 'karma'));
-    if (snap.exists()) {
-      const data = snap.data() as Partial<AppKarmaConfig>;
-      return { ...SEED_CONFIG, ...data };
-    }
+    const firestore = db;
+    return cachedFirestoreRead(
+      'config:karma',
+      5 * 60_000,
+      async () => {
+        const snap = await getDoc(doc(firestore, 'appConfig', 'karma'));
+        if (snap.exists()) {
+          const data = snap.data() as Partial<AppKarmaConfig>;
+          const merged = { ...SEED_CONFIG, ...data };
+          writeLocal(LOCAL_KEYS.config, merged);
+          return merged;
+        }
+        return readLocal(LOCAL_KEYS.config, SEED_CONFIG);
+      },
+      () => readLocal(LOCAL_KEYS.config, SEED_CONFIG)
+    );
   }
   return readLocal(LOCAL_KEYS.config, SEED_CONFIG);
 }
@@ -331,6 +376,8 @@ export async function updateKarmaConfig(partial: Partial<AppKarmaConfig>): Promi
       updatedAt: serverTimestamp(),
     });
     await setDoc(doc(db, 'appConfig', 'karma'), payload, { merge: true });
+    invalidateReadCache('config:');
+    writeLocal(LOCAL_KEYS.config, next);
     return next;
   }
   writeLocal(LOCAL_KEYS.config, next);
@@ -340,11 +387,22 @@ export async function updateKarmaConfig(partial: Partial<AppKarmaConfig>): Promi
 // --- Feed Posts ---
 export async function listKarmaFeed(): Promise<KarmaFeedPost[]> {
   if (isFirebaseConfigured && db) {
-    const q = query(collection(db, 'karmaFeed'), orderBy('createdAt', 'desc'));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => mapFeedDoc(d.id, d.data() as Record<string, unknown>))
-      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt));
+    const firestore = db;
+    return cachedFirestoreRead(
+      'feed:all',
+      2 * 60_000,
+      async () => {
+        const q = query(collection(firestore, 'karmaFeed'), orderBy('createdAt', 'desc'));
+        const snap = await getDocs(q);
+        return snap.docs
+          .map((d) => mapFeedDoc(d.id, d.data() as Record<string, unknown>))
+          .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt));
+      },
+      () =>
+        [...readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED)].sort(
+          (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt)
+        )
+    );
   }
   const posts = readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED);
   return [...posts].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt));
@@ -361,6 +419,7 @@ export async function createKarmaFeedPost(post: Omit<KarmaFeedPost, 'id' | 'crea
       createdAt: serverTimestamp(),
     });
     const docRef = await addDoc(collection(db, 'karmaFeed'), payload);
+    invalidateReadCache('feed:');
     return { id: docRef.id, ...post, createdAt };
   }
   const list = readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED);
@@ -372,6 +431,7 @@ export async function createKarmaFeedPost(post: Omit<KarmaFeedPost, 'id' | 'crea
 export async function deleteKarmaFeedPost(id: string): Promise<void> {
   if (isFirebaseConfigured && db) {
     await deleteDoc(doc(db, 'karmaFeed', id));
+    invalidateReadCache('feed:');
     return;
   }
   const list = readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED);
@@ -384,6 +444,7 @@ export async function deleteKarmaFeedPost(id: string): Promise<void> {
 export async function toggleKarmaFeedPostPin(id: string, pinned: boolean): Promise<void> {
   if (isFirebaseConfigured && db) {
     await updateDoc(doc(db, 'karmaFeed', id), { pinned });
+    invalidateReadCache('feed:');
     return;
   }
   const list = readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED);
@@ -394,28 +455,42 @@ export async function toggleKarmaFeedPostPin(id: string, pinned: boolean): Promi
 }
 export async function listKarmaVideos(includeAllForAdmin = false, currentUid?: string): Promise<KarmaVideo[]> {
   if (isFirebaseConfigured && db) {
-    if (includeAllForAdmin) {
-      const snap = await getDocs(query(collection(db, 'karmaVideos'), orderBy('createdAt', 'desc')));
-      return snap.docs.map((d) => mapWithCreatedAt<KarmaVideo>(d.id, d.data() as Record<string, unknown>));
-    }
-    const approvedQuery = query(
-      collection(db, 'karmaVideos'),
-      where('status', '==', 'approved'),
-      orderBy('createdAt', 'desc')
-    );
-    const approvedSnap = await getDocs(approvedQuery);
-    const map = new Map<string, KarmaVideo>();
-    for (const d of approvedSnap.docs) {
-      map.set(d.id, mapWithCreatedAt<KarmaVideo>(d.id, d.data() as Record<string, unknown>));
-    }
-    if (currentUid) {
-      const ownQuery = query(collection(db, 'karmaVideos'), where('uploadedByUid', '==', currentUid));
-      const ownSnap = await getDocs(ownQuery);
-      for (const d of ownSnap.docs) {
-        map.set(d.id, mapWithCreatedAt<KarmaVideo>(d.id, d.data() as Record<string, unknown>));
+    const firestore = db;
+    const cacheKey = `videos:${includeAllForAdmin ? 'admin' : currentUid || 'public'}`;
+    return cachedFirestoreRead(
+      cacheKey,
+      2 * 60_000,
+      async () => {
+        if (includeAllForAdmin) {
+          const snap = await getDocs(query(collection(firestore, 'karmaVideos'), orderBy('createdAt', 'desc')));
+          return snap.docs.map((d) => mapWithCreatedAt<KarmaVideo>(d.id, d.data() as Record<string, unknown>));
+        }
+        const approvedQuery = query(
+          collection(firestore, 'karmaVideos'),
+          where('status', '==', 'approved'),
+          orderBy('createdAt', 'desc')
+        );
+        const approvedSnap = await getDocs(approvedQuery);
+        const map = new Map<string, KarmaVideo>();
+        for (const d of approvedSnap.docs) {
+          map.set(d.id, mapWithCreatedAt<KarmaVideo>(d.id, d.data() as Record<string, unknown>));
+        }
+        if (currentUid) {
+          const ownQuery = query(collection(firestore, 'karmaVideos'), where('uploadedByUid', '==', currentUid));
+          const ownSnap = await getDocs(ownQuery);
+          for (const d of ownSnap.docs) {
+            map.set(d.id, mapWithCreatedAt<KarmaVideo>(d.id, d.data() as Record<string, unknown>));
+          }
+        }
+        return Array.from(map.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      },
+      () => {
+        const sorted = [...SEED_VIDEOS].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        return includeAllForAdmin
+          ? sorted
+          : sorted.filter((v) => v.status === 'approved' || (currentUid && v.uploadedByUid === currentUid));
       }
-    }
-    return Array.from(map.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    );
   }
   const list = readLocal<KarmaVideo[]>(LOCAL_KEYS.videos, SEED_VIDEOS);
   const sorted = [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -435,6 +510,7 @@ export async function submitKarmaVideo(
       createdAt: serverTimestamp(),
     });
     const docRef = await addDoc(collection(db, 'karmaVideos'), payload);
+    invalidateReadCache('videos:');
     return { id: docRef.id, ...video, status, createdAt };
   }
   const list = readLocal<KarmaVideo[]>(LOCAL_KEYS.videos, SEED_VIDEOS);
@@ -446,6 +522,7 @@ export async function submitKarmaVideo(
 export async function moderateKarmaVideo(id: string, status: ModerationStatus): Promise<void> {
   if (isFirebaseConfigured && db) {
     await updateDoc(doc(db, 'karmaVideos', id), { status });
+    invalidateReadCache('videos:');
     return;
   }
   const list = readLocal<KarmaVideo[]>(LOCAL_KEYS.videos, SEED_VIDEOS);
@@ -458,6 +535,7 @@ export async function moderateKarmaVideo(id: string, status: ModerationStatus): 
 export async function deleteKarmaVideo(id: string): Promise<void> {
   if (isFirebaseConfigured && db) {
     await deleteDoc(doc(db, 'karmaVideos', id));
+    invalidateReadCache('videos:');
     return;
   }
   const list = readLocal<KarmaVideo[]>(LOCAL_KEYS.videos, SEED_VIDEOS);
@@ -505,6 +583,8 @@ export async function submitKarmaForm(
       createdAt: serverTimestamp(),
     });
     const docRef = await addDoc(collection(db, 'karmaSubmissions'), cleanPayload);
+    invalidateReadCache('submissions:');
+    invalidateReadCache('directory:');
     return { id: docRef.id, ...normalizedPayload, refCode, status, createdAt };
   }
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
@@ -516,6 +596,8 @@ export async function submitKarmaForm(
 export async function deleteKarmaSubmission(id: string): Promise<void> {
   if (isFirebaseConfigured && db) {
     await deleteDoc(doc(db, 'karmaSubmissions', id));
+    invalidateReadCache('submissions:');
+    invalidateReadCache('directory:');
     return;
   }
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
@@ -527,11 +609,19 @@ export async function deleteKarmaSubmission(id: string): Promise<void> {
 
 export async function listUserSubmissions(uid: string): Promise<KarmaSubmission[]> {
   if (isFirebaseConfigured && db) {
-    const q = query(collection(db, 'karmaSubmissions'), where('submittedByUid', '==', uid));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const firestore = db;
+    return cachedFirestoreRead(
+      `submissions:user:${uid}`,
+      60_000,
+      async () => {
+        const q = query(collection(firestore, 'karmaSubmissions'), where('submittedByUid', '==', uid));
+        const snap = await getDocs(q);
+        return snap.docs
+          .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      },
+      () => []
+    );
   }
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
   return list.filter((s) => s.submittedByUid === uid).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -539,9 +629,17 @@ export async function listUserSubmissions(uid: string): Promise<KarmaSubmission[
 
 export async function listAllSubmissionsForAdmin(): Promise<KarmaSubmission[]> {
   if (isFirebaseConfigured && db) {
-    const q = query(collection(db, 'karmaSubmissions'), orderBy('createdAt', 'desc'));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>));
+    const firestore = db;
+    return cachedFirestoreRead(
+      'submissions:admin',
+      60_000,
+      async () => {
+        const q = query(collection(firestore, 'karmaSubmissions'), orderBy('createdAt', 'desc'));
+        const snap = await getDocs(q);
+        return snap.docs.map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>));
+      },
+      () => [...SEED_SUBMISSIONS].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    );
   }
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS).sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt)
@@ -561,16 +659,27 @@ function compareSerialNumbers(a: KarmaSubmission, b: KarmaSubmission): number {
 
 export async function listApprovedMatrimonialDirectory(): Promise<KarmaSubmission[]> {
   if (isFirebaseConfigured && db) {
-    const q = query(
-      collection(db, 'karmaSubmissions'),
-      where('formType', '==', 'matrimonial'),
-      where('status', '==', 'approved'),
-      orderBy('createdAt', 'desc')
+    const firestore = db;
+    return cachedFirestoreRead(
+      'directory:approved',
+      2 * 60_000,
+      async () => {
+        const q = query(
+          collection(firestore, 'karmaSubmissions'),
+          where('formType', '==', 'matrimonial'),
+          where('status', '==', 'approved'),
+          orderBy('createdAt', 'desc')
+        );
+        const snap = await getDocs(q);
+        return snap.docs
+          .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
+          .sort(compareSerialNumbers);
+      },
+      () =>
+        SEED_SUBMISSIONS.filter((s) => s.formType === 'matrimonial' && s.status === 'approved').sort(
+          compareSerialNumbers
+        )
     );
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
-      .sort(compareSerialNumbers);
   }
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
     .filter((s) => s.formType === 'matrimonial' && s.status === 'approved')
@@ -584,15 +693,23 @@ export async function listDirectorySubmissions(
     return listApprovedMatrimonialDirectory();
   }
   if (isFirebaseConfigured && db) {
-    const q = query(
-      collection(db, 'karmaSubmissions'),
-      where('formType', '==', 'matrimonial'),
-      orderBy('createdAt', 'desc')
+    const firestore = db;
+    return cachedFirestoreRead(
+      'directory:all',
+      2 * 60_000,
+      async () => {
+        const q = query(
+          collection(firestore, 'karmaSubmissions'),
+          where('formType', '==', 'matrimonial'),
+          orderBy('createdAt', 'desc')
+        );
+        const snap = await getDocs(q);
+        return snap.docs
+          .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
+          .sort(compareSerialNumbers);
+      },
+      () => SEED_SUBMISSIONS.filter((s) => s.formType === 'matrimonial').sort(compareSerialNumbers)
     );
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
-      .sort(compareSerialNumbers);
   }
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
     .filter((s) => s.formType === 'matrimonial')
@@ -602,6 +719,8 @@ export async function listDirectorySubmissions(
 export async function moderateSubmission(id: string, status: ModerationStatus, adminNote?: string): Promise<void> {
   if (isFirebaseConfigured && db) {
     await updateDoc(doc(db, 'karmaSubmissions', id), { status, ...(adminNote ? { adminNote } : {}) });
+    invalidateReadCache('submissions:');
+    invalidateReadCache('directory:');
     return;
   }
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
@@ -639,6 +758,8 @@ export async function updateMatrimonialEntryByAdmin(
         ...(adminNote !== undefined ? { adminNote } : {}),
       })
     );
+    invalidateReadCache('submissions:');
+    invalidateReadCache('directory:');
     return;
   }
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
@@ -734,6 +855,8 @@ export async function importMatrimonialEntriesBatch(
       rec.id = refDoc.id;
     });
     await batch.commit();
+    invalidateReadCache('submissions:');
+    invalidateReadCache('directory:');
     return createdRecords;
   }
 
@@ -903,6 +1026,7 @@ export async function submitKarmaPayment(
       createdAt: serverTimestamp(),
     });
     const docRef = await addDoc(collection(db, 'karmaPayments'), cleanPayload);
+    invalidateReadCache('payments:');
     return { id: docRef.id, ...payload, status, createdAt };
   }
   const list = readLocal<KarmaPayment[]>(LOCAL_KEYS.payments, []);
@@ -913,17 +1037,25 @@ export async function submitKarmaPayment(
 
 export async function listUserPayments(uid: string): Promise<KarmaPayment[]> {
   if (isFirebaseConfigured && db) {
-    const q = query(collection(db, 'karmaPayments'), where('uid', '==', uid));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        return {
-          ...mapWithCreatedAt<KarmaPayment>(d.id, raw),
-          reviewedAt: raw.reviewedAt ? toIsoString(raw.reviewedAt) : undefined,
-        };
-      })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const firestore = db;
+    return cachedFirestoreRead(
+      `payments:user:${uid}`,
+      60_000,
+      async () => {
+        const q = query(collection(firestore, 'karmaPayments'), where('uid', '==', uid));
+        const snap = await getDocs(q);
+        return snap.docs
+          .map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              ...mapWithCreatedAt<KarmaPayment>(d.id, raw),
+              reviewedAt: raw.reviewedAt ? toIsoString(raw.reviewedAt) : undefined,
+            };
+          })
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      },
+      () => []
+    );
   }
   return readLocal<KarmaPayment[]>(LOCAL_KEYS.payments, [])
     .filter((p) => p.uid === uid)
@@ -932,15 +1064,23 @@ export async function listUserPayments(uid: string): Promise<KarmaPayment[]> {
 
 export async function listAllPaymentsForAdmin(): Promise<KarmaPayment[]> {
   if (isFirebaseConfigured && db) {
-    const q = query(collection(db, 'karmaPayments'), orderBy('createdAt', 'desc'));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => {
-      const raw = d.data() as Record<string, unknown>;
-      return {
-        ...mapWithCreatedAt<KarmaPayment>(d.id, raw),
-        reviewedAt: raw.reviewedAt ? toIsoString(raw.reviewedAt) : undefined,
-      };
-    });
+    const firestore = db;
+    return cachedFirestoreRead(
+      'payments:admin',
+      60_000,
+      async () => {
+        const q = query(collection(firestore, 'karmaPayments'), orderBy('createdAt', 'desc'));
+        const snap = await getDocs(q);
+        return snap.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            ...mapWithCreatedAt<KarmaPayment>(d.id, raw),
+            reviewedAt: raw.reviewedAt ? toIsoString(raw.reviewedAt) : undefined,
+          };
+        });
+      },
+      () => []
+    );
   }
   return readLocal<KarmaPayment[]>(LOCAL_KEYS.payments, []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
@@ -962,6 +1102,7 @@ export async function verifyKarmaPayment(
       batch.update(doc(db, 'users', payment.uid), { karmaDirectoryPaid: true });
     }
     await batch.commit();
+    invalidateReadCache('payments:');
     return;
   }
 

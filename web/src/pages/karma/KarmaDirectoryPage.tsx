@@ -109,7 +109,7 @@ export function KarmaDirectoryPage() {
     if (!user) return;
     setLoading(true);
     try {
-      await refreshUserProfile();
+      await refreshUserProfile(true);
       const [cfg, pays] = await Promise.all([getKarmaConfig(), listUserPayments(user.uid)]);
       setConfig(cfg);
       setUserPayments(pays);
@@ -120,6 +120,8 @@ export function KarmaDirectoryPage() {
           Object.keys(prev).length > 0 ? prev : buildShuffleOrderMap(dir.map((item) => item.id))
         );
       }
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : 'Failed to load directory');
     } finally {
       setLoading(false);
     }
@@ -127,10 +129,6 @@ export function KarmaDirectoryPage() {
 
   const currentUid = user?.uid;
   const paidFlag = Boolean(user?.karmaDirectoryPaid);
-  const refreshProfileRef = useRef(refreshUserProfile);
-  useEffect(() => {
-    refreshProfileRef.current = refreshUserProfile;
-  }, [refreshUserProfile]);
 
   useEffect(() => {
     if (!currentUid) return;
@@ -138,7 +136,6 @@ export function KarmaDirectoryPage() {
     const paidOrAdmin = paidFlag || canManageDirectory;
     void (async () => {
       try {
-        await refreshProfileRef.current();
         const [cfg, pays] = await Promise.all([getKarmaConfig(), listUserPayments(currentUid)]);
         if (!active) return;
         setConfig(cfg);
@@ -149,6 +146,10 @@ export function KarmaDirectoryPage() {
             setProfiles(dir);
             applyShuffleSeed(dir);
           }
+        }
+      } catch (err) {
+        if (active) {
+          setActionNotice(err instanceof Error ? err.message : 'Failed to load directory');
         }
       } finally {
         if (active) setLoading(false);

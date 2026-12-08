@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 
 export function KarmaLayout() {
-  const { user, loading, openLoginModal } = useAuth();
+  const { user, loading, openLoginModal, firestoreQuotaLimited } = useAuth();
   const { lang } = useLanguage();
   const navigate = useNavigate();
 
@@ -68,6 +68,13 @@ export function KarmaLayout() {
         title={lang === 'hi' ? 'कर्म • क्षत्रिय राजपूत एकता सम्मेलन' : 'Karm • Kshatriya Rajput Ekta Sammelan'}
       />
       <main className="mx-auto max-w-6xl px-3.5 pt-4 sm:px-6">
+        {firestoreQuotaLimited && (
+          <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-950 shadow-xs">
+            {lang === 'hi'
+              ? 'आप सफलतापूर्वक लॉगिन हैं। सर्वर डेटाबेस की दैनिक फ्री रीड सीमा पूरी होने के कारण अभी कैश्ड/लोकल प्रोफ़ाइल दिखाई जा रही है — सीमा रीसेट होते ही लाइव डेटा स्वतः सिंक हो जाएगा।'
+              : 'You are signed in. Live database daily read quota is currently exhausted, so cached/session profile data is active until quota resets.'}
+          </div>
+        )}
         <Outlet />
       </main>
       <BottomNav />

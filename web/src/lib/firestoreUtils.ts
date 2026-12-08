@@ -14,6 +14,26 @@ export function toIsoString(value: unknown, fallback?: string): string {
   return fallback ?? new Date().toISOString();
 }
 
+/** Detect Firestore quota exhaustion / daily free-tier read limit errors. */
+export function isFirestoreQuotaError(err: unknown): boolean {
+  const code = (err as { code?: string })?.code || '';
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return (
+    code === 'resource-exhausted' ||
+    code === 'firestore/resource-exhausted' ||
+    /quota\s*(limit)?\s*exceeded/i.test(msg) ||
+    /free daily read units/i.test(msg) ||
+    /RESOURCE_EXHAUSTED/i.test(msg)
+  );
+}
+
+/** Detect transient Firestore quota or unavailability errors where cached fallback is safe. */
+export function isFirestoreRecoverableReadError(err: unknown): boolean {
+  if (isFirestoreQuotaError(err)) return true;
+  const code = (err as { code?: string })?.code || '';
+  return code === 'unavailable' || code === 'firestore/unavailable';
+}
+
 /** Recursively omit undefined properties so Firestore rules never see stray keys. */
 export function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
   const out: Record<string, unknown> = {};
