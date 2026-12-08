@@ -182,6 +182,7 @@ function MasterBiodataEditorForm({
   const [cropOpen, setCropOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copiedBackup, setCopiedBackup] = useState(false);
 
   const mergedContactPhone =
     phone1.trim() === NOT_AVAILABLE_TEXT
@@ -326,8 +327,37 @@ function MasterBiodataEditorForm({
         </div>
 
         {error && (
-          <div className="rounded-2xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-800">
-            {error}
+          <div className="space-y-2 rounded-2xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-800">
+            <div>{error}</div>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(
+                  JSON.stringify(
+                    {
+                      refCode: submission.refCode,
+                      status,
+                      adminNote,
+                      ...form,
+                      contactPhone: mergedContactPhone,
+                    },
+                    null,
+                    2
+                  )
+                );
+                setCopiedBackup(true);
+                setTimeout(() => setCopiedBackup(false), 2500);
+              }}
+              className="inline-flex items-center rounded-xl border border-red-300 bg-white px-3 py-1.5 text-[11px] font-extrabold text-red-800 hover:bg-red-100"
+            >
+              {copiedBackup
+                ? lang === 'hi'
+                  ? 'बैकअप कॉपी हो गया!'
+                  : 'Backup Copied!'
+                : lang === 'hi'
+                  ? 'बायोडाटा बैकअप कॉपी करें'
+                  : 'Copy Biodata Backup'}
+            </button>
           </div>
         )}
 

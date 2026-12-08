@@ -41,6 +41,8 @@ export function KarmaFormsPage() {
     try {
       const data = await listAllSubmissionsForAdmin();
       setSubmissions(data);
+    } catch (err) {
+      setQueueNotice(err instanceof Error ? err.message : 'Failed to load submissions.');
     } finally {
       setLoadingQueue(false);
     }
@@ -61,24 +63,32 @@ export function KarmaFormsPage() {
   };
 
   const handleModerate = async (sub: KarmaSubmission, nextStatus: ModerationStatus) => {
-    await moderateSubmission(sub.id, nextStatus);
-    setQueueNotice(
-      nextStatus === 'approved'
-        ? lang === 'hi'
-          ? `${sub.refCode} स्वीकृत कर दिया गया।`
-          : `${sub.refCode} approved.`
-        : lang === 'hi'
-          ? `${sub.refCode} अस्वीकृत किया गया।`
-          : `${sub.refCode} rejected.`
-    );
-    await loadSubmissions();
+    try {
+      await moderateSubmission(sub.id, nextStatus);
+      setQueueNotice(
+        nextStatus === 'approved'
+          ? lang === 'hi'
+            ? `${sub.refCode} स्वीकृत कर दिया गया।`
+            : `${sub.refCode} approved.`
+          : lang === 'hi'
+            ? `${sub.refCode} अस्वीकृत किया गया।`
+            : `${sub.refCode} rejected.`
+      );
+      await loadSubmissions();
+    } catch (err) {
+      setQueueNotice(err instanceof Error ? err.message : 'Moderation failed.');
+    }
   };
 
   const handleDelete = async (sub: KarmaSubmission) => {
     if (!canDelete) return;
-    await deleteKarmaSubmission(sub.id);
-    setSubmissions((prev) => prev.filter((item) => item.id !== sub.id));
-    setQueueNotice(lang === 'hi' ? `${sub.refCode} डिलीट किया गया।` : `${sub.refCode} deleted.`);
+    try {
+      await deleteKarmaSubmission(sub.id);
+      setSubmissions((prev) => prev.filter((item) => item.id !== sub.id));
+      setQueueNotice(lang === 'hi' ? `${sub.refCode} डिलीट किया गया।` : `${sub.refCode} deleted.`);
+    } catch (err) {
+      setQueueNotice(err instanceof Error ? err.message : 'Delete failed.');
+    }
   };
 
   const pendingCount = submissions.filter((s) => s.status === 'pending').length;

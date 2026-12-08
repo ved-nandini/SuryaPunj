@@ -75,6 +75,8 @@ export function InlineAdminPanel() {
       setUpiId(cfg.upiId);
       setFeeInr(String(cfg.directoryFeeInr));
       setRoles(r);
+    } catch (err) {
+      setBannerMsg(err instanceof Error ? err.message : 'Failed to load admin panel.');
     } finally {
       setLoading(false);
     }

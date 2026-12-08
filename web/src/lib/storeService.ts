@@ -36,7 +36,12 @@ import type {
   UserRole,
 } from '../types/models';
 import { auth, db, hasStorageBucket, isFirebaseConfigured, storage } from './firebase';
-import { isFirestoreRecoverableReadError, stripUndefined, toIsoString } from './firestoreUtils';
+import {
+  isFirestoreQuotaError,
+  isFirestoreRecoverableReadError,
+  stripUndefined,
+  toIsoString,
+} from './firestoreUtils';
 
 const DRAWABLE_MEDIA_MAP: Record<string, string> = {
   media_sammelan_poster: sammelanPoster,
@@ -209,6 +214,70 @@ function writeLocal<T>(key: string, value: T): void {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
+const LIVE_CACHE_PREFIX = 'suryapunj_live_cache_v1_';
+const LIVE_READ_TIMEOUT_MS = 6000;
+
+function readLiveSnapshot<T>(cacheKey: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(`${LIVE_CACHE_PREFIX}${cacheKey}`);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function hasLiveSnapshot(cacheKey: string): boolean {
+  try {
+    return localStorage.getItem(`${LIVE_CACHE_PREFIX}${cacheKey}`) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function writeLiveSnapshot<T>(cacheKey: string, value: T): void {
+  const storageKey = `${LIVE_CACHE_PREFIX}${cacheKey}`;
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(value));
+  } catch {
+    // If base64 images exceed localStorage ~5MB quota, strip large inline data URIs so text records still persist
+    if (Array.isArray(value)) {
+      try {
+        const compact = value.map((item) => {
+          if (item && typeof item === 'object' && 'matrimonial' in item) {
+            const sub = item as KarmaSubmission;
+            const photo = sub.matrimonial?.photoUrl;
+            if (photo && photo.startsWith('data:image/') && photo.length > 40_000 && sub.matrimonial) {
+              return { ...sub, matrimonial: { ...sub.matrimonial, photoUrl: undefined } };
+            }
+          }
+          return item;
+        });
+        localStorage.setItem(storageKey, JSON.stringify(compact));
+      } catch {
+        // Ignore storage quota overflow
+      }
+    }
+  }
+}
+
+function formatFirestoreWriteError(err: unknown): Error {
+  if (isFirestoreQuotaError(err)) {
+    return new Error(
+      'Firestore सर्वर की दैनिक फ्री कोटा सीमा पूरी होने के कारण नया डेटा सर्वर पर सेव नहीं हो सका (डेटाबेस Google Firestore पर है, MilesWeb होस्टिंग पर नहीं; सीमा ~1:30 PM IST पर रीसेट होती है)। कृपया नीचे दिए बैकअप विकल्प से अपना डेटा कॉपी करके सुरक्षित रखें। (Quota limit exceeded)'
+    );
+  }
+  return err instanceof Error ? err : new Error(String(err ?? 'Save failed'));
+}
+
+async function runFirestoreWrite<T>(op: () => Promise<T>): Promise<T> {
+  try {
+    return await op();
+  } catch (err) {
+    throw formatFirestoreWriteError(err);
+  }
+}
+
 const memoryReadCache = new Map<string, { value: unknown; expiresAt: number }>();
 
 function invalidateReadCache(prefix: string): void {
@@ -223,19 +292,39 @@ async function cachedFirestoreRead<T>(
   cacheKey: string,
   ttlMs: number,
   fetcher: () => Promise<T>,
-  fallback: () => T
+  fallback: () => T,
+  options?: { persistSnapshot?: boolean }
 ): Promise<T> {
   const now = Date.now();
   const cached = memoryReadCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
     return cached.value as T;
   }
+
+  const persist = Boolean(options?.persistSnapshot);
+  const canFastTimeout = Boolean(cached) || (persist && hasLiveSnapshot(cacheKey));
+
   try {
-    const value = await fetcher();
-    memoryReadCache.set(cacheKey, { value, expiresAt: now + ttlMs });
+    const fetchPromise = fetcher();
+    const value = canFastTimeout
+      ? await Promise.race([
+          fetchPromise,
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('firestore-read-timeout')), LIVE_READ_TIMEOUT_MS)
+          ),
+        ])
+      : await fetchPromise;
+
+    memoryReadCache.set(cacheKey, { value, expiresAt: Date.now() + ttlMs });
+    if (persist) {
+      writeLiveSnapshot(cacheKey, value);
+    }
     return value;
   } catch (err) {
-    if (isFirestoreRecoverableReadError(err)) {
+    if (
+      isFirestoreRecoverableReadError(err) ||
+      (err instanceof Error && err.message === 'firestore-read-timeout')
+    ) {
       if (cached) return cached.value as T;
       return fallback();
     }
@@ -375,7 +464,7 @@ export async function updateKarmaConfig(partial: Partial<AppKarmaConfig>): Promi
       helplineNumbers: next.helplineNumbers,
       updatedAt: serverTimestamp(),
     });
-    await setDoc(doc(db, 'appConfig', 'karma'), payload, { merge: true });
+    await runFirestoreWrite(() => setDoc(doc(db!, 'appConfig', 'karma'), payload, { merge: true }));
     invalidateReadCache('config:');
     writeLocal(LOCAL_KEYS.config, next);
     return next;
@@ -399,9 +488,10 @@ export async function listKarmaFeed(): Promise<KarmaFeedPost[]> {
           .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt));
       },
       () =>
-        [...readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED)].sort(
+        [...readLiveSnapshot<KarmaFeedPost[]>('feed:all', readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED))].sort(
           (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt)
-        )
+        ),
+      { persistSnapshot: true }
     );
   }
   const posts = readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED);
@@ -411,6 +501,7 @@ export async function listKarmaFeed(): Promise<KarmaFeedPost[]> {
 export async function createKarmaFeedPost(post: Omit<KarmaFeedPost, 'id' | 'createdAt'>): Promise<KarmaFeedPost> {
   const createdAt = new Date().toISOString();
   if (isFirebaseConfigured && db) {
+    const firestore = db;
     const payload = stripUndefined({
       ...post,
       imageUrl: post.imageUrl || undefined,
@@ -418,7 +509,7 @@ export async function createKarmaFeedPost(post: Omit<KarmaFeedPost, 'id' | 'crea
       pinned: Boolean(post.pinned),
       createdAt: serverTimestamp(),
     });
-    const docRef = await addDoc(collection(db, 'karmaFeed'), payload);
+    const docRef = await runFirestoreWrite(() => addDoc(collection(firestore, 'karmaFeed'), payload));
     invalidateReadCache('feed:');
     return { id: docRef.id, ...post, createdAt };
   }
@@ -430,7 +521,8 @@ export async function createKarmaFeedPost(post: Omit<KarmaFeedPost, 'id' | 'crea
 
 export async function deleteKarmaFeedPost(id: string): Promise<void> {
   if (isFirebaseConfigured && db) {
-    await deleteDoc(doc(db, 'karmaFeed', id));
+    const firestore = db;
+    await runFirestoreWrite(() => deleteDoc(doc(firestore, 'karmaFeed', id)));
     invalidateReadCache('feed:');
     return;
   }
@@ -443,7 +535,8 @@ export async function deleteKarmaFeedPost(id: string): Promise<void> {
 
 export async function toggleKarmaFeedPostPin(id: string, pinned: boolean): Promise<void> {
   if (isFirebaseConfigured && db) {
-    await updateDoc(doc(db, 'karmaFeed', id), { pinned });
+    const firestore = db;
+    await runFirestoreWrite(() => updateDoc(doc(firestore, 'karmaFeed', id), { pinned }));
     invalidateReadCache('feed:');
     return;
   }
@@ -504,12 +597,13 @@ export async function submitKarmaVideo(
   const createdAt = new Date().toISOString();
   const status: ModerationStatus = video.status || (video.uploaderRole !== 'user' ? 'approved' : 'pending');
   if (isFirebaseConfigured && db) {
+    const firestore = db;
     const payload = stripUndefined({
       ...video,
       status,
       createdAt: serverTimestamp(),
     });
-    const docRef = await addDoc(collection(db, 'karmaVideos'), payload);
+    const docRef = await runFirestoreWrite(() => addDoc(collection(firestore, 'karmaVideos'), payload));
     invalidateReadCache('videos:');
     return { id: docRef.id, ...video, status, createdAt };
   }
@@ -521,7 +615,8 @@ export async function submitKarmaVideo(
 
 export async function moderateKarmaVideo(id: string, status: ModerationStatus): Promise<void> {
   if (isFirebaseConfigured && db) {
-    await updateDoc(doc(db, 'karmaVideos', id), { status });
+    const firestore = db;
+    await runFirestoreWrite(() => updateDoc(doc(firestore, 'karmaVideos', id), { status }));
     invalidateReadCache('videos:');
     return;
   }
@@ -534,7 +629,8 @@ export async function moderateKarmaVideo(id: string, status: ModerationStatus): 
 
 export async function deleteKarmaVideo(id: string): Promise<void> {
   if (isFirebaseConfigured && db) {
-    await deleteDoc(doc(db, 'karmaVideos', id));
+    const firestore = db;
+    await runFirestoreWrite(() => deleteDoc(doc(firestore, 'karmaVideos', id)));
     invalidateReadCache('videos:');
     return;
   }
@@ -576,13 +672,14 @@ export async function submitKarmaForm(
     : payload;
 
   if (isFirebaseConfigured && db) {
+    const firestore = db;
     const cleanPayload = stripUndefined({
       ...normalizedPayload,
       refCode,
       status,
       createdAt: serverTimestamp(),
     });
-    const docRef = await addDoc(collection(db, 'karmaSubmissions'), cleanPayload);
+    const docRef = await runFirestoreWrite(() => addDoc(collection(firestore, 'karmaSubmissions'), cleanPayload));
     invalidateReadCache('submissions:');
     invalidateReadCache('directory:');
     return { id: docRef.id, ...normalizedPayload, refCode, status, createdAt };
@@ -595,7 +692,8 @@ export async function submitKarmaForm(
 
 export async function deleteKarmaSubmission(id: string): Promise<void> {
   if (isFirebaseConfigured && db) {
-    await deleteDoc(doc(db, 'karmaSubmissions', id));
+    const firestore = db;
+    await runFirestoreWrite(() => deleteDoc(doc(firestore, 'karmaSubmissions', id)));
     invalidateReadCache('submissions:');
     invalidateReadCache('directory:');
     return;
@@ -638,7 +736,12 @@ export async function listAllSubmissionsForAdmin(): Promise<KarmaSubmission[]> {
         const snap = await getDocs(q);
         return snap.docs.map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>));
       },
-      () => [...SEED_SUBMISSIONS].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      () =>
+        readLiveSnapshot<KarmaSubmission[]>(
+          'submissions:admin',
+          [...SEED_SUBMISSIONS].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        ),
+      { persistSnapshot: true }
     );
   }
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS).sort((a, b) =>
@@ -676,9 +779,13 @@ export async function listApprovedMatrimonialDirectory(): Promise<KarmaSubmissio
           .sort(compareSerialNumbers);
       },
       () =>
-        SEED_SUBMISSIONS.filter((s) => s.formType === 'matrimonial' && s.status === 'approved').sort(
-          compareSerialNumbers
-        )
+        readLiveSnapshot<KarmaSubmission[]>(
+          'directory:approved',
+          SEED_SUBMISSIONS.filter((s) => s.formType === 'matrimonial' && s.status === 'approved').sort(
+            compareSerialNumbers
+          )
+        ),
+      { persistSnapshot: true }
     );
   }
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
@@ -708,7 +815,12 @@ export async function listDirectorySubmissions(
           .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
           .sort(compareSerialNumbers);
       },
-      () => SEED_SUBMISSIONS.filter((s) => s.formType === 'matrimonial').sort(compareSerialNumbers)
+      () =>
+        readLiveSnapshot<KarmaSubmission[]>(
+          'directory:all',
+          SEED_SUBMISSIONS.filter((s) => s.formType === 'matrimonial').sort(compareSerialNumbers)
+        ),
+      { persistSnapshot: true }
     );
   }
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
@@ -718,7 +830,10 @@ export async function listDirectorySubmissions(
 
 export async function moderateSubmission(id: string, status: ModerationStatus, adminNote?: string): Promise<void> {
   if (isFirebaseConfigured && db) {
-    await updateDoc(doc(db, 'karmaSubmissions', id), { status, ...(adminNote ? { adminNote } : {}) });
+    const firestore = db;
+    await runFirestoreWrite(() =>
+      updateDoc(doc(firestore, 'karmaSubmissions', id), { status, ...(adminNote ? { adminNote } : {}) })
+    );
     invalidateReadCache('submissions:');
     invalidateReadCache('directory:');
     return;
@@ -750,13 +865,16 @@ export async function updateMatrimonialEntryByAdmin(
     contactPhone: matrimonial.contactPhone?.trim() || NOT_AVAILABLE_TEXT,
   });
   if (isFirebaseConfigured && db) {
-    await updateDoc(
-      doc(db, 'karmaSubmissions', id),
-      stripUndefined({
-        matrimonial: cleanedMatrimonial,
-        ...(status ? { status } : {}),
-        ...(adminNote !== undefined ? { adminNote } : {}),
-      })
+    const firestore = db;
+    await runFirestoreWrite(() =>
+      updateDoc(
+        doc(firestore, 'karmaSubmissions', id),
+        stripUndefined({
+          matrimonial: cleanedMatrimonial,
+          ...(status ? { status } : {}),
+          ...(adminNote !== undefined ? { adminNote } : {}),
+        })
+      )
     );
     invalidateReadCache('submissions:');
     invalidateReadCache('directory:');
@@ -854,7 +972,7 @@ export async function importMatrimonialEntriesBatch(
       );
       rec.id = refDoc.id;
     });
-    await batch.commit();
+    await runFirestoreWrite(() => batch.commit());
     invalidateReadCache('submissions:');
     invalidateReadCache('directory:');
     return createdRecords;
@@ -1002,9 +1120,11 @@ export async function syncDirectoryDatasetToFirestore(
         updatedCount++;
       }
     }
-    await batch.commit();
+    await runFirestoreWrite(() => batch.commit());
   }
 
+  invalidateReadCache('submissions:');
+  invalidateReadCache('directory:');
   return {
     createdCount,
     updatedCount,
@@ -1020,12 +1140,13 @@ export async function submitKarmaPayment(
   const createdAt = new Date().toISOString();
   const status: ModerationStatus = 'pending';
   if (isFirebaseConfigured && db) {
+    const firestore = db;
     const cleanPayload = stripUndefined({
       ...payload,
       status,
       createdAt: serverTimestamp(),
     });
-    const docRef = await addDoc(collection(db, 'karmaPayments'), cleanPayload);
+    const docRef = await runFirestoreWrite(() => addDoc(collection(firestore, 'karmaPayments'), cleanPayload));
     invalidateReadCache('payments:');
     return { id: docRef.id, ...payload, status, createdAt };
   }
@@ -1101,7 +1222,7 @@ export async function verifyKarmaPayment(
     if (status === 'approved') {
       batch.update(doc(db, 'users', payment.uid), { karmaDirectoryPaid: true });
     }
-    await batch.commit();
+    await runFirestoreWrite(() => batch.commit());
     invalidateReadCache('payments:');
     return;
   }
@@ -1133,16 +1254,24 @@ export async function verifyKarmaPayment(
 // --- Master Admin Role Assignments ---
 export async function listRoleAssignments(): Promise<AdminRoleAssignment[]> {
   if (isFirebaseConfigured && db) {
-    const snap = await getDocs(collection(db, 'roleAssignments'));
-    return snap.docs.map((d) => {
-      const raw = d.data() as Record<string, unknown>;
-      return {
-        email: String(raw.email || d.id),
-        role: (raw.role as UserRole) || 'user',
-        assignedSegments: Array.isArray(raw.assignedSegments) ? (raw.assignedSegments as string[]) : [],
-        updatedAt: toIsoString(raw.updatedAt),
-      };
-    });
+    const firestore = db;
+    return cachedFirestoreRead(
+      'roles:all',
+      2 * 60_000,
+      async () => {
+        const snap = await getDocs(collection(firestore, 'roleAssignments'));
+        return snap.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            email: String(raw.email || d.id),
+            role: (raw.role as UserRole) || 'user',
+            assignedSegments: Array.isArray(raw.assignedSegments) ? (raw.assignedSegments as string[]) : [],
+            updatedAt: toIsoString(raw.updatedAt),
+          };
+        });
+      },
+      () => []
+    );
   }
   return readLocal<AdminRoleAssignment[]>(LOCAL_KEYS.roleAssignments, []);
 }
@@ -1157,18 +1286,22 @@ export async function saveRoleAssignment(email: string, role: UserRole, assigned
   };
 
   if (isFirebaseConfigured && db) {
-    await setDoc(doc(db, 'roleAssignments', normalized), {
-      email: normalized,
-      role,
-      assignedSegments,
-      updatedAt: serverTimestamp(),
-    });
+    const firestore = db;
+    await runFirestoreWrite(() =>
+      setDoc(doc(firestore, 'roleAssignments', normalized), {
+        email: normalized,
+        role,
+        assignedSegments,
+        updatedAt: serverTimestamp(),
+      })
+    );
     // Also update existing user doc if already registered
-    const q = query(collection(db, 'users'), where('email', '==', normalized));
+    const q = query(collection(firestore, 'users'), where('email', '==', normalized));
     const snap = await getDocs(q);
     for (const u of snap.docs) {
-      await updateDoc(u.ref, { role, assignedSegments });
+      await runFirestoreWrite(() => updateDoc(u.ref, { role, assignedSegments }));
     }
+    invalidateReadCache('roles:');
     return;
   }
 
@@ -1180,12 +1313,14 @@ export async function saveRoleAssignment(email: string, role: UserRole, assigned
 export async function deleteRoleAssignment(email: string): Promise<void> {
   const normalized = email.trim().toLowerCase();
   if (isFirebaseConfigured && db) {
-    await deleteDoc(doc(db, 'roleAssignments', normalized));
-    const q = query(collection(db, 'users'), where('email', '==', normalized));
+    const firestore = db;
+    await runFirestoreWrite(() => deleteDoc(doc(firestore, 'roleAssignments', normalized)));
+    const q = query(collection(firestore, 'users'), where('email', '==', normalized));
     const snap = await getDocs(q);
     for (const u of snap.docs) {
-      await updateDoc(u.ref, { role: 'user', assignedSegments: [] });
+      await runFirestoreWrite(() => updateDoc(u.ref, { role: 'user', assignedSegments: [] }));
     }
+    invalidateReadCache('roles:');
     return;
   }
 

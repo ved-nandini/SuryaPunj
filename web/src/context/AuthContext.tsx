@@ -417,12 +417,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
         return;
       }
+
+      const email = (fbUser.email || '').trim().toLowerCase();
+      const cached = readCachedAuthProfile(fbUser.uid, email);
+      if (cached) {
+        const isMaster = isMasterAdminEmail(email);
+        setUser({
+          ...cached,
+          role: isMaster ? 'master_admin' : cached.role,
+          assignedSegments: isMaster ? ['all'] : cached.assignedSegments,
+        });
+        setLoading(false);
+      }
+
       try {
-        const result = await resolveUserProfileFromFirebase(fbUser);
+        const result = await Promise.race([
+          resolveUserProfileFromFirebase(fbUser),
+          new Promise<ProfileResolutionResult>((resolve) =>
+            setTimeout(
+              () => resolve({ profile: buildQuotaFallbackProfile(fbUser), fromQuotaFallback: true }),
+              6000
+            )
+          ),
+        ]);
         setUser(result.profile);
         setFirestoreQuotaLimited(result.fromQuotaFallback);
       } catch (err) {
         console.error('Auth state profile sync failed:', err);
+        if (!cached) {
+          setUser(buildQuotaFallbackProfile(fbUser));
+          setFirestoreQuotaLimited(true);
+        }
       } finally {
         setLoading(false);
       }

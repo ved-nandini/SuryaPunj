@@ -40,6 +40,7 @@ export function RegistrationFormPanel({
   const [successRef, setSuccessRef] = useState<string | null>(null);
   const [lastWasDirectPublished, setLastWasDirectPublished] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [copiedBackup, setCopiedBackup] = useState(false);
 
   // Matrimonial state
   const [relation, setRelation] = useState<SubmitterRelation>('father');
@@ -1068,10 +1069,55 @@ export function RegistrationFormPanel({
         {submitError && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-2xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-900"
+            className="space-y-2 rounded-2xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-900"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
-            <span>{submitError}</span>
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+              <span>{submitError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const backup =
+                  formType === 'matrimonial'
+                    ? {
+                        formType,
+                        gender,
+                        candidateName,
+                        dobIso,
+                        height,
+                        complexion,
+                        education,
+                        occupation,
+                        monthlyIncome,
+                        gotraOrKul,
+                        mamaGotra,
+                        fatherName,
+                        motherName,
+                        address: [fullAddress, effectiveDistrict, selectedState].filter(Boolean).join(', '),
+                        contactPhone,
+                        contactPhone2,
+                        about,
+                      }
+                    : formType === 'meritorious_student'
+                      ? { formType, studentName, className, percentage, schoolName, studentDistrict, parentName, studentPhone }
+                      : formType === 'samaj_gaurav'
+                        ? { formType, nomineeName, gauravField, gauravDistrict, achievements, gauravPhone }
+                        : { formType, enqName, enqPhone, enqCity, enqInterest, enqMessage };
+                navigator.clipboard.writeText(JSON.stringify(backup, null, 2));
+                setCopiedBackup(true);
+                setTimeout(() => setCopiedBackup(false), 2500);
+              }}
+              className="inline-flex items-center rounded-xl border border-red-300 bg-white px-3 py-1.5 text-[11px] font-extrabold text-red-800 hover:bg-red-100"
+            >
+              {copiedBackup
+                ? lang === 'hi'
+                  ? 'बैकअप कॉपी हो गया!'
+                  : 'Backup Copied!'
+                : lang === 'hi'
+                  ? 'प्रविष्टि बैकअप कॉपी करें'
+                  : 'Copy Form Backup'}
+            </button>
           </div>
         )}
 

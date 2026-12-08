@@ -109,6 +109,8 @@ export function AdminDashboardPage() {
       setUpiId(cfg.upiId);
       setFeeInr(String(cfg.directoryFeeInr));
       setRoles(r);
+    } catch (err) {
+      setBannerMsg(err instanceof Error ? err.message : 'Failed to load dashboard data.');
     } finally {
       setLoading(false);
     }
