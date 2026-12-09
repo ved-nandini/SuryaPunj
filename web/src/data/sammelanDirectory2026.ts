@@ -2295,7 +2295,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 40,000',
     cityState: 'डोंडौ, जवा, रीवा (मध्य प्रदेश)',
     contactPhone: '9630319789',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796556634158.jpg',
+    photoFile: 's3-sno-148.jpg',
     status: 'pending',
   },
   {
@@ -2313,7 +2313,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 55,000 प्रतिमाह',
     cityState: '29 न्यू एल.आई.जी. कॉलोनी, पुलिस ग्राउंड के पीछे, गणेशगंज, खंडवा (म.प्र.)',
     contactPhone: '9406637901',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796558837316.jpg',
+    photoFile: 's3-sno-149.jpg',
     status: 'pending',
   },
   {
@@ -2331,7 +2331,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 1,20,000',
     cityState: '5 रेणुका अपार्टमेंट, रणपिसे नगर, अकोला (महाराष्ट्र) 444001',
     contactPhone: '9970326268, 9422863969',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796563088764.jpg',
+    photoFile: 's3-sno-150.jpg',
     status: 'pending',
   },
   {
@@ -2349,7 +2349,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 20,000',
     cityState: NOT_AVAILABLE_TEXT,
     contactPhone: '7415596417',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796567938505.jpg',
+    photoFile: 's3-sno-151.jpg',
     status: 'pending',
   },
   {
@@ -2367,7 +2367,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 25,000',
     cityState: 'बहादूरपुर, तह. पारोला, जि. जलगाँव (महाराष्ट्र)',
     contactPhone: '9009770411',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796569656093.jpg',
+    photoFile: 's3-sno-152.jpg',
     status: 'pending',
   },
   {
@@ -2385,7 +2385,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 1,50,000',
     cityState: 'ठाकूर ट्रेडर्स, एक्सिस बैंक के पास, लोणी रोड, रिसोड, जि. वाशिम (महाराष्ट्र) 444506',
     contactPhone: '9422939076, 9420366818',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796591714774.jpg',
+    photoFile: 's3-sno-153.jpg',
     status: 'pending',
   },
   {
@@ -2403,7 +2403,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 35,000',
     cityState: NOT_AVAILABLE_TEXT,
     contactPhone: '7821045610',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796614267372.jpg',
+    photoFile: 's3-sno-154.jpg',
     status: 'pending',
   },
   {
@@ -2421,7 +2421,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 20,000',
     cityState: 'कांचन नगर, वाणी गली, जलगाँव (महाराष्ट्र) 425001',
     contactPhone: '9307337955',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796625365377.jpg',
+    photoFile: 's3-sno-155.jpg',
     status: 'pending',
   },
   {
@@ -2439,7 +2439,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 70,000',
     cityState: '69 वृंदावन धाम कॉलोनी, लालबाग, बुरहानपुर (मध्य प्रदेश)',
     contactPhone: '9009093418',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796629688452.jpg',
+    photoFile: 's3-sno-156.jpg',
     status: 'pending',
   },
   {
@@ -2457,7 +2457,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 50,000',
     cityState: NOT_AVAILABLE_TEXT,
     contactPhone: '9730293182',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796631831141.jpg',
+    photoFile: 's3-sno-157.jpg',
     status: 'pending',
   },
   {
@@ -2475,7 +2475,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 20,000–30,000',
     cityState: NOT_AVAILABLE_TEXT,
     contactPhone: '8999067234, 7028121656',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796639466199.jpg',
+    photoFile: 's3-sno-158.jpg',
     status: 'pending',
   },
   {
@@ -2493,7 +2493,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 20,000',
     cityState: 'मु. पो. तरसोद, जि. जलगाँव (महाराष्ट्र)',
     contactPhone: '9665434596',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796639988659.jpg',
+    photoFile: 's3-sno-159.jpg',
     status: 'pending',
   },
   {
@@ -2511,7 +2511,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 54,000',
     cityState: 'बोराले, पो. चुंचले, तह. यावल, जि. जलगाँव (महाराष्ट्र)',
     contactPhone: '7588816925',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796640905635.jpg',
+    photoFile: 's3-sno-160.jpg',
     status: 'pending',
   },
   {
@@ -2529,7 +2529,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 1,80,000',
     cityState: 'ग्राम चुडिया, तह. चिचोली, जि. बैतूल (मध्य प्रदेश) 460001',
     contactPhone: '9098518660, 9770406712',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796643502417.jpg',
+    photoFile: 's3-sno-161.jpg',
     status: 'pending',
   },
   {
@@ -2547,7 +2547,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: 'लगभग 2000 पाउंड',
     cityState: 'स्पंदन हॉस्पिटल के सामने, चोपड़ा लेआउट, संगम चौक, बुलढाणा 443001',
     contactPhone: '9371471371',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796646794204.JPG',
+    photoFile: 's3-sno-162.jpg',
     status: 'pending',
   },
   {
@@ -2565,7 +2565,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: NOT_AVAILABLE_TEXT,
     cityState: 'शाहपुर, बुरहानपुर (मध्य प्रदेश)',
     contactPhone: '9827307686, 7509394777',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796651854951.jpg',
+    photoFile: 's3-sno-163.jpg',
     status: 'pending',
   },
   {
@@ -2583,7 +2583,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 50,000',
     cityState: '1306 अमृत, जी.आर.सी. ऑफिसर्स मेस के सामने, ओजस इम्पीरियल के पास, नर्मदा रोड, जबलपुर',
     contactPhone: '7415276171, 9827297363',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796657652209.jpeg',
+    photoFile: 's3-sno-164.jpeg',
     status: 'pending',
   },
   {
@@ -2601,7 +2601,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 1–1.25 लाख',
     cityState: NOT_AVAILABLE_TEXT,
     contactPhone: '9028770899',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796664199891.jpg',
+    photoFile: 's3-sno-165.jpg',
     status: 'pending',
   },
   {
@@ -2619,7 +2619,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 35,000',
     cityState: 'कृपाल चौक, जबलपुर (मध्य प्रदेश)',
     contactPhone: '8989582412, 8871071675',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796668470240.jpg',
+    photoFile: 's3-sno-166.jpg',
     status: 'pending',
   },
   {
@@ -2637,7 +2637,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: NOT_AVAILABLE_TEXT,
     cityState: 'दुर्गा माता मंदिर के पास, भीम चौक, नारा रोड, जरीपटका, नागपुर',
     contactPhone: '9424866411, 7264965896',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796707787627.jpg',
+    photoFile: 's3-sno-167.jpg',
     status: 'pending',
   },
   {
@@ -2655,7 +2655,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 1,00,000',
     cityState: 'पंचशील कॉलोनी, बिस्टान रोड, खरगोन (मध्य प्रदेश)',
     contactPhone: '9893621020',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796710760082.jpg',
+    photoFile: 's3-sno-168.jpg',
     status: 'pending',
   },
   {
@@ -2673,7 +2673,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 65,000 (₹ 8.54 लाख वार्षिक)',
     cityState: 'फ्लैट नं. 111, उबेर हाइट्स, कोंडापुर, हैदराबाद 500084',
     contactPhone: '8688349755',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796718491220.jpg',
+    photoFile: 's3-sno-169.jpg',
     status: 'pending',
   },
   {
@@ -2691,7 +2691,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 70,000',
     cityState: 'मु. येऊलखेड़, पो. जानोरी, ता. शेगाँव, जि. बुलढाणा (महाराष्ट्र)',
     contactPhone: '9545158018',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796720195829.jpg',
+    photoFile: 's3-sno-170.jpg',
     status: 'pending',
   },
   {
@@ -2709,7 +2709,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 2,00,000',
     cityState: NOT_AVAILABLE_TEXT,
     contactPhone: '9983294697',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796721572003.jpeg',
+    photoFile: 's3-sno-171.jpeg',
     status: 'pending',
   },
   {
@@ -2727,7 +2727,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 20,000',
     cityState: 'पो. तुकईथड़, तह. खकनार, जि. बुरहानपुर (मध्य प्रदेश)',
     contactPhone: '7697869192',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796725996411.jpg',
+    photoFile: 's3-sno-172.jpg',
     status: 'pending',
   },
   {
@@ -2745,7 +2745,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: NOT_AVAILABLE_TEXT,
     cityState: 'गुरुद्वारा रोड, शिव शक्ति कॉलोनी, जयसिंहपुरा, जैनाबाद, बुरहानपुर',
     contactPhone: '9926665677',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796726381677.jpg',
+    photoFile: 's3-sno-173.jpg',
     status: 'pending',
   },
   {
@@ -2763,7 +2763,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 35,000',
     cityState: 'वार्ड नं. 2, शेतपुरा, चोपड़ा, जि. जलगाँव (महाराष्ट्र)',
     contactPhone: '7319138552',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796730514456.jpg',
+    photoFile: 's3-sno-174.jpg',
     status: 'pending',
   },
   {
@@ -2799,7 +2799,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 35,000',
     cityState: 'प्लॉट नं. 74, गट नं. 88, लक्ष्मी कॉलोनी, महादेव मंदिर के पास, छत्रपति संभाजीनगर (MH) 431002',
     contactPhone: '7507911548',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796744046482.jpg',
+    photoFile: 's3-sno-176.jpg',
     status: 'pending',
   },
   {
@@ -2817,7 +2817,7 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     monthlyIncome: '₹ 32,000',
     cityState: 'वरखेड़ी खुर्द, तह. सोयगाँव, जि. छत्रपति संभाजीनगर (महाराष्ट्र)',
     contactPhone: '8999256759',
-    photoFile: 'https://surveyheartmedia.s3.ap-south-1.amazonaws.com/files/b6c0d8ffbc19e60d81b72b703f733d/6aa9eecdbef3d743c12dd530/sh_1796749674246.png',
+    photoFile: 's3-sno-177.png',
     status: 'pending',
   },
 ];

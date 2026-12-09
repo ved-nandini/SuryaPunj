@@ -172,6 +172,58 @@ const TRANSPARENT_PIXEL_PNG =
 
 type BookletExportQuality = 'standard' | 'print';
 
+const EXPORT_IMAGE_CACHE = new Map<string, string>();
+
+async function fetchAsDataUrl(url: string): Promise<string | null> {
+  const tryFetch = async (target: string): Promise<string | null> => {
+    try {
+      const res = await fetch(target, { mode: 'cors' });
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('read failed'));
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return null;
+    }
+  };
+  return (
+    (await tryFetch(url)) ||
+    (await tryFetch(`https://images.weserv.nl/?url=${encodeURIComponent(url)}&w=600&output=jpg`))
+  );
+}
+
+async function inlineExternalImagesTemporarily(node: HTMLDivElement): Promise<() => void> {
+  const imgs = Array.from(node.querySelectorAll('img'));
+  const restorers: Array<() => void> = [];
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  await Promise.all(
+    imgs.map(async (img) => {
+      const origSrc = img.getAttribute('src') || '';
+      if (!origSrc || origSrc.startsWith('data:') || origSrc.startsWith('blob:')) return;
+      if (origSrc.startsWith('/') || (origin && origSrc.startsWith(origin))) return;
+
+      let cached = EXPORT_IMAGE_CACHE.get(origSrc);
+      if (!cached) {
+        const fetched = await fetchAsDataUrl(origSrc);
+        if (!fetched) return;
+        cached = fetched;
+        EXPORT_IMAGE_CACHE.set(origSrc, cached);
+      }
+      img.setAttribute('src', cached);
+      restorers.push(() => img.setAttribute('src', origSrc));
+    })
+  );
+
+  return () => {
+    restorers.forEach((fn) => fn());
+  };
+}
+
 async function capturePageJpeg(
   node: HTMLDivElement,
   qualityMode: BookletExportQuality,
@@ -180,6 +232,7 @@ async function capturePageJpeg(
   if ('fonts' in document && document.fonts?.ready) {
     await document.fonts.ready;
   }
+  const restoreImages = await inlineExternalImagesTemporarily(node);
   const attempts =
     qualityMode === 'standard'
       ? [
@@ -199,25 +252,29 @@ async function capturePageJpeg(
           ];
 
   let lastError: unknown = null;
-  for (const opt of attempts) {
-    try {
-      const dataUrl = await toJpeg(node, {
-        quality: opt.quality,
-        pixelRatio: opt.pixelRatio,
-        width: 794,
-        height: 1123,
-        style: { margin: '0', transform: 'none' },
-        imagePlaceholder: TRANSPARENT_PIXEL_PNG,
-        skipFonts: opt.skipFonts,
-      });
-      if (dataUrl && dataUrl.startsWith('data:image/jpeg') && dataUrl.length > 1000) {
-        return dataUrl;
+  try {
+    for (const opt of attempts) {
+      try {
+        const dataUrl = await toJpeg(node, {
+          quality: opt.quality,
+          pixelRatio: opt.pixelRatio,
+          width: 794,
+          height: 1123,
+          style: { margin: '0', transform: 'none' },
+          imagePlaceholder: TRANSPARENT_PIXEL_PNG,
+          skipFonts: opt.skipFonts,
+        });
+        if (dataUrl && dataUrl.startsWith('data:image/jpeg') && dataUrl.length > 1000) {
+          return dataUrl;
+        }
+      } catch (err) {
+        lastError = err;
       }
-    } catch (err) {
-      lastError = err;
     }
+    throw lastError instanceof Error ? lastError : new Error('Page image capture failed');
+  } finally {
+    restoreImages();
   }
-  throw lastError instanceof Error ? lastError : new Error('Page image capture failed');
 }
 
 function RoyalHeritageBookletCard({
@@ -295,8 +352,8 @@ function RoyalHeritageBookletCard({
       ? design.fatherSizePx
       : isEight
         ? activeFieldCount >= 9
-          ? 10.2
-          : 11
+          ? 9.6
+          : 10.6
         : isDense
           ? 12
           : 13.5;
@@ -305,19 +362,19 @@ function RoyalHeritageBookletCard({
       ? design.detailsSizePx
       : isEight
         ? activeFieldCount >= 9
-          ? 8.9
-          : 9.4
+          ? 8.3
+          : 9.1
         : isDense
           ? 10.5
           : 12;
   const lineHeightClass =
     design.lineSpacing === 'tight'
-      ? 'leading-[1.28] space-y-[1px]'
+      ? 'leading-[1.22] space-y-[0.5px]'
       : design.lineSpacing === 'relaxed'
-        ? 'leading-[1.48] space-y-1'
+        ? 'leading-[1.46] space-y-1'
         : isEight && activeFieldCount >= 9
-          ? 'leading-[1.3] space-y-[1.5px]'
-          : 'leading-[1.38] space-y-0.5';
+          ? 'leading-[1.22] space-y-[0.5px]'
+          : 'leading-[1.34] space-y-[1.5px]';
 
   const dobPart = hasVal(m.dobOrAge) ? `जन्म: ${clean(m.dobOrAge)}` : '';
   const heightPart = hasVal(m.height) ? `कद: ${clean(m.height)}` : '';
@@ -338,7 +395,7 @@ function RoyalHeritageBookletCard({
     <div
       style={{ fontFamily: `'${design.fontFamily}', 'Noto Sans Devanagari', sans-serif` }}
       className={`relative flex h-full min-h-0 items-stretch overflow-hidden rounded-xl border-[1.5px] shadow-xs ${
-        isEight ? 'gap-2 px-2 py-1.5' : isDense ? 'gap-2.5 p-2.5' : 'gap-3.5 p-3'
+        isEight ? 'gap-2 px-2 py-1' : isDense ? 'gap-2.5 p-2.5' : 'gap-3.5 p-3'
       } ${theme.card}`}
     >
       {/* Border-Connected Stylish Corner Serial Badge */}

@@ -50,6 +50,8 @@ export function RegistrationFormPanel({
   const [gender, setGender] = useState<'groom' | 'bride'>('groom');
   const [candidateName, setCandidateName] = useState('');
   const [dobIso, setDobIso] = useState('');
+  const [birthTime, setBirthTime] = useState('');
+  const [birthPlace, setBirthPlace] = useState('');
   const [height, setHeight] = useState('');
   const [complexion, setComplexion] = useState('गोरा');
   const [education, setEducation] = useState('');
@@ -219,6 +221,28 @@ export function RegistrationFormPanel({
         const formattedDob = dobIso.includes('-')
           ? dobIso.split('-').reverse().join('/')
           : dobIso.trim();
+        const formatTime12Hr = (t24: string) => {
+          const [hhStr, mmStr] = t24.split(':');
+          const hh = Number(hhStr);
+          if (Number.isNaN(hh) || !mmStr) return t24;
+          const ampm = hh >= 12 ? 'PM' : 'AM';
+          const h12 = hh % 12 || 12;
+          return `${String(h12).padStart(2, '0')}:${mmStr} ${ampm}`;
+        };
+        const dobWithTime = birthTime.trim()
+          ? `${formattedDob} (${formatTime12Hr(birthTime.trim())})`
+          : formattedDob;
+        const heightFormatted = height.trim()
+          ? /फीट|ft/i.test(height)
+            ? height.trim()
+            : `${height.trim()} फीट`
+          : '';
+        const combinedAbout = [
+          birthPlace.trim() ? `जन्म स्थान: ${birthPlace.trim()}` : '',
+          about.trim(),
+        ]
+          .filter(Boolean)
+          .join(' | ');
         const combinedCityState = [fullAddress.trim(), effectiveDistrict, selectedState.trim()]
           .filter(Boolean)
           .join(', ');
@@ -236,8 +260,8 @@ export function RegistrationFormPanel({
               submittedByRelation: relation,
               gender,
               candidateName: candidateName.trim(),
-              dobOrAge: formattedDob,
-              height: height.trim(),
+              dobOrAge: dobWithTime,
+              height: heightFormatted,
               complexion: complexion.trim() || undefined,
               education: education.trim(),
               occupation: occupation.trim(),
@@ -248,7 +272,7 @@ export function RegistrationFormPanel({
               motherName: motherName.trim() || '—',
               cityState: combinedCityState,
               contactPhone: combinedPhones,
-              about: about.trim(),
+              about: combinedAbout,
               photoUrl,
             },
           },
@@ -260,6 +284,9 @@ export function RegistrationFormPanel({
         await onSubmitted?.();
         setCandidateName('');
         setDobIso('');
+        setBirthTime('');
+        setBirthPlace('');
+        setHeight('');
         setEducation('');
         setOccupation('');
         setMonthlyIncome('');
@@ -609,14 +636,50 @@ export function RegistrationFormPanel({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'कद (ऊंचाई)' : 'Height'}
+                  {lang === 'hi' ? 'जन्म का समय (Birth Time) *' : 'Birth Time *'}
                 </label>
                 <input
-                  value={height}
-                  onChange={(e) => setHeight(e.target.value)}
-                  placeholder="5.8 फीट"
+                  required
+                  type="time"
+                  value={birthTime}
+                  onChange={(e) => setBirthTime(e.target.value)}
+                  className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  {lang === 'hi' ? 'जन्म स्थान (Birth Place) *' : 'Birth Place *'}
+                </label>
+                <input
+                  required
+                  maxLength={80}
+                  value={birthPlace}
+                  onChange={(e) => setBirthPlace(e.target.value)}
+                  placeholder={lang === 'hi' ? 'जैसे: बुरहानपुर (मप्र)' : 'e.g. Burhanpur (MP)'}
                   className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
                 />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  {lang === 'hi' ? 'कद / ऊंचाई (नंबर्स में, जैसे 5.8) *' : 'Height (Numbers, e.g. 5.8) *'}
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    required
+                    type="number"
+                    inputMode="decimal"
+                    step="0.1"
+                    min="4.0"
+                    max="7.5"
+                    value={height}
+                    onChange={(e) => setHeight(e.target.value)}
+                    placeholder="5.8"
+                    className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 pr-14 text-sm outline-none focus:border-amber-500"
+                  />
+                  <span className="pointer-events-none absolute right-3 text-xs font-extrabold text-slate-500">
+                    {lang === 'hi' ? 'फीट' : 'ft'}
+                  </span>
+                </div>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
@@ -652,24 +715,46 @@ export function RegistrationFormPanel({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'शिक्षा (Education) *' : 'Education *'}
+                <label className="mb-1 flex items-center justify-between text-xs font-bold text-slate-700">
+                  <span>{lang === 'hi' ? 'शिक्षा (Education) *' : 'Education *'}</span>
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    अधिकतम 8 शब्द ({education.length}/60)
+                  </span>
                 </label>
                 <input
                   required
+                  maxLength={60}
                   value={education}
-                  onChange={(e) => setEducation(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const words = val.trim().split(/\s+/).filter(Boolean);
+                    if (words.length <= 8 || val.length < education.length) {
+                      setEducation(val);
+                    }
+                  }}
+                  placeholder={lang === 'hi' ? 'जैसे: बी.ई. (सिविल), एम.बी.ए.' : 'e.g. B.E. (Civil), MBA'}
                   className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'व्यवसाय / नौकरी *' : 'Occupation *'}
+                <label className="mb-1 flex items-center justify-between text-xs font-bold text-slate-700">
+                  <span>{lang === 'hi' ? 'व्यवसाय / नौकरी *' : 'Occupation *'}</span>
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    अधिकतम 8 शब्द ({occupation.length}/60)
+                  </span>
                 </label>
                 <input
                   required
+                  maxLength={60}
                   value={occupation}
-                  onChange={(e) => setOccupation(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const words = val.trim().split(/\s+/).filter(Boolean);
+                    if (words.length <= 8 || val.length < occupation.length) {
+                      setOccupation(val);
+                    }
+                  }}
+                  placeholder={lang === 'hi' ? 'जैसे: सॉफ्टवेयर इंजीनियर — पुणे' : 'e.g. Software Engineer, Pune'}
                   className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
                 />
               </div>
@@ -698,12 +783,13 @@ export function RegistrationFormPanel({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'माता का नाम' : "Mother's Name"}
+                  {lang === 'hi' ? 'माता का नाम *' : "Mother's Name *"}
                 </label>
                 <input
+                  required
                   value={motherName}
                   onChange={(e) => setMotherName(e.target.value)}
-                  placeholder={lang === 'hi' ? 'माता का नाम (अथवा —)' : "Mother's Name (or —)"}
+                  placeholder={lang === 'hi' ? 'श्रीमती ...' : "Mother's Name"}
                   className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
                 />
               </div>
