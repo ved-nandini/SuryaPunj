@@ -2,6 +2,8 @@ import { toJpeg } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import {
   AlignCenter,
+  ArrowDown,
+  ArrowUp,
   BookOpen,
   Briefcase,
   Calendar,
@@ -35,6 +37,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
+import {
+  loadBookletBackgrounds,
+  saveBookletBackgrounds,
+  type SavedBgAsset,
+} from '../lib/bookletBackgroundStore';
 import {
   computeBiodataCompleteness,
   formatCandidateDisplayName,
@@ -120,6 +127,7 @@ const DEFAULT_CARD_DESIGN: BookletCardDesignConfig = {
 
 const CARD_DESIGN_STORAGE_KEY = 'suryapunj_booklet_card_design_v1';
 const FIELD_CONFIG_STORAGE_KEY = 'suryapunj_booklet_fields_v1';
+const CARD_ORDER_STORAGE_KEY = 'suryapunj_booklet_card_order_v1';
 
 interface SafeZoneMargins {
   topPct: number;
@@ -128,13 +136,6 @@ interface SafeZoneMargins {
   rightPct: number;
 }
 
-interface SavedBgAsset {
-  id: string;
-  name: string;
-  dataUrl: string;
-}
-
-const BG_LIBRARY_KEY = 'suryapunj_booklet_bg_library_v1';
 const BG_ACTIVE_KEY = 'suryapunj_booklet_bg_active_v1';
 const BG_LOCKED_KEY = 'suryapunj_booklet_bg_locked_v1';
 
@@ -508,11 +509,34 @@ export function BookletExportModal({
     () => profiles.filter((p) => p.status === 'approved' && p.matrimonial),
     [profiles]
   );
+  const pendingProfiles = useMemo(
+    () => profiles.filter((p) => p.status === 'pending' && p.matrimonial),
+    [profiles]
+  );
+  const completeApprovedCount = useMemo(
+    () =>
+      approvedProfiles.filter((p) =>
+        Boolean(p.matrimonial && computeBiodataCompleteness(p.matrimonial).isComplete)
+      ).length,
+    [approvedProfiles]
+  );
 
   const [onlyComplete100, setOnlyComplete100] = useState(true);
+  const [includePending, setIncludePending] = useState(false);
+  const [checklistStatusFilter, setChecklistStatusFilter] = useState<
+    'all' | 'complete' | 'incomplete' | 'pending'
+  >('all');
   const [cardsPerPage, setCardsPerPage] = useState<BookletCardsPerPage>(8);
   const [genderScope, setGenderScope] = useState<BookletGenderScope>('both');
   const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null);
+  const [customOrderIds, setCustomOrderIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(CARD_ORDER_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [checklistSearch, setChecklistSearch] = useState('');
   const [fields, setFields] = useState<BookletFieldConfig>(() => {
     try {
@@ -533,15 +557,9 @@ export function BookletExportModal({
   const [designerOpen, setDesignerOpen] = useState(false);
   const [zoomPct, setZoomPct] = useState(90);
 
-  // Background Library + Lock
-  const [bgLibrary, setBgLibrary] = useState<SavedBgAsset[]>(() => {
-    try {
-      const raw = localStorage.getItem(BG_LIBRARY_KEY);
-      return raw ? (JSON.parse(raw) as SavedBgAsset[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  // Permanent Background Library (IndexedDB) + Lock
+  const [bgLibrary, setBgLibrary] = useState<SavedBgAsset[]>([]);
+  const bgHydratedRef = useRef(false);
   const [activeBgId, setActiveBgId] = useState<string | null>(() => {
     try {
       return localStorage.getItem(BG_ACTIVE_KEY);
@@ -563,12 +581,29 @@ export function BookletExportModal({
   }, [bgLibrary, activeBgId]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(BG_LIBRARY_KEY, JSON.stringify(bgLibrary));
-    } catch {
-      // ignore quota errors
-    }
+    let cancelled = false;
+    void loadBookletBackgrounds().then((loaded) => {
+      if (cancelled) return;
+      setBgLibrary(loaded);
+      bgHydratedRef.current = true;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!bgHydratedRef.current) return;
+    void saveBookletBackgrounds(bgLibrary);
   }, [bgLibrary]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CARD_ORDER_STORAGE_KEY, JSON.stringify(customOrderIds));
+    } catch {
+      // ignore
+    }
+  }, [customOrderIds]);
 
   useEffect(() => {
     try {
@@ -625,32 +660,53 @@ export function BookletExportModal({
 
   const pageRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
-  const eligibleProfiles = useMemo(
-    () =>
-      approvedProfiles.filter((p) => {
-        if (!onlyComplete100) return true;
-        return Boolean(p.matrimonial && computeBiodataCompleteness(p.matrimonial).isComplete);
-      }),
-    [approvedProfiles, onlyComplete100]
-  );
+  const eligibleProfiles = useMemo(() => {
+    const pool = includePending ? [...approvedProfiles, ...pendingProfiles] : approvedProfiles;
+    return pool.filter((p) => {
+      if (p.status === 'pending') return true;
+      if (!onlyComplete100) return true;
+      return Boolean(p.matrimonial && computeBiodataCompleteness(p.matrimonial).isComplete);
+    });
+  }, [approvedProfiles, pendingProfiles, includePending, onlyComplete100]);
+
+  const orderedEligibleProfiles = useMemo(() => {
+    if (customOrderIds.length === 0) return eligibleProfiles;
+    const rank = new Map<string, number>();
+    customOrderIds.forEach((id, idx) => rank.set(id, idx));
+    return [...eligibleProfiles].sort((a, b) => {
+      const ra = rank.get(a.id);
+      const rb = rank.get(b.id);
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return 0;
+    });
+  }, [eligibleProfiles, customOrderIds]);
 
   const scopedProfiles = useMemo(() => {
-    return eligibleProfiles.filter((p) => {
+    return orderedEligibleProfiles.filter((p) => {
       if (genderScope === 'both') return true;
       return p.matrimonial?.gender === genderScope;
     });
-  }, [eligibleProfiles, genderScope]);
+  }, [orderedEligibleProfiles, genderScope]);
 
   const checklistFilteredProfiles = useMemo(() => {
+    const statusFiltered = scopedProfiles.filter((p) => {
+      if (checklistStatusFilter === 'all') return true;
+      if (checklistStatusFilter === 'pending') return p.status === 'pending';
+      const isComplete = Boolean(p.matrimonial && computeBiodataCompleteness(p.matrimonial).isComplete);
+      if (checklistStatusFilter === 'complete') return p.status === 'approved' && isComplete;
+      return p.status === 'approved' && !isComplete;
+    });
     const q = checklistSearch.trim();
-    if (!q) return scopedProfiles;
+    if (!q) return statusFiltered;
     const tokens = q
       .split(/[,\s]+/)
       .map((t) => t.trim())
       .filter(Boolean);
     const allNumeric = tokens.length > 0 && tokens.every((t) => /^\d+$/.test(t));
 
-    return scopedProfiles.filter((p) => {
+    return statusFiltered.filter((p) => {
       const m = p.matrimonial;
       if (!m) return false;
       const sno = extractSheetSerial(p);
@@ -668,7 +724,28 @@ export function BookletExportModal({
         q
       );
     });
-  }, [scopedProfiles, checklistSearch]);
+  }, [scopedProfiles, checklistStatusFilter, checklistSearch]);
+
+  const moveCardOrder = (id: string, direction: 'up' | 'down') => {
+    const visibleIdx = checklistFilteredProfiles.findIndex((p) => p.id === id);
+    if (visibleIdx < 0) return;
+    const targetVisibleIdx = direction === 'up' ? visibleIdx - 1 : visibleIdx + 1;
+    if (targetVisibleIdx < 0 || targetVisibleIdx >= checklistFilteredProfiles.length) return;
+    const swapId = checklistFilteredProfiles[targetVisibleIdx].id;
+
+    const baseIds = orderedEligibleProfiles.map((p) => p.id);
+    // Merge any missing IDs from full pool so order remains consistent across filters
+    const fullIds = [
+      ...baseIds,
+      ...profiles.map((p) => p.id).filter((pid) => !baseIds.includes(pid)),
+    ];
+    const idxA = fullIds.indexOf(id);
+    const idxB = fullIds.indexOf(swapId);
+    if (idxA < 0 || idxB < 0) return;
+    const next = [...fullIds];
+    [next[idxA], next[idxB]] = [next[idxB], next[idxA]];
+    setCustomOrderIds(next);
+  };
 
   const effectiveSelectedIds = useMemo(() => {
     if (selectedIds) return selectedIds;
@@ -850,8 +927,8 @@ export function BookletExportModal({
                   : 'A4 Matrimonial Booklet Studio (Print Quality)'}
               </h2>
               <p className="text-[11px] font-medium text-amber-200">
-                Approved: {approvedProfiles.length} | 100% पूर्ण: {eligibleProfiles.length} |
-                चयनित: {selectedProfiles.length} | A4 पेज: {pages.length}
+                Approved: {approvedProfiles.length} | 100% पूर्ण: {completeApprovedCount} | Pending:{' '}
+                {pendingProfiles.length} | चयनित: {selectedProfiles.length} | A4 पेज: {pages.length}
               </p>
             </div>
           </div>
@@ -920,7 +997,20 @@ export function BookletExportModal({
                 }}
                 className="h-3.5 w-3.5 accent-emerald-700"
               />
-              <span>केवल 100% पूर्ण</span>
+              <span>केवल 100% पूर्ण ({completeApprovedCount}/{approvedProfiles.length})</span>
+            </label>
+
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-2.5 py-1 text-xs font-extrabold text-amber-950">
+              <input
+                type="checkbox"
+                checked={includePending}
+                onChange={(e) => {
+                  setIncludePending(e.target.checked);
+                  setSelectedIds(null);
+                }}
+                className="h-3.5 w-3.5 accent-amber-700"
+              />
+              <span>+ पेंडिंग कार्ड ({pendingProfiles.length})</span>
             </label>
           </div>
 
@@ -1208,11 +1298,21 @@ export function BookletExportModal({
 
             {/* Candidate Selection Checklist + Sheet Serial Search */}
             <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-1">
                 <p className="text-xs font-black text-[#0b2c5d]">
                   कार्ड चुनें ({selectedProfiles.length}/{scopedProfiles.length})
                 </p>
-                <div className="flex gap-1">
+                <div className="flex flex-wrap gap-1">
+                  {customOrderIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomOrderIds([])}
+                      className="inline-flex items-center gap-0.5 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900"
+                      title="क्रम रीसेट करें"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" /> क्रम रीसेट
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1234,6 +1334,37 @@ export function BookletExportModal({
                 </div>
               </div>
 
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    ['all', 'सभी'],
+                    ['complete', '100% पूर्ण'],
+                    ['incomplete', 'अपूर्ण (185 में से)'],
+                    ['pending', 'Pending'],
+                  ] as const
+                ).map(([fVal, fLabel]) => (
+                  <button
+                    key={fVal}
+                    type="button"
+                    onClick={() => {
+                      setChecklistStatusFilter(fVal);
+                      if (fVal === 'incomplete' && onlyComplete100) {
+                        setOnlyComplete100(false);
+                      } else if (fVal === 'pending' && !includePending) {
+                        setIncludePending(true);
+                      }
+                    }}
+                    className={`rounded-lg border px-1.5 py-0.5 text-[10px] font-extrabold transition ${
+                      checklistStatusFilter === fVal
+                        ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-amber-50'
+                    }`}
+                  >
+                    {fLabel}
+                  </button>
+                ))}
+              </div>
+
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                 <input
@@ -1253,47 +1384,85 @@ export function BookletExportModal({
                 )}
               </div>
 
-              <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
-                {checklistFilteredProfiles.map((p) => {
+              <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
+                {checklistFilteredProfiles.map((p, idx) => {
                   const checked = effectiveSelectedIds.has(p.id);
                   const isGroom = p.matrimonial?.gender === 'groom';
                   const sno = extractSheetSerial(p);
+                  const isPendingCard = p.status === 'pending';
+                  const isCompleteCard = Boolean(
+                    p.matrimonial && computeBiodataCompleteness(p.matrimonial).isComplete
+                  );
                   return (
-                    <button
+                    <div
                       key={p.id}
-                      type="button"
-                      onClick={() => toggleSelect(p.id)}
-                      className={`flex w-full items-center gap-2 rounded-xl border px-2 py-1 text-left text-xs transition ${
+                      className={`flex w-full items-center gap-1 rounded-xl border px-1.5 py-1 text-left text-xs transition ${
                         checked
                           ? isGroom
                             ? 'border-sky-300 bg-sky-50/70'
                             : 'border-rose-300 bg-rose-50/70'
-                          : 'border-slate-200 bg-slate-50/60 opacity-60'
+                          : 'border-slate-200 bg-slate-50/60 opacity-65'
                       }`}
                     >
-                      <span
-                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                          checked
-                            ? 'border-emerald-700 bg-emerald-700 text-white'
-                            : 'border-slate-400 bg-white'
-                        }`}
+                      <button
+                        type="button"
+                        onClick={() => toggleSelect(p.id)}
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                       >
-                        {checked && <Check className="h-3 w-3" />}
-                      </span>
-                      <span className="shrink-0 rounded bg-amber-100 px-1 py-0.5 text-[9px] font-black text-amber-950">
-                        #{sno}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate font-bold text-slate-900">
-                        {formatCandidateDisplayName(p.matrimonial?.candidateName || '')}
-                      </span>
-                      <span
-                        className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-extrabold ${
-                          isGroom ? 'bg-sky-100 text-sky-900' : 'bg-rose-100 text-rose-900'
-                        }`}
-                      >
-                        {isGroom ? 'युवक' : 'युवती'}
-                      </span>
-                    </button>
+                        <span
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                            checked
+                              ? 'border-emerald-700 bg-emerald-700 text-white'
+                              : 'border-slate-400 bg-white'
+                          }`}
+                        >
+                          {checked && <Check className="h-3 w-3" />}
+                        </span>
+                        <span className="shrink-0 rounded bg-amber-100 px-1 py-0.5 text-[9px] font-black text-amber-950">
+                          #{sno}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate font-bold text-slate-900">
+                          {formatCandidateDisplayName(p.matrimonial?.candidateName || '')}
+                        </span>
+                        {isPendingCard ? (
+                          <span className="shrink-0 rounded bg-amber-200 px-1 py-0.5 text-[8.5px] font-black text-amber-950">
+                            Pending
+                          </span>
+                        ) : !isCompleteCard ? (
+                          <span className="shrink-0 rounded bg-slate-200 px-1 py-0.5 text-[8.5px] font-extrabold text-slate-700">
+                            अपूर्ण
+                          </span>
+                        ) : null}
+                        <span
+                          className={`shrink-0 rounded px-1 py-0.5 text-[8.5px] font-extrabold ${
+                            isGroom ? 'bg-sky-100 text-sky-900' : 'bg-rose-100 text-rose-900'
+                          }`}
+                        >
+                          {isGroom ? 'युवक' : 'युवती'}
+                        </span>
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveCardOrder(p.id, 'up')}
+                          title="ऊपर ले जाएँ"
+                          className="rounded border border-slate-200 bg-white p-0.5 text-slate-700 hover:bg-amber-100 disabled:opacity-30"
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === checklistFilteredProfiles.length - 1}
+                          onClick={() => moveCardOrder(p.id, 'down')}
+                          title="नीचे ले जाएँ"
+                          className="rounded border border-slate-200 bg-white p-0.5 text-slate-700 hover:bg-amber-100 disabled:opacity-30"
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
