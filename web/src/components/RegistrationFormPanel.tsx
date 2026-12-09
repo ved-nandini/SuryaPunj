@@ -39,6 +39,7 @@ export function RegistrationFormPanel({
   const [submitting, setSubmitting] = useState(false);
   const [successRef, setSuccessRef] = useState<string | null>(null);
   const [lastWasDirectPublished, setLastWasDirectPublished] = useState(false);
+  const [lastWasPendingSync, setLastWasPendingSync] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [copiedBackup, setCopiedBackup] = useState(false);
 
@@ -251,6 +252,7 @@ export function RegistrationFormPanel({
           { initialStatus: directPublishMatrimonial ? 'approved' : 'pending' }
         );
         setLastWasDirectPublished(res.status === 'approved');
+        setLastWasPendingSync(Boolean(res.pendingSync));
         setSuccessRef(res.refCode);
         await onSubmitted?.();
         setCandidateName('');
@@ -294,6 +296,7 @@ export function RegistrationFormPanel({
             marksheetUrl,
           },
         });
+        setLastWasPendingSync(Boolean(res.pendingSync));
         setSuccessRef(res.refCode);
         setStudentName('');
         setPercentage('');
@@ -315,6 +318,7 @@ export function RegistrationFormPanel({
             contactPhone: gauravPhone.trim(),
           },
         });
+        setLastWasPendingSync(Boolean(res.pendingSync));
         setSuccessRef(res.refCode);
         setNomineeName('');
         setGauravField('');
@@ -334,6 +338,7 @@ export function RegistrationFormPanel({
             message: enqMessage.trim(),
           },
         });
+        setLastWasPendingSync(Boolean(res.pendingSync));
         setSuccessRef(res.refCode);
         setEnqPhone('');
         setEnqCity('');
@@ -435,6 +440,13 @@ export function RegistrationFormPanel({
               <span className="mt-2 inline-block rounded-lg bg-white px-2.5 py-1 text-xs font-extrabold text-emerald-900 shadow-xs">
                 Ref ID: {successRef}
               </span>
+              {lastWasPendingSync && (
+                <p className="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-950">
+                  {lang === 'hi'
+                    ? 'सर्वर डेटाबेस की दैनिक सीमा पूरी होने के कारण यह प्रविष्टि अभी सुरक्षित रूप से लोकल कतार में सेव कर ली गई है — सीमा रीसेट होते ही यह स्वतः लाइव सर्वर पर सिंक हो जाएगी।'
+                    : 'Server daily quota is currently full, so this entry is safely saved in the local sync queue and will auto-sync to the live server once quota resets.'}
+                </p>
+              )}
             </div>
           </div>
         </div>

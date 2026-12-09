@@ -42,6 +42,22 @@ import {
   stripUndefined,
   toIsoString,
 } from './firestoreUtils';
+import {
+  applyOptimisticPaymentUpsert,
+  applyOptimisticSubmissionPatch,
+  applyOptimisticSubmissionUpsert,
+  enqueueOutboxItem,
+  getPendingOutbox,
+  getPendingOutboxCount,
+  isSnapshotFresh,
+  readSnapshotEntry,
+  removeOutboxItem,
+  subscribeOutboxChanges,
+  updateOutboxItemError,
+  writeSnapshotEntry,
+} from './offlineSyncCache';
+
+export { getPendingOutboxCount, subscribeOutboxChanges };
 
 const DRAWABLE_MEDIA_MAP: Record<string, string> = {
   media_sammelan_poster: sammelanPoster,
@@ -214,51 +230,20 @@ function writeLocal<T>(key: string, value: T): void {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
-const LIVE_CACHE_PREFIX = 'suryapunj_live_cache_v1_';
 const LIVE_READ_TIMEOUT_MS = 6000;
+const DEFAULT_PERSISTENT_TTL_MS = 15 * 60_000;
 
 function readLiveSnapshot<T>(cacheKey: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(`${LIVE_CACHE_PREFIX}${cacheKey}`);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
+  const entry = readSnapshotEntry<T>(cacheKey);
+  return entry ? entry.value : fallback;
 }
 
 function hasLiveSnapshot(cacheKey: string): boolean {
-  try {
-    return localStorage.getItem(`${LIVE_CACHE_PREFIX}${cacheKey}`) !== null;
-  } catch {
-    return false;
-  }
+  return readSnapshotEntry(cacheKey) !== null;
 }
 
-function writeLiveSnapshot<T>(cacheKey: string, value: T): void {
-  const storageKey = `${LIVE_CACHE_PREFIX}${cacheKey}`;
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(value));
-  } catch {
-    // If base64 images exceed localStorage ~5MB quota, strip large inline data URIs so text records still persist
-    if (Array.isArray(value)) {
-      try {
-        const compact = value.map((item) => {
-          if (item && typeof item === 'object' && 'matrimonial' in item) {
-            const sub = item as KarmaSubmission;
-            const photo = sub.matrimonial?.photoUrl;
-            if (photo && photo.startsWith('data:image/') && photo.length > 40_000 && sub.matrimonial) {
-              return { ...sub, matrimonial: { ...sub.matrimonial, photoUrl: undefined } };
-            }
-          }
-          return item;
-        });
-        localStorage.setItem(storageKey, JSON.stringify(compact));
-      } catch {
-        // Ignore storage quota overflow
-      }
-    }
-  }
+function writeLiveSnapshot<T>(cacheKey: string, value: T, fetchedAt = Date.now()): void {
+  writeSnapshotEntry(cacheKey, value, fetchedAt);
 }
 
 function formatFirestoreWriteError(err: unknown): Error {
@@ -293,15 +278,28 @@ async function cachedFirestoreRead<T>(
   ttlMs: number,
   fetcher: () => Promise<T>,
   fallback: () => T,
-  options?: { persistSnapshot?: boolean }
+  options?: { persistSnapshot?: boolean; persistentTtlMs?: number; forceRefresh?: boolean }
 ): Promise<T> {
   const now = Date.now();
+  const forceRefresh = Boolean(options?.forceRefresh);
   const cached = memoryReadCache.get(cacheKey);
-  if (cached && cached.expiresAt > now) {
+  if (!forceRefresh && cached && cached.expiresAt > now) {
     return cached.value as T;
   }
 
   const persist = Boolean(options?.persistSnapshot);
+  const persistentTtlMs = options?.persistentTtlMs ?? DEFAULT_PERSISTENT_TTL_MS;
+  if (persist && !forceRefresh) {
+    const persistentEntry = readSnapshotEntry<T>(cacheKey);
+    if (isSnapshotFresh(persistentEntry, persistentTtlMs, now)) {
+      memoryReadCache.set(cacheKey, {
+        value: persistentEntry!.value,
+        expiresAt: persistentEntry!.fetchedAt + ttlMs,
+      });
+      return persistentEntry!.value;
+    }
+  }
+
   const canFastTimeout = Boolean(cached) || (persist && hasLiveSnapshot(cacheKey));
 
   try {
@@ -330,6 +328,133 @@ async function cachedFirestoreRead<T>(
     }
     throw err;
   }
+}
+
+function optimisticallyUpsertSubmissionSnapshots(submission: KarmaSubmission): void {
+  const adminList = readLiveSnapshot<KarmaSubmission[]>('submissions:admin', []);
+  if (adminList.length > 0 || hasLiveSnapshot('submissions:admin')) {
+    writeLiveSnapshot('submissions:admin', applyOptimisticSubmissionUpsert(adminList, submission), 0);
+  }
+  const userKey = `submissions:user:${submission.submittedByUid}`;
+  const userList = readLiveSnapshot<KarmaSubmission[]>(userKey, []);
+  writeLiveSnapshot(userKey, applyOptimisticSubmissionUpsert(userList, submission), 0);
+
+  if (submission.formType === 'matrimonial') {
+    const dirAll = readLiveSnapshot<KarmaSubmission[]>('directory:all', []);
+    if (dirAll.length > 0 || hasLiveSnapshot('directory:all')) {
+      writeLiveSnapshot('directory:all', applyOptimisticSubmissionUpsert(dirAll, submission), 0);
+    }
+    if (submission.status === 'approved') {
+      const dirApproved = readLiveSnapshot<KarmaSubmission[]>('directory:approved', []);
+      if (dirApproved.length > 0 || hasLiveSnapshot('directory:approved')) {
+        writeLiveSnapshot('directory:approved', applyOptimisticSubmissionUpsert(dirApproved, submission), 0);
+      }
+    }
+  }
+}
+
+function optimisticallyPatchSubmissionSnapshots(docId: string, patch: Partial<KarmaSubmission>): void {
+  for (const key of ['submissions:admin', 'directory:all', 'directory:approved']) {
+    if (hasLiveSnapshot(key)) {
+      const current = readLiveSnapshot<KarmaSubmission[]>(key, []);
+      writeLiveSnapshot(key, applyOptimisticSubmissionPatch(current, docId, patch), 0);
+    }
+  }
+}
+
+function optimisticallyUpsertPaymentSnapshots(payment: KarmaPayment): void {
+  const userKey = `payments:user:${payment.uid}`;
+  const userList = readLiveSnapshot<KarmaPayment[]>(userKey, []);
+  writeLiveSnapshot(userKey, applyOptimisticPaymentUpsert(userList, payment), 0);
+
+  if (hasLiveSnapshot('payments:admin')) {
+    const adminList = readLiveSnapshot<KarmaPayment[]>('payments:admin', []);
+    writeLiveSnapshot('payments:admin', applyOptimisticPaymentUpsert(adminList, payment), 0);
+  }
+}
+
+let activeOutboxFlush: Promise<{ synced: number; remaining: number; lastError?: string }> | null = null;
+
+export async function flushPendingOutbox(): Promise<{
+  synced: number;
+  remaining: number;
+  lastError?: string;
+}> {
+  if (!isFirebaseConfigured || !db) {
+    return { synced: 0, remaining: getPendingOutboxCount() };
+  }
+  if (activeOutboxFlush) {
+    return activeOutboxFlush;
+  }
+
+  const firestore = db;
+  activeOutboxFlush = (async () => {
+    const queue = getPendingOutbox();
+    let synced = 0;
+    let lastError: string | undefined;
+
+    for (const op of queue) {
+      try {
+        if (op.type === 'create_submission') {
+          const { id: _tempId, pendingSync: _pending, createdAt: _createdAt, ...rest } = op.submission;
+          const cleanPayload = stripUndefined({
+            ...rest,
+            createdAt: serverTimestamp(),
+          });
+          await addDoc(collection(firestore, 'karmaSubmissions'), cleanPayload);
+        } else if (op.type === 'update_matrimonial') {
+          await updateDoc(
+            doc(firestore, 'karmaSubmissions', op.docId),
+            stripUndefined({
+              matrimonial: op.matrimonial,
+              ...(op.status ? { status: op.status } : {}),
+              ...(op.adminNote !== undefined ? { adminNote: op.adminNote } : {}),
+            })
+          );
+        } else if (op.type === 'moderate_submission') {
+          await updateDoc(doc(firestore, 'karmaSubmissions', op.docId), {
+            status: op.status,
+            ...(op.adminNote ? { adminNote: op.adminNote } : {}),
+          });
+        } else if (op.type === 'submit_payment') {
+          const { id: _tempId, pendingSync: _pending, createdAt: _createdAt, reviewedAt: _rev, ...rest } =
+            op.payment;
+          await addDoc(
+            collection(firestore, 'karmaPayments'),
+            stripUndefined({
+              ...rest,
+              createdAt: serverTimestamp(),
+            })
+          );
+        }
+        removeOutboxItem(op.id);
+        synced++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err ?? 'Sync failed');
+        updateOutboxItemError(op.id, msg);
+        lastError = msg;
+        if (isFirestoreRecoverableReadError(err)) {
+          break;
+        }
+      }
+    }
+
+    if (synced > 0) {
+      invalidateReadCache('submissions:');
+      invalidateReadCache('directory:');
+      invalidateReadCache('payments:');
+    }
+
+    return {
+      synced,
+      remaining: getPendingOutboxCount(),
+      lastError,
+    };
+  })().finally(() => {
+    activeOutboxFlush = null;
+  });
+
+  return activeOutboxFlush;
 }
 
 async function compressImageToDataUrl(file: File, maxLen = 330_000): Promise<string> {
@@ -441,7 +566,8 @@ export async function getKarmaConfig(): Promise<AppKarmaConfig> {
         }
         return readLocal(LOCAL_KEYS.config, SEED_CONFIG);
       },
-      () => readLocal(LOCAL_KEYS.config, SEED_CONFIG)
+      () => readLiveSnapshot<AppKarmaConfig>('config:karma', readLocal(LOCAL_KEYS.config, SEED_CONFIG)),
+      { persistSnapshot: true, persistentTtlMs: 30 * 60_000 }
     );
   }
   return readLocal(LOCAL_KEYS.config, SEED_CONFIG);
@@ -491,7 +617,7 @@ export async function listKarmaFeed(): Promise<KarmaFeedPost[]> {
         [...readLiveSnapshot<KarmaFeedPost[]>('feed:all', readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED))].sort(
           (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt)
         ),
-      { persistSnapshot: true }
+      { persistSnapshot: true, persistentTtlMs: 15 * 60_000 }
     );
   }
   const posts = readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED);
@@ -679,10 +805,38 @@ export async function submitKarmaForm(
       status,
       createdAt: serverTimestamp(),
     });
-    const docRef = await runFirestoreWrite(() => addDoc(collection(firestore, 'karmaSubmissions'), cleanPayload));
-    invalidateReadCache('submissions:');
-    invalidateReadCache('directory:');
-    return { id: docRef.id, ...normalizedPayload, refCode, status, createdAt };
+    try {
+      const docRef = await addDoc(collection(firestore, 'karmaSubmissions'), cleanPayload);
+      invalidateReadCache('submissions:');
+      invalidateReadCache('directory:');
+      const created: KarmaSubmission = { id: docRef.id, ...normalizedPayload, refCode, status, createdAt };
+      optimisticallyUpsertSubmissionSnapshots(created);
+      return created;
+    } catch (err) {
+      if (isFirestoreRecoverableReadError(err)) {
+        const tempId = `pending-sub-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        const pendingRecord: KarmaSubmission = {
+          id: tempId,
+          ...normalizedPayload,
+          refCode,
+          status,
+          createdAt,
+          pendingSync: true,
+        };
+        enqueueOutboxItem({
+          id: `op-${tempId}`,
+          type: 'create_submission',
+          createdAt,
+          tempId,
+          submission: pendingRecord,
+        });
+        optimisticallyUpsertSubmissionSnapshots(pendingRecord);
+        invalidateReadCache('submissions:');
+        invalidateReadCache('directory:');
+        return pendingRecord;
+      }
+      throw formatFirestoreWriteError(err);
+    }
   }
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
   const item: KarmaSubmission = { id: `sub-${Date.now()}`, ...normalizedPayload, refCode, status, createdAt };
@@ -705,7 +859,7 @@ export async function deleteKarmaSubmission(id: string): Promise<void> {
   );
 }
 
-export async function listUserSubmissions(uid: string): Promise<KarmaSubmission[]> {
+export async function listUserSubmissions(uid: string, forceRefresh = false): Promise<KarmaSubmission[]> {
   if (isFirebaseConfigured && db) {
     const firestore = db;
     return cachedFirestoreRead(
@@ -718,14 +872,15 @@ export async function listUserSubmissions(uid: string): Promise<KarmaSubmission[
           .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       },
-      () => []
+      () => readLiveSnapshot<KarmaSubmission[]>(`submissions:user:${uid}`, []),
+      { persistSnapshot: true, persistentTtlMs: 10 * 60_000, forceRefresh }
     );
   }
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
   return list.filter((s) => s.submittedByUid === uid).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export async function listAllSubmissionsForAdmin(): Promise<KarmaSubmission[]> {
+export async function listAllSubmissionsForAdmin(forceRefresh = false): Promise<KarmaSubmission[]> {
   if (isFirebaseConfigured && db) {
     const firestore = db;
     return cachedFirestoreRead(
@@ -741,7 +896,7 @@ export async function listAllSubmissionsForAdmin(): Promise<KarmaSubmission[]> {
           'submissions:admin',
           [...SEED_SUBMISSIONS].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         ),
-      { persistSnapshot: true }
+      { persistSnapshot: true, persistentTtlMs: 15 * 60_000, forceRefresh }
     );
   }
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS).sort((a, b) =>
@@ -760,7 +915,7 @@ function compareSerialNumbers(a: KarmaSubmission, b: KarmaSubmission): number {
   return b.createdAt.localeCompare(a.createdAt);
 }
 
-export async function listApprovedMatrimonialDirectory(): Promise<KarmaSubmission[]> {
+export async function listApprovedMatrimonialDirectory(forceRefresh = false): Promise<KarmaSubmission[]> {
   if (isFirebaseConfigured && db) {
     const firestore = db;
     return cachedFirestoreRead(
@@ -785,7 +940,7 @@ export async function listApprovedMatrimonialDirectory(): Promise<KarmaSubmissio
             compareSerialNumbers
           )
         ),
-      { persistSnapshot: true }
+      { persistSnapshot: true, persistentTtlMs: 15 * 60_000, forceRefresh }
     );
   }
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
@@ -794,10 +949,11 @@ export async function listApprovedMatrimonialDirectory(): Promise<KarmaSubmissio
 }
 
 export async function listDirectorySubmissions(
-  includeUnapproved: boolean
+  includeUnapproved: boolean,
+  forceRefresh = false
 ): Promise<KarmaSubmission[]> {
   if (!includeUnapproved) {
-    return listApprovedMatrimonialDirectory();
+    return listApprovedMatrimonialDirectory(forceRefresh);
   }
   if (isFirebaseConfigured && db) {
     const firestore = db;
@@ -820,7 +976,7 @@ export async function listDirectorySubmissions(
           'directory:all',
           SEED_SUBMISSIONS.filter((s) => s.formType === 'matrimonial').sort(compareSerialNumbers)
         ),
-      { persistSnapshot: true }
+      { persistSnapshot: true, persistentTtlMs: 15 * 60_000, forceRefresh }
     );
   }
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
@@ -831,12 +987,29 @@ export async function listDirectorySubmissions(
 export async function moderateSubmission(id: string, status: ModerationStatus, adminNote?: string): Promise<void> {
   if (isFirebaseConfigured && db) {
     const firestore = db;
-    await runFirestoreWrite(() =>
-      updateDoc(doc(firestore, 'karmaSubmissions', id), { status, ...(adminNote ? { adminNote } : {}) })
-    );
-    invalidateReadCache('submissions:');
-    invalidateReadCache('directory:');
-    return;
+    try {
+      await updateDoc(doc(firestore, 'karmaSubmissions', id), { status, ...(adminNote ? { adminNote } : {}) });
+      invalidateReadCache('submissions:');
+      invalidateReadCache('directory:');
+      optimisticallyPatchSubmissionSnapshots(id, { status, ...(adminNote ? { adminNote } : {}), pendingSync: false });
+      return;
+    } catch (err) {
+      if (isFirestoreRecoverableReadError(err)) {
+        enqueueOutboxItem({
+          id: `op-mod-${id}-${Date.now()}`,
+          type: 'moderate_submission',
+          createdAt: new Date().toISOString(),
+          docId: id,
+          status,
+          adminNote,
+        });
+        optimisticallyPatchSubmissionSnapshots(id, { status, ...(adminNote ? { adminNote } : {}) });
+        invalidateReadCache('submissions:');
+        invalidateReadCache('directory:');
+        return;
+      }
+      throw formatFirestoreWriteError(err);
+    }
   }
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
   writeLocal(
@@ -866,19 +1039,47 @@ export async function updateMatrimonialEntryByAdmin(
   });
   if (isFirebaseConfigured && db) {
     const firestore = db;
-    await runFirestoreWrite(() =>
-      updateDoc(
+    const matPayload = cleanedMatrimonial as unknown as MatrimonialDetails;
+    try {
+      await updateDoc(
         doc(firestore, 'karmaSubmissions', id),
         stripUndefined({
           matrimonial: cleanedMatrimonial,
           ...(status ? { status } : {}),
           ...(adminNote !== undefined ? { adminNote } : {}),
         })
-      )
-    );
-    invalidateReadCache('submissions:');
-    invalidateReadCache('directory:');
-    return;
+      );
+      invalidateReadCache('submissions:');
+      invalidateReadCache('directory:');
+      optimisticallyPatchSubmissionSnapshots(id, {
+        matrimonial: matPayload,
+        ...(status ? { status } : {}),
+        ...(adminNote !== undefined ? { adminNote } : {}),
+        pendingSync: false,
+      });
+      return;
+    } catch (err) {
+      if (isFirestoreRecoverableReadError(err)) {
+        enqueueOutboxItem({
+          id: `op-edit-${id}-${Date.now()}`,
+          type: 'update_matrimonial',
+          createdAt: new Date().toISOString(),
+          docId: id,
+          matrimonial: matPayload,
+          status,
+          adminNote,
+        });
+        optimisticallyPatchSubmissionSnapshots(id, {
+          matrimonial: matPayload,
+          ...(status ? { status } : {}),
+          ...(adminNote !== undefined ? { adminNote } : {}),
+        });
+        invalidateReadCache('submissions:');
+        invalidateReadCache('directory:');
+        return;
+      }
+      throw formatFirestoreWriteError(err);
+    }
   }
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
   writeLocal(
@@ -911,12 +1112,19 @@ export async function importMatrimonialEntriesBatch(
 
   let existingMatrimonials: Partial<MatrimonialDetails>[] = [];
   if (isFirebaseConfigured && db) {
-    const existingSnap = await getDocs(
-      query(collection(db, 'karmaSubmissions'), where('formType', '==', 'matrimonial'))
-    );
-    existingMatrimonials = existingSnap.docs
-      .map((d) => d.data().matrimonial as Partial<MatrimonialDetails> | undefined)
-      .filter((m): m is Partial<MatrimonialDetails> => Boolean(m));
+    try {
+      const existingSnap = await getDocs(
+        query(collection(db, 'karmaSubmissions'), where('formType', '==', 'matrimonial'))
+      );
+      existingMatrimonials = existingSnap.docs
+        .map((d) => d.data().matrimonial as Partial<MatrimonialDetails> | undefined)
+        .filter((m): m is Partial<MatrimonialDetails> => Boolean(m));
+    } catch (err) {
+      if (!isFirestoreRecoverableReadError(err)) throw err;
+      existingMatrimonials = readLiveSnapshot<KarmaSubmission[]>('directory:all', SEED_SUBMISSIONS)
+        .filter((s) => s.formType === 'matrimonial' && s.matrimonial)
+        .map((s) => s.matrimonial as Partial<MatrimonialDetails>);
+    }
   } else {
     existingMatrimonials = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
       .filter((s) => s.formType === 'matrimonial' && s.matrimonial)
@@ -1037,18 +1245,34 @@ export async function syncDirectoryDatasetToFirestore(
   }
 
   const firestore = db;
-  const existingSnap = await getDocs(
-    query(collection(firestore, 'karmaSubmissions'), where('formType', '==', 'matrimonial'))
-  );
-  const existingById = new Map(
-    existingSnap.docs.map((d) => [d.id, d.data() as Record<string, unknown>])
-  );
-  const existingRefs = new Set(existingSnap.docs.map((d) => String(d.data().refCode || '')));
+  let existingById = new Map<string, Record<string, unknown>>();
+  let existingRefs = new Set<string>();
+  let existingDocsList: { id: string; data: Record<string, unknown> }[] = [];
 
-  const existingDocsList = existingSnap.docs.map((d) => ({
-    id: d.id,
-    data: d.data() as Record<string, unknown>,
-  }));
+  try {
+    const existingSnap = await getDocs(
+      query(collection(firestore, 'karmaSubmissions'), where('formType', '==', 'matrimonial'))
+    );
+    existingById = new Map(
+      existingSnap.docs.map((d) => [d.id, d.data() as Record<string, unknown>])
+    );
+    existingRefs = new Set(existingSnap.docs.map((d) => String(d.data().refCode || '')));
+    existingDocsList = existingSnap.docs.map((d) => ({
+      id: d.id,
+      data: d.data() as Record<string, unknown>,
+    }));
+  } catch (err) {
+    if (!isFirestoreRecoverableReadError(err)) throw formatFirestoreWriteError(err);
+    const cachedList = readLiveSnapshot<KarmaSubmission[]>('directory:all', SEED_SUBMISSIONS);
+    existingById = new Map(
+      cachedList.map((d) => [d.id, d as unknown as Record<string, unknown>])
+    );
+    existingRefs = new Set(cachedList.map((d) => d.refCode || ''));
+    existingDocsList = cachedList.map((d) => ({
+      id: d.id,
+      data: d as unknown as Record<string, unknown>,
+    }));
+  }
 
   const toWrite: {
     docId: string;
@@ -1146,9 +1370,35 @@ export async function submitKarmaPayment(
       status,
       createdAt: serverTimestamp(),
     });
-    const docRef = await runFirestoreWrite(() => addDoc(collection(firestore, 'karmaPayments'), cleanPayload));
-    invalidateReadCache('payments:');
-    return { id: docRef.id, ...payload, status, createdAt };
+    try {
+      const docRef = await addDoc(collection(firestore, 'karmaPayments'), cleanPayload);
+      invalidateReadCache('payments:');
+      const created: KarmaPayment = { id: docRef.id, ...payload, status, createdAt };
+      optimisticallyUpsertPaymentSnapshots(created);
+      return created;
+    } catch (err) {
+      if (isFirestoreRecoverableReadError(err)) {
+        const tempId = `pending-pay-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        const pendingPayment: KarmaPayment = {
+          id: tempId,
+          ...payload,
+          status,
+          createdAt,
+          pendingSync: true,
+        };
+        enqueueOutboxItem({
+          id: `op-${tempId}`,
+          type: 'submit_payment',
+          createdAt,
+          tempId,
+          payment: pendingPayment,
+        });
+        optimisticallyUpsertPaymentSnapshots(pendingPayment);
+        invalidateReadCache('payments:');
+        return pendingPayment;
+      }
+      throw formatFirestoreWriteError(err);
+    }
   }
   const list = readLocal<KarmaPayment[]>(LOCAL_KEYS.payments, []);
   const item: KarmaPayment = { id: `pay-${Date.now()}`, ...payload, status, createdAt };
@@ -1175,7 +1425,8 @@ export async function listUserPayments(uid: string): Promise<KarmaPayment[]> {
           })
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       },
-      () => []
+      () => readLiveSnapshot<KarmaPayment[]>(`payments:user:${uid}`, []),
+      { persistSnapshot: true, persistentTtlMs: 5 * 60_000 }
     );
   }
   return readLocal<KarmaPayment[]>(LOCAL_KEYS.payments, [])
@@ -1200,7 +1451,8 @@ export async function listAllPaymentsForAdmin(): Promise<KarmaPayment[]> {
           };
         });
       },
-      () => []
+      () => readLiveSnapshot<KarmaPayment[]>('payments:admin', []),
+      { persistSnapshot: true, persistentTtlMs: 5 * 60_000 }
     );
   }
   return readLocal<KarmaPayment[]>(LOCAL_KEYS.payments, []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -1270,7 +1522,8 @@ export async function listRoleAssignments(): Promise<AdminRoleAssignment[]> {
           };
         });
       },
-      () => []
+      () => readLiveSnapshot<AdminRoleAssignment[]>('roles:all', []),
+      { persistSnapshot: true, persistentTtlMs: 15 * 60_000 }
     );
   }
   return readLocal<AdminRoleAssignment[]>(LOCAL_KEYS.roleAssignments, []);

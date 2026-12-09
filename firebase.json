@@ -1,11 +1,14 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-suryapun-27cb0042-77b2-435b-9ec8-049148b7688d",
+      "database": "(default)",
       "rules": "firestore.rules",
       "indexes": "firestore.indexes.json"
     }
   ],
+  "storage": {
+    "rules": "storage.rules"
+  },
   "emulators": {
     "firestore": {
       "host": "127.0.0.1",

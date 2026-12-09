@@ -10,8 +10,7 @@ import {
 } from 'firebase/firestore';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
 
-const DEFAULT_FIRESTORE_DATABASE_ID =
-  'ai-studio-android-suryapun-27cb0042-77b2-435b-9ec8-049148b7688d';
+const DEFAULT_FIRESTORE_DATABASE_ID = '(default)';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,

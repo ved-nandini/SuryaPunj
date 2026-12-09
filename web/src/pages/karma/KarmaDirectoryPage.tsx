@@ -105,16 +105,16 @@ export function KarmaDirectoryPage() {
     setShuffleRankMap(buildShuffleOrderMap(items.map((item) => item.id)));
   };
 
-  const loadData = async () => {
+  const loadData = async (forceRefresh = false) => {
     if (!user) return;
     setLoading(true);
     try {
-      await refreshUserProfile(true);
+      await refreshUserProfile(false);
       const [cfg, pays] = await Promise.all([getKarmaConfig(), listUserPayments(user.uid)]);
       setConfig(cfg);
       setUserPayments(pays);
       if (user.karmaDirectoryPaid || canManageDirectory) {
-        const dir = await listDirectorySubmissions(canManageDirectory);
+        const dir = await listDirectorySubmissions(canManageDirectory, forceRefresh);
         setProfiles(dir);
         setShuffleRankMap((prev) =>
           Object.keys(prev).length > 0 ? prev : buildShuffleOrderMap(dir.map((item) => item.id))

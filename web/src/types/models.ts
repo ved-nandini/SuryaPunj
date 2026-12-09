@@ -138,6 +138,7 @@ export interface KarmaSubmission {
   status: ModerationStatus;
   adminNote?: string;
   createdAt: string;
+  pendingSync?: boolean;
   matrimonial?: MatrimonialDetails;
   studentAward?: StudentAwardDetails;
   samajGaurav?: SamajGauravDetails;
@@ -156,6 +157,7 @@ export interface KarmaPayment {
   adminNote?: string;
   createdAt: string;
   reviewedAt?: string;
+  pendingSync?: boolean;
 }
 
 export interface AppKarmaConfig {

@@ -1,14 +1,57 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { BottomNav } from '../components/BottomNav';
 import { TopBar } from '../components/TopBar';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import {
+  flushPendingOutbox,
+  getPendingOutboxCount,
+  subscribeOutboxChanges,
+} from '../lib/storeService';
 
 export function KarmaLayout() {
   const { user, loading, openLoginModal, firestoreQuotaLimited } = useAuth();
   const { lang } = useLanguage();
   const navigate = useNavigate();
+  const [pendingOutboxCount, setPendingOutboxCount] = useState<number>(() => getPendingOutboxCount());
+  const [syncingOutbox, setSyncingOutbox] = useState(false);
+  const [syncStatusMsg, setSyncStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsub = subscribeOutboxChanges(() => {
+      setPendingOutboxCount(getPendingOutboxCount());
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!user || firestoreQuotaLimited || pendingOutboxCount === 0) return;
+    void flushPendingOutbox();
+  }, [user, firestoreQuotaLimited, pendingOutboxCount]);
+
+  const handleManualSync = async () => {
+    setSyncingOutbox(true);
+    setSyncStatusMsg(null);
+    try {
+      const res = await flushPendingOutbox();
+      if (res.synced > 0 && res.remaining === 0) {
+        setSyncStatusMsg(
+          lang === 'hi'
+            ? `${res.synced} पेंडिंग रिकॉर्ड सफलतापूर्वक सर्वर पर सिंक हो गए।`
+            : `Synced ${res.synced} pending record(s) to server.`
+        );
+      } else if (res.remaining > 0) {
+        setSyncStatusMsg(
+          lang === 'hi'
+            ? `सर्वर कोटा अभी उपलब्ध नहीं है (${res.remaining} रिकॉर्ड सुरक्षित कतार में हैं)।`
+            : `Server quota still unavailable (${res.remaining} record(s) safely queued).`
+        );
+      }
+    } finally {
+      setSyncingOutbox(false);
+    }
+  };
 
   useEffect(() => {
     if (!loading && !user) {
@@ -73,6 +116,34 @@ export function KarmaLayout() {
             {lang === 'hi'
               ? 'आप सफलतापूर्वक लॉगिन हैं। सर्वर डेटाबेस की दैनिक फ्री रीड सीमा पूरी होने के कारण अभी कैश्ड/लोकल प्रोफ़ाइल दिखाई जा रही है — सीमा रीसेट होते ही लाइव डेटा स्वतः सिंक हो जाएगा।'
               : 'You are signed in. Live database daily read quota is currently exhausted, so cached/session profile data is active until quota resets.'}
+          </div>
+        )}
+        {pendingOutboxCount > 0 && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-300 bg-sky-50 px-4 py-3 text-xs font-medium text-sky-950 shadow-xs">
+            <span>
+              {lang === 'hi'
+                ? `${pendingOutboxCount} नई/अपडेट की गई एंट्री लोकल में सुरक्षित हैं और सर्वर से सिंक होने के लिए कतार में हैं।`
+                : `${pendingOutboxCount} new/updated entry(s) saved locally and queued for server sync.`}
+            </span>
+            <button
+              type="button"
+              disabled={syncingOutbox}
+              onClick={() => void handleManualSync()}
+              className="rounded-xl bg-[#0b2c5d] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#133c7a] disabled:opacity-50"
+            >
+              {syncingOutbox
+                ? lang === 'hi'
+                  ? 'सिंक हो रहा है...'
+                  : 'Syncing...'
+                : lang === 'hi'
+                  ? 'अभी सिंक करें'
+                  : 'Sync Now'}
+            </button>
+          </div>
+        )}
+        {syncStatusMsg && (
+          <div className="mb-4 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-950 shadow-xs">
+            {syncStatusMsg}
           </div>
         )}
         <Outlet />
