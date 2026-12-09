@@ -16,9 +16,12 @@ import {
   Loader2,
   Lock,
   MapPin,
+  Palette,
   Phone,
+  RotateCcw,
   Search,
   Sliders,
+  Sparkles,
   Square,
   Trash2,
   Unlock,
@@ -48,23 +51,69 @@ export interface BookletFieldConfig {
   gotra: boolean;
   mamaGotra: boolean;
   dobHeight: boolean;
+  complexion: boolean;
   education: boolean;
   occupationIncome: boolean;
   address: boolean;
   phone: boolean;
+  about: boolean;
 }
 
 const DEFAULT_FIELDS: BookletFieldConfig = {
   father: true,
-  mother: false,
+  mother: true,
   gotra: true,
-  mamaGotra: false,
+  mamaGotra: true,
   dobHeight: true,
+  complexion: true,
   education: true,
   occupationIncome: true,
   address: true,
   phone: true,
+  about: false,
 };
+
+export type BookletFontFamily =
+  | 'Kohinoor Devanagari'
+  | 'Noto Serif Devanagari'
+  | 'Tiro Devanagari Hindi'
+  | 'Noto Sans Devanagari';
+
+export interface BookletCardDesignConfig {
+  fontFamily: BookletFontFamily;
+  photoWidthPx: number;
+  photoShape: 'rounded-xl' | 'rounded-2xl' | 'rounded-full';
+  serialPosition: 'top-right' | 'top-left';
+  serialSizePx: number;
+  nameSizePx: number;
+  fatherSizePx: number;
+  detailsSizePx: number;
+  lineSpacing: 'tight' | 'normal' | 'relaxed';
+  nameColorOverride: string;
+}
+
+export const BOOKLET_FONT_OPTIONS: { value: BookletFontFamily; label: string }[] = [
+  { value: 'Kohinoor Devanagari', label: 'Kohinoor Devanagari (मॉडर्न)' },
+  { value: 'Tiro Devanagari Hindi', label: 'Tiro Devanagari Hindi (क्लासिक)' },
+  { value: 'Noto Serif Devanagari', label: 'Noto Serif Devanagari (प्रिंट सेरिफ़)' },
+  { value: 'Noto Sans Devanagari', label: 'Noto Sans Devanagari (डिफ़ॉल्ट)' },
+];
+
+const DEFAULT_CARD_DESIGN: BookletCardDesignConfig = {
+  fontFamily: 'Kohinoor Devanagari',
+  photoWidthPx: 0,
+  photoShape: 'rounded-xl',
+  serialPosition: 'top-right',
+  serialSizePx: 28,
+  nameSizePx: 0,
+  fatherSizePx: 0,
+  detailsSizePx: 0,
+  lineSpacing: 'normal',
+  nameColorOverride: '',
+};
+
+const CARD_DESIGN_STORAGE_KEY = 'suryapunj_booklet_card_design_v1';
+const FIELD_CONFIG_STORAGE_KEY = 'suryapunj_booklet_fields_v1';
 
 interface SafeZoneMargins {
   topPct: number;
@@ -115,10 +164,12 @@ function RoyalHeritageBookletCard({
   submission,
   cardsPerPage,
   fields,
+  design,
 }: {
   submission: KarmaSubmission;
   cardsPerPage: BookletCardsPerPage;
   fields: BookletFieldConfig;
+  design: BookletCardDesignConfig;
 }) {
   const m = submission.matrimonial;
   if (!m) return null;
@@ -136,20 +187,30 @@ function RoyalHeritageBookletCard({
   const theme = isGroom
     ? {
         card: 'border-[#c8a96e] bg-[#fffdf6]/95',
-        nameColor: 'text-[#0b2c5d]',
-        serialBox: 'border-[#0b2c5d]/40 bg-[#edf4ff] text-[#0b2c5d]',
+        nameColorHex: '#0b2c5d',
+        serialCircle: 'border-[#0b2c5d]/50 bg-[#0b2c5d] text-white',
         photo: 'border-[#c6933a] bg-[#fdf6e7]',
         icon: 'text-[#0b2c5d]',
       }
     : {
         card: 'border-[#c88d7f] bg-[#fffaf7]/95',
-        nameColor: 'text-[#7c1218]',
-        serialBox: 'border-[#7c1218]/40 bg-[#fdf0ee] text-[#7c1218]',
+        nameColorHex: '#7c1218',
+        serialCircle: 'border-[#7c1218]/50 bg-[#7c1218] text-white',
         photo: 'border-[#b96b5c] bg-[#fdf2f0]',
         icon: 'text-[#7c1218]',
       };
 
-  const serialLabel = extractSheetSerial(submission);
+  const serialLabel = extractSheetSerial(submission).padStart(2, '0');
+  const photoW = design.photoWidthPx > 0 ? design.photoWidthPx : isEight ? 88 : isDense ? 108 : 134;
+  const nameSize = design.nameSizePx > 0 ? design.nameSizePx : isEight ? 15.5 : isDense ? 17 : 19;
+  const fatherSize = design.fatherSizePx > 0 ? design.fatherSizePx : isEight ? 10.8 : isDense ? 11.8 : 13.5;
+  const detailsSize = design.detailsSizePx > 0 ? design.detailsSizePx : isEight ? 9.8 : isDense ? 10.8 : 12.2;
+  const lineHeightClass =
+    design.lineSpacing === 'tight'
+      ? 'leading-tight space-y-0.5'
+      : design.lineSpacing === 'relaxed'
+        ? 'leading-relaxed space-y-1'
+        : 'leading-snug space-y-0.5';
 
   const dobPart = hasVal(m.dobOrAge) ? `जन्म: ${clean(m.dobOrAge)}` : '';
   const heightPart = hasVal(m.height) ? `कद: ${clean(m.height)}` : '';
@@ -157,19 +218,38 @@ function RoyalHeritageBookletCard({
 
   const occPart = hasVal(m.occupation) ? clean(m.occupation) : '';
   const incPart = hasVal(m.monthlyIncome) ? `(${clean(m.monthlyIncome)})` : '';
+  const aboutText = hasVal(m.about) && !/^शीट क्रमांक/i.test(clean(m.about)) ? clean(m.about) : '';
+
+  const serialSize = Math.max(22, Math.min(46, design.serialSizePx || 28));
+  const serialFontPx = Math.max(9, Math.round(serialSize * 0.38));
 
   return (
     <div
-      className={`flex h-full min-h-0 items-center overflow-hidden rounded-xl border-[1.5px] shadow-xs ${
-        isEight ? 'gap-2 px-2 py-1.5' : isDense ? 'gap-2.5 p-2.5' : 'gap-3 p-3'
+      style={{ fontFamily: `'${design.fontFamily}', 'Noto Sans Devanagari', sans-serif` }}
+      className={`relative flex h-full min-h-0 items-center overflow-hidden rounded-xl border-[1.5px] shadow-xs ${
+        isEight ? 'gap-2.5 px-2.5 py-2' : isDense ? 'gap-3 p-2.5' : 'gap-3.5 p-3'
       } ${theme.card}`}
     >
-      {/* Left Column: Exact 4:5 Photo + Serial Number Box Directly Below Photo */}
-      <div className="flex shrink-0 flex-col items-center gap-1">
+      {/* Top-Corner Circular Serial Number Badge */}
+      <span
+        style={{
+          width: `${serialSize}px`,
+          height: `${serialSize}px`,
+          fontSize: `${serialFontPx}px`,
+        }}
+        className={`absolute top-1.5 z-10 inline-flex shrink-0 items-center justify-center rounded-full border font-black leading-none shadow-xs ${
+          design.serialPosition === 'top-left' ? 'left-1.5' : 'right-1.5'
+        } ${theme.serialCircle}`}
+        title={`क्रमांक ${serialLabel}`}
+      >
+        {serialLabel}
+      </span>
+
+      {/* Left Column: Clean 4:5 Photo */}
+      <div className="flex shrink-0 flex-col items-center">
         <div
-          className={`aspect-[4/5] overflow-hidden rounded-xl border-2 shadow-2xs ${theme.photo} ${
-            isEight ? 'w-[86px]' : isDense ? 'w-[106px]' : 'w-[134px]'
-          }`}
+          style={{ width: `${photoW}px` }}
+          className={`aspect-[4/5] overflow-hidden border-2 shadow-2xs ${design.photoShape} ${theme.photo}`}
         >
           {resolvedPhotoUrl ? (
             <img
@@ -183,22 +263,20 @@ function RoyalHeritageBookletCard({
             </div>
           )}
         </div>
-        <span
-          className={`inline-flex min-w-10 items-center justify-center rounded-md border px-1.5 py-0.5 text-[9.5px] font-black leading-none ${theme.serialBox}`}
-        >
-          क्र. {serialLabel}
-        </span>
       </div>
 
-      {/* Right Column: Bigger Candidate Name + Balanced Info List */}
+      {/* Right Column: Bigger Candidate Name + Separate Clean Detail Rows */}
       <div
-        className={`flex min-h-0 min-w-0 flex-1 flex-col justify-center space-y-0.5 leading-normal text-slate-900 ${
-          isEight ? 'text-[9px]' : isDense ? 'text-[10px]' : 'text-[11.5px]'
-        }`}
+        style={{ fontSize: `${detailsSize}px` }}
+        className={`flex min-h-0 min-w-0 flex-1 flex-col justify-center text-slate-900 ${lineHeightClass}`}
       >
         <h4
-          className={`mb-0.5 truncate border-b border-amber-300/60 pb-0.5 font-black leading-normal tracking-wide ${theme.nameColor} ${
-            isEight ? 'text-[13px]' : isDense ? 'text-[14.5px]' : 'text-[16.5px]'
+          style={{
+            fontSize: `${nameSize}px`,
+            color: design.nameColorOverride || theme.nameColorHex,
+          }}
+          className={`mb-0.5 truncate border-b border-amber-300/60 pb-0.5 font-black leading-tight tracking-wide ${
+            design.serialPosition === 'top-right' ? 'pr-8' : 'pl-8'
           }`}
         >
           {displayName}
@@ -206,9 +284,8 @@ function RoyalHeritageBookletCard({
 
         {fields.father && hasVal(m.fatherName) && (
           <p
-            className={`flex items-start gap-1 font-extrabold text-slate-950 ${
-              isEight ? 'text-[9.8px]' : isDense ? 'text-[11px]' : 'text-[12.5px]'
-            }`}
+            style={{ fontSize: `${fatherSize}px` }}
+            className="flex items-start gap-1 font-extrabold text-slate-950"
           >
             <User className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
             <span className="line-clamp-1">
@@ -229,17 +306,24 @@ function RoyalHeritageBookletCard({
             <MapPin className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
             <span className="line-clamp-1">
               <strong className={theme.icon}>गोत्र:</strong> {clean(m.gotraOrKul)}
-              {fields.mamaGotra && hasVal(m.mamaGotra) ? ` (${clean(m.mamaGotra)})` : ''}
             </span>
           </p>
         )}
-        {!fields.gotra && fields.mamaGotra && hasVal(m.mamaGotra) && (
-          <p className="line-clamp-1">
-            <strong className={theme.icon}>मामा गोत्र:</strong> {clean(m.mamaGotra)}
+        {fields.mamaGotra && hasVal(m.mamaGotra) && (
+          <p className="flex items-start gap-1">
+            <Users className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="line-clamp-1">
+              <strong className={theme.icon}>मामा गोत्र:</strong> {clean(m.mamaGotra)}
+            </span>
           </p>
         )}
         {fields.dobHeight && dobHeightLine && (
           <p className="line-clamp-1 font-semibold text-slate-900">{dobHeightLine}</p>
+        )}
+        {fields.complexion && hasVal(m.complexion) && (
+          <p className="line-clamp-1">
+            <strong className={theme.icon}>रंग:</strong> {clean(m.complexion)}
+          </p>
         )}
         {fields.education && hasVal(m.education) && (
           <p className="flex items-start gap-1">
@@ -271,6 +355,11 @@ function RoyalHeritageBookletCard({
             </span>
           </p>
         )}
+        {fields.about && aboutText && (
+          <p className="line-clamp-2 text-slate-700">
+            <strong className={theme.icon}>विवरण:</strong> {aboutText}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -292,7 +381,23 @@ export function BookletExportModal({
   const [genderScope, setGenderScope] = useState<BookletGenderScope>('both');
   const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null);
   const [checklistSearch, setChecklistSearch] = useState('');
-  const [fields, setFields] = useState<BookletFieldConfig>(DEFAULT_FIELDS);
+  const [fields, setFields] = useState<BookletFieldConfig>(() => {
+    try {
+      const raw = localStorage.getItem(FIELD_CONFIG_STORAGE_KEY);
+      return raw ? { ...DEFAULT_FIELDS, ...(JSON.parse(raw) as Partial<BookletFieldConfig>) } : DEFAULT_FIELDS;
+    } catch {
+      return DEFAULT_FIELDS;
+    }
+  });
+  const [cardDesign, setCardDesign] = useState<BookletCardDesignConfig>(() => {
+    try {
+      const raw = localStorage.getItem(CARD_DESIGN_STORAGE_KEY);
+      return raw ? { ...DEFAULT_CARD_DESIGN, ...(JSON.parse(raw) as Partial<BookletCardDesignConfig>) } : DEFAULT_CARD_DESIGN;
+    } catch {
+      return DEFAULT_CARD_DESIGN;
+    }
+  });
+  const [designerOpen, setDesignerOpen] = useState(false);
   const [zoomPct, setZoomPct] = useState(90);
 
   // Background Library + Lock
@@ -348,6 +453,22 @@ export function BookletExportModal({
       // ignore
     }
   }, [bgLocked]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CARD_DESIGN_STORAGE_KEY, JSON.stringify(cardDesign));
+    } catch {
+      // ignore
+    }
+  }, [cardDesign]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FIELD_CONFIG_STORAGE_KEY, JSON.stringify(fields));
+    } catch {
+      // ignore
+    }
+  }, [fields]);
 
   // Safe-Zone Marking + Size Lock
   const [sizeLocked, setSizeLocked] = useState(false);
@@ -542,10 +663,12 @@ export function BookletExportModal({
     ['gotra', 'गोत्र'],
     ['mamaGotra', 'मामा गोत्र'],
     ['dobHeight', 'जन्म / कद'],
+    ['complexion', 'रंग'],
     ['education', 'शिक्षा'],
     ['occupationIncome', 'कार्य / आय'],
     ['address', 'पता / ग्राम'],
     ['phone', 'संपर्क नं.'],
+    ['about', 'अतिरिक्त विवरण'],
   ];
 
   const useDefaultChrome = !customBgUrl || !hideDefaultChrome;
@@ -666,6 +789,15 @@ export function BookletExportModal({
                 <ZoomIn className="h-3.5 w-3.5" />
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setDesignerOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-3 py-1.5 text-xs font-black text-amber-950 shadow-2xs hover:bg-amber-100"
+            >
+              <Palette className="h-3.5 w-3.5 text-amber-700" />
+              <span>कार्ड डिज़ाइनर</span>
+            </button>
 
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#0b2c5d]/30 bg-sky-50 px-3 py-1.5 text-xs font-extrabold text-[#0b2c5d] hover:bg-sky-100">
               <ImagePlus className="h-3.5 w-3.5" />
@@ -1062,7 +1194,7 @@ export function BookletExportModal({
                               pageRefs.current[page.pageNumber] = el;
                             }}
                             style={{
-                              fontFamily: "'Noto Sans Devanagari', sans-serif",
+                              fontFamily: `'${cardDesign.fontFamily}', 'Noto Sans Devanagari', sans-serif`,
                               backgroundImage: customBgUrl ? `url(${customBgUrl})` : undefined,
                               backgroundSize: '100% 100%',
                               backgroundPosition: 'center',
@@ -1115,6 +1247,7 @@ export function BookletExportModal({
                                   submission={item}
                                   cardsPerPage={cardsPerPage}
                                   fields={fields}
+                                  design={cardDesign}
                                 />
                               ))}
                             </div>
@@ -1142,6 +1275,288 @@ export function BookletExportModal({
           </div>
         </div>
       </div>
+
+      {/* Single-Card Live Designer Modal (applies uniformly to all cards) */}
+      {designerOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 p-2 sm:p-4 backdrop-blur-xs">
+          <div className="flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border-2 border-amber-400 bg-[#fdf8eb] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-amber-300 bg-gradient-to-r from-[#0b2c5d] to-[#133c7a] px-5 py-3 text-white">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-5 w-5 text-amber-300" />
+                <div>
+                  <h3 className="text-sm font-black sm:text-base">
+                    सिंगल कार्ड डिज़ाइनर (सभी {selectedProfiles.length} कार्ड्स पर लागू होगा)
+                  </h3>
+                  <p className="text-[11px] text-amber-200">
+                    यहाँ एक कार्ड के हर एलिमेंट (फ़ॉन्ट, फ़ोटो, क्रमांक गोला, नाम, पिता, विवरण) को सेट करें — यही डिज़ाइन पूरी पुस्तिका पर लागू होगा।
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDesignerOpen(false)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 text-white hover:bg-white/25"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
+              {/* Controls */}
+              <div className="space-y-3 overflow-y-auto border-b border-amber-200 bg-white p-4 text-xs lg:col-span-5 lg:border-r lg:border-b-0">
+                <div>
+                  <label className="mb-1 block font-black text-[#0b2c5d]">
+                    देवनागरी यूनिकोड फ़ॉन्ट चुनें
+                  </label>
+                  <select
+                    value={cardDesign.fontFamily}
+                    onChange={(e) =>
+                      setCardDesign((prev) => ({
+                        ...prev,
+                        fontFamily: e.target.value as BookletFontFamily,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-amber-300 bg-[#fdf8eb] px-3 py-2 text-xs font-bold text-slate-900"
+                  >
+                    {BOOKLET_FONT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Serial Circle */}
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-[#0b2c5d]">क्रमांक गोलाकार बैज</span>
+                    <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 text-[10px] font-bold">
+                      {(
+                        [
+                          ['top-right', 'ऊपर दाएँ'],
+                          ['top-left', 'ऊपर बाएँ'],
+                        ] as const
+                      ).map(([pos, lbl]) => (
+                        <button
+                          key={pos}
+                          type="button"
+                          onClick={() => setCardDesign((p) => ({ ...p, serialPosition: pos }))}
+                          className={`rounded-md px-2 py-0.5 ${
+                            cardDesign.serialPosition === pos
+                              ? 'bg-[#0b2c5d] text-white'
+                              : 'text-slate-700'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <label className="block text-[11px] font-bold text-slate-700">
+                    गोले का साइज़: {cardDesign.serialSizePx}px
+                    <input
+                      type="range"
+                      min={22}
+                      max={42}
+                      value={cardDesign.serialSizePx}
+                      onChange={(e) =>
+                        setCardDesign((p) => ({ ...p, serialSizePx: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[#0b2c5d]"
+                    />
+                  </label>
+                </div>
+
+                {/* Photo Settings */}
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-[#0b2c5d]">फ़ोटो साइज़ व आकार</span>
+                    <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 text-[10px] font-bold">
+                      {(
+                        [
+                          ['rounded-xl', 'क्लासिक'],
+                          ['rounded-2xl', 'सॉफ्ट'],
+                          ['rounded-full', 'गोल'],
+                        ] as const
+                      ).map(([shape, lbl]) => (
+                        <button
+                          key={shape}
+                          type="button"
+                          onClick={() => setCardDesign((p) => ({ ...p, photoShape: shape }))}
+                          className={`rounded-md px-2 py-0.5 ${
+                            cardDesign.photoShape === shape
+                              ? 'bg-[#0b2c5d] text-white'
+                              : 'text-slate-700'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <label className="block text-[11px] font-bold text-slate-700">
+                    फ़ोटो चौड़ाई: {cardDesign.photoWidthPx === 0 ? 'ऑटो' : `${cardDesign.photoWidthPx}px`}
+                    <input
+                      type="range"
+                      min={70}
+                      max={150}
+                      value={cardDesign.photoWidthPx || (cardsPerPage === 8 ? 88 : cardsPerPage === 6 ? 108 : 134)}
+                      onChange={(e) =>
+                        setCardDesign((p) => ({ ...p, photoWidthPx: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[#0b2c5d]"
+                    />
+                  </label>
+                </div>
+
+                {/* Typography Sizes */}
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                  <span className="block font-black text-[#0b2c5d]">अक्षर व विवरण का साइज़</span>
+                  <label className="block text-[11px] font-bold text-slate-700">
+                    नाम का साइज़: {cardDesign.nameSizePx === 0 ? 'ऑटो' : `${cardDesign.nameSizePx}px`}
+                    <input
+                      type="range"
+                      min={13}
+                      max={24}
+                      step={0.5}
+                      value={cardDesign.nameSizePx || (cardsPerPage === 8 ? 15.5 : cardsPerPage === 6 ? 17 : 19)}
+                      onChange={(e) =>
+                        setCardDesign((p) => ({ ...p, nameSizePx: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[#0b2c5d]"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-bold text-slate-700">
+                    पिता का नाम साइज़: {cardDesign.fatherSizePx === 0 ? 'ऑटो' : `${cardDesign.fatherSizePx}px`}
+                    <input
+                      type="range"
+                      min={9}
+                      max={17}
+                      step={0.5}
+                      value={cardDesign.fatherSizePx || (cardsPerPage === 8 ? 10.8 : cardsPerPage === 6 ? 11.8 : 13.5)}
+                      onChange={(e) =>
+                        setCardDesign((p) => ({ ...p, fatherSizePx: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[#0b2c5d]"
+                    />
+                  </label>
+                  <label className="block text-[11px] font-bold text-slate-700">
+                    बाकी विवरण साइज़: {cardDesign.detailsSizePx === 0 ? 'ऑटो' : `${cardDesign.detailsSizePx}px`}
+                    <input
+                      type="range"
+                      min={8.5}
+                      max={15}
+                      step={0.5}
+                      value={cardDesign.detailsSizePx || (cardsPerPage === 8 ? 9.8 : cardsPerPage === 6 ? 10.8 : 12.2)}
+                      onChange={(e) =>
+                        setCardDesign((p) => ({ ...p, detailsSizePx: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[#0b2c5d]"
+                    />
+                  </label>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11px] font-bold text-slate-700">लाइन स्पेसिंग:</span>
+                    <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 text-[10px] font-bold">
+                      {(
+                        [
+                          ['tight', 'सघन'],
+                          ['normal', 'संतुलित'],
+                          ['relaxed', 'खुला'],
+                        ] as const
+                      ).map(([sp, lbl]) => (
+                        <button
+                          key={sp}
+                          type="button"
+                          onClick={() => setCardDesign((p) => ({ ...p, lineSpacing: sp }))}
+                          className={`rounded-md px-2 py-0.5 ${
+                            cardDesign.lineSpacing === sp
+                              ? 'bg-[#0b2c5d] text-white'
+                              : 'text-slate-700'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-[11px] font-bold text-slate-700">नाम का रंग:</span>
+                    {[
+                      { val: '', label: 'थीम', hex: '#94a3b8' },
+                      { val: '#0b2c5d', label: 'नेवी', hex: '#0b2c5d' },
+                      { val: '#7c1218', label: 'मरून', hex: '#7c1218' },
+                      { val: '#92400e', label: 'गोल्ड', hex: '#92400e' },
+                      { val: '#065f46', label: 'हरा', hex: '#065f46' },
+                      { val: '#111827', label: 'ब्लैक', hex: '#111827' },
+                    ].map((c) => (
+                      <button
+                        key={c.label}
+                        type="button"
+                        onClick={() => setCardDesign((p) => ({ ...p, nameColorOverride: c.val }))}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                          cardDesign.nameColorOverride === c.val
+                            ? 'border-amber-600 bg-amber-100 text-slate-950'
+                            : 'border-slate-300 bg-white text-slate-700'
+                        }`}
+                      >
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: c.hex }}
+                        />
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Single-Card Preview */}
+              <div className="flex flex-col justify-between bg-[#e2e8f0] p-4 sm:p-6 lg:col-span-7 overflow-y-auto">
+                <div>
+                  <p className="mb-2 text-xs font-black text-slate-700">
+                    लाइव सिंगल कार्ड प्रीव्यू ({cardDesign.fontFamily}):
+                  </p>
+                  <div className="mx-auto max-w-lg rounded-2xl bg-white/60 p-4 shadow-md">
+                    {selectedProfiles[0] || approvedProfiles[0] || profiles[0] ? (
+                      <div className="min-h-[210px]">
+                        <RoyalHeritageBookletCard
+                          submission={selectedProfiles[0] || approvedProfiles[0] || profiles[0]}
+                          cardsPerPage={cardsPerPage}
+                          fields={fields}
+                          design={cardDesign}
+                        />
+                      </div>
+                    ) : (
+                      <p className="py-10 text-center text-xs text-slate-500">
+                        प्रीव्यू के लिए कोई प्रोफ़ाइल उपलब्ध नहीं है।
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-300 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setCardDesign(DEFAULT_CARD_DESIGN)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>डिफ़ॉल्ट रीसेट करें</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDesignerOpen(false)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2 text-xs font-black text-white shadow hover:bg-emerald-800"
+                  >
+                    <Check className="h-4 w-4" />
+                    <span>सभी कार्ड्स पर लागू करें</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
