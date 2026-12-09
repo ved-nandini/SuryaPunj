@@ -165,6 +165,59 @@ function extractSheetSerial(submission: KarmaSubmission): string {
   return refMatch ? refMatch[0] : submission.refCode;
 }
 
+const TRANSPARENT_PIXEL_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+type BookletExportQuality = 'standard' | 'print';
+
+async function capturePageJpeg(
+  node: HTMLDivElement,
+  qualityMode: BookletExportQuality,
+  isMultiPage: boolean
+): Promise<string> {
+  if ('fonts' in document && document.fonts?.ready) {
+    await document.fonts.ready;
+  }
+  const attempts =
+    qualityMode === 'standard'
+      ? [
+          { pixelRatio: 1.5, quality: 0.84, skipFonts: false },
+          { pixelRatio: 1.25, quality: 0.8, skipFonts: true },
+        ]
+      : isMultiPage
+        ? [
+            { pixelRatio: 2.4, quality: 0.92, skipFonts: false },
+            { pixelRatio: 1.8, quality: 0.88, skipFonts: false },
+            { pixelRatio: 1.4, quality: 0.84, skipFonts: true },
+          ]
+        : [
+            { pixelRatio: 3, quality: 0.96, skipFonts: false },
+            { pixelRatio: 2.2, quality: 0.92, skipFonts: false },
+            { pixelRatio: 1.6, quality: 0.86, skipFonts: true },
+          ];
+
+  let lastError: unknown = null;
+  for (const opt of attempts) {
+    try {
+      const dataUrl = await toJpeg(node, {
+        quality: opt.quality,
+        pixelRatio: opt.pixelRatio,
+        width: 794,
+        height: 1123,
+        style: { margin: '0', transform: 'none' },
+        imagePlaceholder: TRANSPARENT_PIXEL_PNG,
+        skipFonts: opt.skipFonts,
+      });
+      if (dataUrl && dataUrl.startsWith('data:image/jpeg') && dataUrl.length > 1000) {
+        return dataUrl;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Page image capture failed');
+}
+
 function RoyalHeritageBookletCard({
   submission,
   cardsPerPage,
@@ -562,8 +615,12 @@ export function BookletExportModal({
   });
 
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [pdfProgress, setPdfProgress] = useState<{ current: number; total: number } | null>(null);
   const [exportingPageIdx, setExportingPageIdx] = useState<number | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [qualityPrompt, setQualityPrompt] = useState<
+    null | { mode: 'pdf' } | { mode: 'jpeg'; page: BookletPageChunk }
+  >(null);
 
   const pageRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
@@ -675,26 +732,28 @@ export function BookletExportModal({
 
   const waitFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
-  const downloadSinglePageJpeg = async (page: BookletPageChunk) => {
+  const downloadSinglePageJpeg = async (
+    page: BookletPageChunk,
+    qualityMode: BookletExportQuality
+  ) => {
     const node = pageRefs.current[page.pageNumber];
     if (!node) return;
+    setQualityPrompt(null);
     setExportingPageIdx(page.pageNumber);
     setIsExportingNow(true);
     setExportNotice(null);
     try {
       await waitFrame();
-      const dataUrl = await toJpeg(node, {
-        quality: 0.96,
-        pixelRatio: 3,
-        width: 794,
-        height: 1123,
-        style: { margin: '0', transform: 'none' },
-        cacheBust: true,
-      });
+      const dataUrl = await capturePageJpeg(node, qualityMode, false);
       const link = document.createElement('a');
-      link.download = `suryapunj-${page.gender}-page-${String(page.pageNumber).padStart(2, '0')}.jpg`;
+      link.download = `suryapunj-${page.gender}-page-${String(page.pageNumber).padStart(2, '0')}-${qualityMode}.jpg`;
       link.href = dataUrl;
       link.click();
+      setExportNotice(
+        qualityMode === 'print'
+          ? `पेज #${page.pageNumber} की हाई प्रिंट क्वालिटी JPG डाउनलोड हो गई।`
+          : `पेज #${page.pageNumber} की स्टैंडर्ड (व्यूअर) JPG डाउनलोड हो गई।`
+      );
     } catch (err) {
       setExportNotice(err instanceof Error ? err.message : 'JPEG export failed');
     } finally {
@@ -703,38 +762,56 @@ export function BookletExportModal({
     }
   };
 
-  const downloadAllPdf = async () => {
+  const downloadAllPdf = async (qualityMode: BookletExportQuality) => {
     if (pages.length === 0) return;
+    setQualityPrompt(null);
     setExportingPdf(true);
     setIsExportingNow(true);
     setExportNotice(null);
+    setPdfProgress({ current: 0, total: pages.length });
     try {
       await waitFrame();
-      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+        compress: qualityMode === 'standard',
+      });
+      let addedPages = 0;
       for (let i = 0; i < pages.length; i++) {
         const page = pages[i];
         const node = pageRefs.current[page.pageNumber];
         if (!node) continue;
-        const dataUrl = await toJpeg(node, {
-          quality: 0.94,
-          pixelRatio: 3,
-          width: 794,
-          height: 1123,
-          style: { margin: '0', transform: 'none' },
-          cacheBust: true,
-        });
-        if (i > 0) pdf.addPage('a4', 'portrait');
-        pdf.addImage(dataUrl, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+        setPdfProgress({ current: i + 1, total: pages.length });
+        const dataUrl = await capturePageJpeg(node, qualityMode, true);
+        if (addedPages > 0) pdf.addPage('a4', 'portrait');
+        pdf.addImage(
+          dataUrl,
+          'JPEG',
+          0,
+          0,
+          210,
+          297,
+          undefined,
+          qualityMode === 'standard' ? 'MEDIUM' : 'FAST'
+        );
+        addedPages++;
+        // Yield briefly so browser releases previous page canvas memory
+        await new Promise((r) => setTimeout(r, 40));
       }
-      pdf.save(`suryapunj-parichay-booklet-${cardsPerPage}perpage.pdf`);
+      if (addedPages === 0) {
+        throw new Error('कोई भी A4 पेज रेंडर नहीं हो सका।');
+      }
+      pdf.save(`suryapunj-parichay-booklet-${cardsPerPage}perpage-${qualityMode}.pdf`);
       setExportNotice(
-        lang === 'hi'
-          ? `प्रिंट-रेडी ${pages.length} A4 पेजों की हाई-क्वालिटी PDF डाउनलोड हो गई।`
-          : `Downloaded high-quality ${pages.length}-page A4 PDF.`
+        qualityMode === 'print'
+          ? `प्रिंट-रेडी ${addedPages} A4 पेजों की हाई-क्वालिटी PDF डाउनलोड हो गई।`
+          : `स्टैंडर्ड (व्यूअर) क्वालिटी की ${addedPages} A4 पेजों की PDF डाउनलोड हो गई।`
       );
     } catch (err) {
       setExportNotice(err instanceof Error ? err.message : 'PDF export failed');
     } finally {
+      setPdfProgress(null);
       setIsExportingNow(false);
       setExportingPdf(false);
     }
@@ -892,7 +969,7 @@ export function BookletExportModal({
             <button
               type="button"
               disabled={exportingPdf || pages.length === 0}
-              onClick={downloadAllPdf}
+              onClick={() => setQualityPrompt({ mode: 'pdf' })}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-1.5 text-xs font-black text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50"
             >
               {exportingPdf ? (
@@ -900,7 +977,11 @@ export function BookletExportModal({
               ) : (
                 <FileText className="h-4 w-4" />
               )}
-              <span>हाई-क्वालिटी A4 PDF ({pages.length} पेज)</span>
+              <span>
+                {pdfProgress
+                  ? `PDF तैयार (${pdfProgress.current}/${pdfProgress.total})...`
+                  : `A4 PDF डाउनलोड (${pages.length} पेज)`}
+              </span>
             </button>
           </div>
         </div>
@@ -1245,7 +1326,7 @@ export function BookletExportModal({
                         <button
                           type="button"
                           disabled={exportingPageIdx === page.pageNumber}
-                          onClick={() => downloadSinglePageJpeg(page)}
+                          onClick={() => setQualityPrompt({ mode: 'jpeg', page })}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-[#0b2c5d] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-[#133c7a] disabled:opacity-50"
                         >
                           {exportingPageIdx === page.pageNumber ? (
@@ -1639,6 +1720,99 @@ export function BookletExportModal({
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Export Quality Selection Modal (Standard Viewer vs High Print Quality) */}
+      {qualityPrompt && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md overflow-hidden rounded-3xl border-2 border-amber-400 bg-[#fdf8eb] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-amber-300 bg-gradient-to-r from-[#0b2c5d] to-[#133c7a] px-5 py-3 text-white">
+              <div className="flex items-center gap-2">
+                {qualityPrompt.mode === 'pdf' ? (
+                  <FileText className="h-5 w-5 text-amber-300" />
+                ) : (
+                  <FileImage className="h-5 w-5 text-amber-300" />
+                )}
+                <h4 className="text-sm font-black">
+                  {qualityPrompt.mode === 'pdf'
+                    ? `A4 PDF डाउनलोड क्वालिटी चुनें (${pages.length} पेज)`
+                    : `पेज #${qualityPrompt.page.pageNumber} JPG क्वालिटी चुनें`}
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQualityPrompt(null)}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white/15 text-white hover:bg-white/25"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 p-4">
+              <p className="text-xs font-bold text-slate-700">
+                कृपया चुनें कि आपको किस उद्देश्य के लिए फ़ाइल डाउनलोड करनी है:
+              </p>
+
+              <button
+                type="button"
+                onClick={() =>
+                  qualityPrompt.mode === 'pdf'
+                    ? void downloadAllPdf('standard')
+                    : void downloadSinglePageJpeg(qualityPrompt.page, 'standard')
+                }
+                className="flex w-full items-start gap-3 rounded-2xl border-2 border-sky-300 bg-white p-3.5 text-left shadow-2xs transition hover:border-sky-500 hover:bg-sky-50/70"
+              >
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-[#0b2c5d]">
+                  <Eye className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-black text-[#0b2c5d]">
+                      {qualityPrompt.mode === 'pdf'
+                        ? 'स्टैंडर्ड क्वालिटी PDF (व्यूअर)'
+                        : 'रेगुलर JPG (व्यूअर)'}
+                    </span>
+                    <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-sky-900">
+                      तेज़ • हल्की फ़ाइल
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] font-semibold text-slate-600">
+                    मोबाइल, कंप्यूटर स्क्रीन पर देखने और WhatsApp / ईमेल शेयरिंग के लिए उत्तम।
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  qualityPrompt.mode === 'pdf'
+                    ? void downloadAllPdf('print')
+                    : void downloadSinglePageJpeg(qualityPrompt.page, 'print')
+                }
+                className="flex w-full items-start gap-3 rounded-2xl border-2 border-amber-400 bg-white p-3.5 text-left shadow-2xs transition hover:border-emerald-600 hover:bg-emerald-50/60"
+              >
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800">
+                  <Download className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-black text-emerald-900">
+                      {qualityPrompt.mode === 'pdf'
+                        ? 'हाई प्रिंट क्वालिटी PDF'
+                        : 'हाई प्रिंट क्वालिटी JPG'}
+                    </span>
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                      HD प्रिंटिंग
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] font-semibold text-slate-600">
+                    पुस्तिका छपाई, प्रिंटिंग प्रेस और क्रिस्टल-क्लियर बड़े प्रिंट के लिए उच्च रेज़ोल्यूशन।
+                  </p>
+                </div>
+              </button>
             </div>
           </div>
         </div>
