@@ -175,7 +175,6 @@ function RoyalHeritageBookletCard({
             <img
               src={resolvedPhotoUrl}
               alt={displayName}
-              crossOrigin="anonymous"
               className="h-full w-full object-cover object-top"
             />
           ) : (

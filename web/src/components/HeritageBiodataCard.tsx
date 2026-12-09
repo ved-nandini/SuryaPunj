@@ -293,7 +293,6 @@ export function HeritageBiodataCard({
                 <img
                   src={resolvedPhotoUrl}
                   alt={displayCandidateName}
-                  crossOrigin="anonymous"
                   className="h-full w-full object-cover object-top"
                   loading="lazy"
                 />
