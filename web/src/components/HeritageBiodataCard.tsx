@@ -120,7 +120,7 @@ export function HeritageBiodataCard({
   const serialBadge =
     m.serialNo?.trim() || (indexNumber !== undefined ? String(indexNumber + 1).padStart(2, '0') : '01');
   const categoryLabel =
-    lang === 'hi' ? (isGroom ? 'वर परिचय' : 'वधू परिचय') : isGroom ? 'Groom Profile' : 'Bride Profile';
+    lang === 'hi' ? (isGroom ? 'युवक परिचय' : 'युवती परिचय') : isGroom ? 'Groom Profile' : 'Bride Profile';
 
   const displayCandidateName = formatCandidateDisplayName(m.candidateName) || m.candidateName;
   const displayFatherName =

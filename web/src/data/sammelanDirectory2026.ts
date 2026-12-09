@@ -4,6 +4,7 @@ import {
   isFieldMissingValue,
   NOT_AVAILABLE_TEXT,
 } from '../lib/biodataCompleteness';
+import { auditCandidateAndFatherName } from '../lib/nameAudit';
 import type { KarmaSubmission, MatrimonialDetails, ModerationStatus } from '../types/models';
 
 export function resolveDirectoryPhotoUrl(photoUrl?: string): string | undefined {
@@ -2839,12 +2840,15 @@ export const SAMMELAN_DIRECTORY_2026: KarmaSubmission[] = SORTED_ROWS.map((row, 
   const rowStatus: ModerationStatus =
     row.status || (row.sheetSerial >= 106 || note ? 'pending' : 'approved');
 
+  const auditedNames = auditCandidateAndFatherName(row.candidateName, row.fatherName);
+
   const details: MatrimonialDetails = {
     serialNo: displaySerial,
     submittedByRelation: 'father',
     gender: row.gender,
-    candidateName: formatCandidateDisplayName(row.candidateName) || cleanValue(row.candidateName),
-    fatherName: formatFatherDisplayName(row.fatherName),
+    candidateName:
+      formatCandidateDisplayName(auditedNames.candidateName) || cleanValue(auditedNames.candidateName),
+    fatherName: formatFatherDisplayName(auditedNames.fatherName),
     motherName: row.motherName?.trim() ? row.motherName.trim() : NOT_AVAILABLE_TEXT,
     dobOrAge: cleanValue(row.dobOrAge),
     height: cleanValue(row.height),

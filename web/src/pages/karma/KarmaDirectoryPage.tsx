@@ -606,9 +606,9 @@ export function KarmaDirectoryPage() {
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                   {(
                     [
-                      ['all', lang === 'hi' ? 'सभी (वर एवं वधू)' : 'All (Groom & Bride)'],
-                      ['groom', lang === 'hi' ? 'केवल वर (युवक)' : 'Groom Only'],
-                      ['bride', lang === 'hi' ? 'केवल वधू (युवती)' : 'Bride Only'],
+                      ['all', lang === 'hi' ? 'सभी (युवक एवं युवती)' : 'All (Groom & Bride)'],
+                      ['groom', lang === 'hi' ? 'केवल युवक' : 'Groom Only'],
+                      ['bride', lang === 'hi' ? 'केवल युवती' : 'Bride Only'],
                     ] as const
                   ).map(([val, label]) => {
                     const checked = genderFilter === val;
@@ -1032,7 +1032,7 @@ export function KarmaDirectoryPage() {
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs font-extrabold text-white/95">
-                        {isGroom ? 'वर परिचय कार्ड (विवाह निर्देशिका)' : 'वधू परिचय कार्ड (विवाह निर्देशिका)'}
+                        {isGroom ? 'युवक परिचय कार्ड (विवाह निर्देशिका)' : 'युवती परिचय कार्ड (विवाह निर्देशिका)'}
                       </p>
                     </div>
 

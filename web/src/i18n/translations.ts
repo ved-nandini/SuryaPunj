@@ -92,8 +92,8 @@ export const translations = {
       unlockedBadge: 'डायरेक्टरी अनलॉक (Verified)',
       searchPlaceholder: 'नाम, पिता का नाम, शहर, शिक्षा, गोत्र या मामा गोत्र खोजें...',
       filterAll: 'सभी',
-      filterGroom: 'युवक (वर)',
-      filterBride: 'युवती (वधू)',
+      filterGroom: 'युवक',
+      filterBride: 'युवती',
       empty: 'फ़िल्टर के अनुसार कोई स्वीकृत प्रोफाइल नहीं मिली।',
     },
     profile: {

@@ -503,8 +503,8 @@ export function BookletExportModal({
   const [showSafeZoneGuide, setShowSafeZoneGuide] = useState(true);
   const [isExportingNow, setIsExportingNow] = useState(false);
   const [safeZone, setSafeZone] = useState<SafeZoneMargins>({
-    topPct: 19,
-    bottomPct: 11,
+    topPct: 23,
+    bottomPct: 12,
     leftPct: 4,
     rightPct: 4,
   });
@@ -736,9 +736,9 @@ export function BookletExportModal({
             <div className="inline-flex rounded-xl border border-amber-300 bg-amber-50/70 p-0.5 text-xs font-extrabold">
               {(
                 [
-                  ['both', 'दोनों (वर + वधू)'],
-                  ['groom', 'केवल वर'],
-                  ['bride', 'केवल वधू'],
+                  ['both', 'दोनों (युवक + युवती)'],
+                  ['groom', 'केवल युवक'],
+                  ['bride', 'केवल युवती'],
                 ] as const
               ).map(([val, label]) => (
                 <button
@@ -1153,7 +1153,7 @@ export function BookletExportModal({
                           isGroom ? 'bg-sky-100 text-sky-900' : 'bg-rose-100 text-rose-900'
                         }`}
                       >
-                        {isGroom ? 'वर' : 'वधू'}
+                        {isGroom ? 'युवक' : 'युवती'}
                       </span>
                     </button>
                   );
@@ -1184,7 +1184,7 @@ export function BookletExportModal({
                       <div className="flex w-full max-w-[794px] items-center justify-between rounded-xl bg-white px-4 py-2 shadow-xs">
                         <span className="text-xs font-black text-slate-800">
                           पेज #{page.pageNumber} —{' '}
-                          {isGroomPage ? 'वर परिचय' : 'वधू परिचय'} ({page.items.length} कार्ड)
+                          {isGroomPage ? 'युवक परिचय' : 'युवती परिचय'} ({page.items.length} कार्ड)
                         </span>
                         <button
                           type="button"
@@ -1252,7 +1252,7 @@ export function BookletExportModal({
                                     क्षत्रिय राजपूत एकता सम्मेलन 2026 • सूर्यपुंज
                                   </p>
                                   <h3 className="whitespace-nowrap text-base font-black">
-                                    {isGroomPage ? 'वर परिचय पुस्तिका' : 'वधू परिचय पुस्तिका'}
+                                    {isGroomPage ? 'युवक परिचय पुस्तिका' : 'युवती परिचय पुस्तिका'}
                                   </h3>
                                 </div>
                                 <span className="shrink-0 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-extrabold">
