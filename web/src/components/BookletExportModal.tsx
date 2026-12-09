@@ -171,12 +171,14 @@ function RoyalHeritageBookletCard({
   fields,
   design,
   showBoxSafeGuide = false,
+  bookletSerial,
 }: {
   submission: KarmaSubmission;
   cardsPerPage: BookletCardsPerPage;
   fields: BookletFieldConfig;
   design: BookletCardDesignConfig;
   showBoxSafeGuide?: boolean;
+  bookletSerial?: string;
 }) {
   const m = submission.matrimonial;
   if (!m) return null;
@@ -209,7 +211,7 @@ function RoyalHeritageBookletCard({
         icon: 'text-[#7c1218]',
       };
 
-  const serialLabel = extractSheetSerial(submission).padStart(2, '0');
+  const serialLabel = bookletSerial || extractSheetSerial(submission).padStart(2, '0');
   const photoW = design.photoWidthPx > 0 ? design.photoWidthPx : isEight ? 82 : isDense ? 102 : 126;
   const leftColW = Math.max(photoW + 10, isEight ? 96 : isDense ? 114 : 138);
   const baseNameSize = design.nameSizePx > 0 ? design.nameSizePx : isEight ? 13 : isDense ? 14.5 : 16.5;
@@ -336,7 +338,7 @@ function RoyalHeritageBookletCard({
             fontSize: `${nameSize}px`,
             color: design.nameColorOverride || theme.nameColorHex,
           }}
-          className="mt-1 w-full break-words px-0.5 text-center font-black leading-[1.28] tracking-tight"
+          className="mt-2 w-full break-words px-0.5 text-center font-black leading-[1.32] tracking-tight"
         >
           {displayName}
         </h4>
@@ -620,9 +622,13 @@ export function BookletExportModal({
     [scopedProfiles, effectiveSelectedIds]
   );
 
-  const pages: BookletPageChunk[] = useMemo(() => {
+  const { pages, bookletSerialMap } = useMemo(() => {
     const grooms = selectedProfiles.filter((p) => p.matrimonial?.gender === 'groom');
     const brides = selectedProfiles.filter((p) => p.matrimonial?.gender === 'bride');
+    const serialMap = new Map<string, string>();
+    grooms.forEach((p, idx) => serialMap.set(p.id, String(idx + 1).padStart(2, '0')));
+    brides.forEach((p, idx) => serialMap.set(p.id, String(idx + 1).padStart(2, '0')));
+
     const result: BookletPageChunk[] = [];
     let pageNo = 1;
 
@@ -636,7 +642,7 @@ export function BookletExportModal({
         result.push({ pageNumber: pageNo++, gender: 'bride', items: chunk });
       }
     }
-    return result;
+    return { pages: result, bookletSerialMap: serialMap };
   }, [selectedProfiles, genderScope, cardsPerPage]);
 
   if (!open) return null;
@@ -1327,6 +1333,7 @@ export function BookletExportModal({
                                     fields={fields}
                                     design={cardDesign}
                                     showBoxSafeGuide={showSafeZoneGuide && !isExportingNow}
+                                    bookletSerial={bookletSerialMap.get(item.id)}
                                   />
                                 ))}
                             </div>
