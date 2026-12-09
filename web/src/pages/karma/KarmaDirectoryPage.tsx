@@ -794,7 +794,7 @@ export function KarmaDirectoryPage() {
           lang={lang}
           existingCount={profiles.length}
           existingProfiles={profiles}
-          onImported={loadData}
+          onImported={() => loadData(true)}
         />
       )}
 

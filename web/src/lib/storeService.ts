@@ -50,6 +50,7 @@ import {
   getPendingOutbox,
   getPendingOutboxCount,
   isSnapshotFresh,
+  markSnapshotsStale,
   readSnapshotEntry,
   removeOutboxItem,
   subscribeOutboxChanges,
@@ -271,6 +272,7 @@ function invalidateReadCache(prefix: string): void {
       memoryReadCache.delete(key);
     }
   }
+  markSnapshotsStale([prefix]);
 }
 
 async function cachedFirestoreRead<T>(

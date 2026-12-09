@@ -114,6 +114,30 @@ export function isSnapshotFresh(
   return now - entry.fetchedAt < ttlMs;
 }
 
+export function markSnapshotsStale(
+  prefixes: string[],
+  storage: StorageLike | null = getDefaultStorage()
+): void {
+  if (!storage || typeof window === 'undefined') return;
+  try {
+    const ls = window.localStorage;
+    for (let i = 0; i < ls.length; i += 1) {
+      const fullKey = ls.key(i);
+      if (!fullKey || !fullKey.startsWith(LIVE_CACHE_PREFIX_V2)) continue;
+      const cacheKey = fullKey.slice(LIVE_CACHE_PREFIX_V2.length);
+      if (!prefixes.some((p) => cacheKey.startsWith(p))) continue;
+      const raw = storage.getItem(fullKey);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as SnapshotEnvelope<unknown>;
+      if (parsed && typeof parsed.fetchedAt === 'number' && parsed.fetchedAt !== 0) {
+        storage.setItem(fullKey, JSON.stringify({ ...parsed, fetchedAt: 0 }));
+      }
+    }
+  } catch {
+    // Ignore storage iteration errors
+  }
+}
+
 export function writeSnapshotEntry<T>(
   cacheKey: string,
   value: T,
