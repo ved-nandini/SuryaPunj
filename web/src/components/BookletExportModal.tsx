@@ -4,6 +4,7 @@ import {
   AlignCenter,
   BookOpen,
   Briefcase,
+  Calendar,
   Check,
   CheckSquare,
   Download,
@@ -23,6 +24,7 @@ import {
   Sliders,
   Sparkles,
   Square,
+  Sun,
   Trash2,
   Unlock,
   User,
@@ -40,6 +42,7 @@ import {
   isFieldMissingValue,
   matchesBilingualSearch,
 } from '../lib/biodataCompleteness';
+import { compactBookletAddress, compactBookletOccupation } from '../lib/bookletTextCompact';
 import type { KarmaSubmission, Language } from '../types/models';
 
 export type BookletCardsPerPage = 4 | 6 | 8;
@@ -54,6 +57,7 @@ export interface BookletFieldConfig {
   complexion: boolean;
   education: boolean;
   occupationIncome: boolean;
+  showIncome: boolean;
   address: boolean;
   phone: boolean;
   about: boolean;
@@ -68,6 +72,7 @@ const DEFAULT_FIELDS: BookletFieldConfig = {
   complexion: true,
   education: true,
   occupationIncome: true,
+  showIncome: false,
   address: true,
   phone: true,
   about: false,
@@ -104,7 +109,7 @@ const DEFAULT_CARD_DESIGN: BookletCardDesignConfig = {
   photoWidthPx: 0,
   photoShape: 'rounded-xl',
   serialPosition: 'top-right',
-  serialSizePx: 28,
+  serialSizePx: 32,
   nameSizePx: 0,
   fatherSizePx: 0,
   detailsSizePx: 0,
@@ -186,42 +191,52 @@ function RoyalHeritageBookletCard({
 
   const theme = isGroom
     ? {
-        card: 'border-[#c8a96e] bg-[#fffdf6]/95',
+        card: 'border-[#d4a853]/90 bg-[#fffaf0]/88',
         nameColorHex: '#0b2c5d',
-        serialCircle: 'border-[#0b2c5d]/50 bg-[#0b2c5d] text-white',
+        serialCircle:
+          'border-2 border-[#eab308] bg-gradient-to-br from-[#8b1523] via-[#a61c2b] to-[#6e0f1a] text-[#fef08a] shadow-sm ring-1 ring-[#fde047]/60',
         photo: 'border-[#c6933a] bg-[#fdf6e7]',
         icon: 'text-[#0b2c5d]',
       }
     : {
-        card: 'border-[#c88d7f] bg-[#fffaf7]/95',
+        card: 'border-[#c98b7b]/90 bg-[#fff6f2]/88',
         nameColorHex: '#7c1218',
-        serialCircle: 'border-[#7c1218]/50 bg-[#7c1218] text-white',
+        serialCircle:
+          'border-2 border-[#eab308] bg-gradient-to-br from-[#8b1523] via-[#a61c2b] to-[#6e0f1a] text-[#fef08a] shadow-sm ring-1 ring-[#fde047]/60',
         photo: 'border-[#b96b5c] bg-[#fdf2f0]',
         icon: 'text-[#7c1218]',
       };
 
   const serialLabel = extractSheetSerial(submission).padStart(2, '0');
   const photoW = design.photoWidthPx > 0 ? design.photoWidthPx : isEight ? 88 : isDense ? 108 : 134;
-  const nameSize = design.nameSizePx > 0 ? design.nameSizePx : isEight ? 15.5 : isDense ? 17 : 19;
+  const baseNameSize = design.nameSizePx > 0 ? design.nameSizePx : isEight ? 15.5 : isDense ? 17 : 19;
+  const nameSize =
+    displayName.length > 26
+      ? Math.max(12.5, baseNameSize - 2)
+      : displayName.length > 20
+        ? Math.max(13, baseNameSize - 1)
+        : baseNameSize;
   const fatherSize = design.fatherSizePx > 0 ? design.fatherSizePx : isEight ? 10.8 : isDense ? 11.8 : 13.5;
   const detailsSize = design.detailsSizePx > 0 ? design.detailsSizePx : isEight ? 9.8 : isDense ? 10.8 : 12.2;
   const lineHeightClass =
     design.lineSpacing === 'tight'
-      ? 'leading-tight space-y-0.5'
+      ? 'leading-[1.35] space-y-0.5'
       : design.lineSpacing === 'relaxed'
-        ? 'leading-relaxed space-y-1'
-        : 'leading-snug space-y-0.5';
+        ? 'leading-[1.55] space-y-1'
+        : 'leading-[1.45] space-y-0.5';
 
   const dobPart = hasVal(m.dobOrAge) ? `जन्म: ${clean(m.dobOrAge)}` : '';
   const heightPart = hasVal(m.height) ? `कद: ${clean(m.height)}` : '';
   const dobHeightLine = [dobPart, heightPart].filter(Boolean).join(' • ');
 
-  const occPart = hasVal(m.occupation) ? clean(m.occupation) : '';
-  const incPart = hasVal(m.monthlyIncome) ? `(${clean(m.monthlyIncome)})` : '';
+  const rawOcc = hasVal(m.occupation) ? clean(m.occupation) : '';
+  const occPart = rawOcc ? compactBookletOccupation(rawOcc) : '';
+  const incPart = fields.showIncome && hasVal(m.monthlyIncome) ? `(${clean(m.monthlyIncome)})` : '';
+  const compactAddr = hasVal(m.cityState) ? compactBookletAddress(clean(m.cityState)) : '';
   const aboutText = hasVal(m.about) && !/^शीट क्रमांक/i.test(clean(m.about)) ? clean(m.about) : '';
 
-  const serialSize = Math.max(22, Math.min(46, design.serialSizePx || 28));
-  const serialFontPx = Math.max(9, Math.round(serialSize * 0.38));
+  const serialSize = Math.max(24, Math.min(46, design.serialSizePx || 32));
+  const serialFontPx = Math.max(10, Math.round(serialSize * 0.4));
 
   return (
     <div
@@ -230,14 +245,14 @@ function RoyalHeritageBookletCard({
         isEight ? 'gap-2.5 px-2.5 py-2' : isDense ? 'gap-3 p-2.5' : 'gap-3.5 p-3'
       } ${theme.card}`}
     >
-      {/* Top-Corner Circular Serial Number Badge */}
+      {/* Top-Corner Stylish Red + Golden Circular Serial Badge */}
       <span
         style={{
           width: `${serialSize}px`,
           height: `${serialSize}px`,
           fontSize: `${serialFontPx}px`,
         }}
-        className={`absolute top-1.5 z-10 inline-flex shrink-0 items-center justify-center rounded-full border font-black leading-none shadow-xs ${
+        className={`absolute top-1.5 z-10 inline-flex shrink-0 items-center justify-center rounded-full font-black leading-none ${
           design.serialPosition === 'top-left' ? 'left-1.5' : 'right-1.5'
         } ${theme.serialCircle}`}
         title={`क्रमांक ${serialLabel}`}
@@ -265,7 +280,7 @@ function RoyalHeritageBookletCard({
         </div>
       </div>
 
-      {/* Right Column: Bigger Candidate Name + Separate Clean Detail Rows */}
+      {/* Right Column: Full Unclipped Name + Aligned Icon Rows */}
       <div
         style={{ fontSize: `${detailsSize}px` }}
         className={`flex min-h-0 min-w-0 flex-1 flex-col justify-center text-slate-900 ${lineHeightClass}`}
@@ -275,8 +290,8 @@ function RoyalHeritageBookletCard({
             fontSize: `${nameSize}px`,
             color: design.nameColorOverride || theme.nameColorHex,
           }}
-          className={`mb-0.5 truncate border-b border-amber-300/60 pb-0.5 font-black leading-tight tracking-wide ${
-            design.serialPosition === 'top-right' ? 'pr-8' : 'pl-8'
+          className={`mb-0.5 break-words border-b border-amber-300/70 pt-0.5 pb-0.5 font-black leading-[1.42] tracking-wide ${
+            design.serialPosition === 'top-right' ? 'pr-9' : 'pl-9'
           }`}
         >
           {displayName}
@@ -285,79 +300,91 @@ function RoyalHeritageBookletCard({
         {fields.father && hasVal(m.fatherName) && (
           <p
             style={{ fontSize: `${fatherSize}px` }}
-            className="flex items-start gap-1 font-extrabold text-slate-950"
+            className="flex items-start gap-1.5 pt-[1px] font-extrabold leading-[1.42] text-slate-950"
           >
-            <User className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
-            <span className="line-clamp-1">
+            <User className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="min-w-0 break-words">
               <span className={theme.icon}>पिता:</span> {displayFather}
             </span>
           </p>
         )}
         {fields.mother && hasVal(m.motherName) && (
-          <p className="flex items-start gap-1">
-            <Users className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
-            <span className="line-clamp-1">
+          <p className="flex items-start gap-1.5 pt-[1px]">
+            <Users className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="min-w-0 break-words">
               <strong className={theme.icon}>माता:</strong> {clean(m.motherName)}
             </span>
           </p>
         )}
         {fields.gotra && hasVal(m.gotraOrKul) && (
-          <p className="flex items-start gap-1">
-            <MapPin className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
-            <span className="line-clamp-1">
+          <p className="flex items-start gap-1.5 pt-[1px]">
+            <Sun className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="min-w-0 break-words">
               <strong className={theme.icon}>गोत्र:</strong> {clean(m.gotraOrKul)}
             </span>
           </p>
         )}
         {fields.mamaGotra && hasVal(m.mamaGotra) && (
-          <p className="flex items-start gap-1">
-            <Users className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
-            <span className="line-clamp-1">
+          <p className="flex items-start gap-1.5 pt-[1px]">
+            <Users className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="min-w-0 break-words">
               <strong className={theme.icon}>मामा गोत्र:</strong> {clean(m.mamaGotra)}
             </span>
           </p>
         )}
         {fields.dobHeight && dobHeightLine && (
-          <p className="line-clamp-1 font-semibold text-slate-900">{dobHeightLine}</p>
+          <p className="flex items-start gap-1.5 pt-[1px] font-semibold text-slate-900">
+            <Calendar className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="min-w-0 break-words">{dobHeightLine}</span>
+          </p>
         )}
         {fields.complexion && hasVal(m.complexion) && (
-          <p className="line-clamp-1">
-            <strong className={theme.icon}>रंग:</strong> {clean(m.complexion)}
+          <p className="flex items-start gap-1.5 pt-[1px]">
+            <Sparkles className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="min-w-0 break-words">
+              <strong className={theme.icon}>रंग:</strong> {clean(m.complexion)}
+            </span>
           </p>
         )}
         {fields.education && hasVal(m.education) && (
-          <p className="flex items-start gap-1">
-            <GraduationCap className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
-            <span className="line-clamp-1">
+          <p className="flex items-start gap-1.5 pt-[1px]">
+            <GraduationCap className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="min-w-0 break-words">
               <strong className={theme.icon}>शिक्षा:</strong> {clean(m.education)}
             </span>
           </p>
         )}
         {fields.occupationIncome && (occPart || incPart) && (
-          <p className="flex items-start gap-1">
-            <Briefcase className={`mt-1 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
-            <span className="line-clamp-2">
+          <p className="flex items-start gap-1.5 pt-[1px]">
+            <Briefcase className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="min-w-0 break-words">
               <strong className={theme.icon}>कार्य:</strong> {occPart}{' '}
               {incPart && <span className="whitespace-nowrap font-bold">{incPart}</span>}
             </span>
           </p>
         )}
-        {fields.address && hasVal(m.cityState) && (
-          <p className="line-clamp-2 break-words text-slate-800">
-            <strong className={theme.icon}>पता:</strong> {clean(m.cityState)}
+        {fields.address && compactAddr && (
+          <p className="flex items-start gap-1.5 pt-[1px] text-slate-800">
+            <MapPin className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="min-w-0 break-words">
+              <strong className={theme.icon}>पता:</strong> {compactAddr}
+            </span>
           </p>
         )}
         {fields.phone && hasVal(m.contactPhone) && (
-          <p className="flex items-center gap-1 pt-0.5 font-extrabold text-slate-950">
+          <p className="flex items-center gap-1.5 pt-0.5 font-extrabold text-slate-950">
             <Phone className={`h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
-            <span className="truncate">
+            <span className="min-w-0 break-words">
               <strong className={theme.icon}>संपर्क:</strong> {clean(m.contactPhone)}
             </span>
           </p>
         )}
         {fields.about && aboutText && (
-          <p className="line-clamp-2 text-slate-700">
-            <strong className={theme.icon}>विवरण:</strong> {aboutText}
+          <p className="flex items-start gap-1.5 pt-[1px] text-slate-700">
+            <FileText className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
+            <span className="min-w-0 break-words">
+              <strong className={theme.icon}>विवरण:</strong> {aboutText}
+            </span>
           </p>
         )}
       </div>
@@ -665,7 +692,8 @@ export function BookletExportModal({
     ['dobHeight', 'जन्म / कद'],
     ['complexion', 'रंग'],
     ['education', 'शिक्षा'],
-    ['occupationIncome', 'कार्य / आय'],
+    ['occupationIncome', 'कार्य / व्यवसाय'],
+    ['showIncome', 'मासिक आय (₹)'],
     ['address', 'पता / ग्राम'],
     ['phone', 'संपर्क नं.'],
     ['about', 'अतिरिक्त विवरण'],
