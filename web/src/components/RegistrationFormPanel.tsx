@@ -22,6 +22,7 @@ export const PUBLIC_GUEST_EMAIL = 'guest-signup@suryapunj.org';
 
 export interface RegistrationFormPanelProps {
   allowGuest?: boolean;
+  forcePending?: boolean;
   initialType?: SubmissionType;
   requirePhotoForMatrimonial?: boolean;
   onSubmitted?: () => Promise<void> | void;
@@ -29,6 +30,7 @@ export interface RegistrationFormPanelProps {
 
 export function RegistrationFormPanel({
   allowGuest = false,
+  forcePending = false,
   initialType = 'matrimonial',
   requirePhotoForMatrimonial = true,
   onSubmitted,
@@ -193,7 +195,8 @@ export function RegistrationFormPanel({
 
     const effectiveUid = user?.uid || PUBLIC_GUEST_UID;
     const effectiveEmail = user?.email || PUBLIC_GUEST_EMAIL;
-    const directPublishMatrimonial = Boolean(user && isMasterAdmin && formType === 'matrimonial');
+    const directPublishMatrimonial =
+      !forcePending && Boolean(user && isMasterAdmin && formType === 'matrimonial');
     const fallbackApplicantName =
       candidateName.trim() ||
       studentName.trim() ||

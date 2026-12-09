@@ -179,7 +179,7 @@ export function PublicRegisterPage() {
         </section>
 
         {/* Shared Interactive Registration Panel */}
-        <RegistrationFormPanel allowGuest initialType={initialType} requirePhotoForMatrimonial />
+        <RegistrationFormPanel allowGuest forcePending initialType={initialType} requirePhotoForMatrimonial />
       </main>
     </div>
   );
