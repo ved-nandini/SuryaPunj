@@ -2,6 +2,7 @@ import {
   formatCandidateDisplayName,
   formatFatherDisplayName,
   isFieldMissingValue,
+  normalizeMaxTwoPhones,
   NOT_AVAILABLE_TEXT,
 } from '../lib/biodataCompleteness';
 import { auditCandidateAndFatherName } from '../lib/nameAudit';
@@ -2863,7 +2864,7 @@ export const SAMMELAN_DIRECTORY_2026: KarmaSubmission[] = SORTED_ROWS.map((row, 
     occupation: cleanValue(row.occupation),
     monthlyIncome: cleanValue(row.monthlyIncome),
     cityState: cleanValue(row.cityState),
-    contactPhone: cleanValue(row.contactPhone),
+    contactPhone: normalizeMaxTwoPhones(cleanValue(row.contactPhone)),
     about: `शीट क्रमांक (S.NO): ${row.sheetSerial}`,
     photoUrl: row.photoFile
       ? /^(https?:|data:|blob:|\/)/i.test(row.photoFile)

@@ -21,6 +21,7 @@ import {
   formatCandidateDisplayName,
   formatFatherDisplayName,
   isSameMatrimonialIdentity,
+  normalizeMaxTwoPhones,
   NOT_AVAILABLE_TEXT,
 } from './biodataCompleteness';
 import type {
@@ -1037,7 +1038,7 @@ export async function updateMatrimonialEntryByAdmin(
     gotraOrKul: matrimonial.gotraOrKul?.trim() || NOT_AVAILABLE_TEXT,
     occupation: matrimonial.occupation?.trim() || NOT_AVAILABLE_TEXT,
     cityState: matrimonial.cityState?.trim() || NOT_AVAILABLE_TEXT,
-    contactPhone: matrimonial.contactPhone?.trim() || NOT_AVAILABLE_TEXT,
+    contactPhone: normalizeMaxTwoPhones(matrimonial.contactPhone) || NOT_AVAILABLE_TEXT,
   });
   if (isFirebaseConfigured && db) {
     const firestore = db;

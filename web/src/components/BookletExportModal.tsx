@@ -41,6 +41,7 @@ import {
   formatFatherDisplayName,
   isFieldMissingValue,
   matchesBilingualSearch,
+  normalizeMaxTwoPhones,
 } from '../lib/biodataCompleteness';
 import { compactBookletAddress, compactBookletOccupation } from '../lib/bookletTextCompact';
 import type { KarmaSubmission, Language } from '../types/models';
@@ -480,7 +481,7 @@ function RoyalHeritageBookletCard({
           <p className="flex items-center gap-1.5 pt-0.5 font-extrabold text-slate-950">
             <Phone className={`h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
             <span className="min-w-0 break-words">
-              <strong className={theme.icon}>संपर्क:</strong> {clean(m.contactPhone)}
+              <strong className={theme.icon}>संपर्क:</strong> {normalizeMaxTwoPhones(m.contactPhone)}
             </span>
           </p>
         )}

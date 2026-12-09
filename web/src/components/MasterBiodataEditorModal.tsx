@@ -170,10 +170,10 @@ function MasterBiodataEditorForm({
   });
   const [phone2, setPhone2] = useState<string>(() => {
     const parts = (initialDetails.contactPhone || '')
-      .split(/[,/]/)
+      .split(/[,/|\n;]+/)
       .map((s) => s.trim())
       .filter(Boolean);
-    return parts.slice(1).join(', ');
+    return parts[1] || '';
   });
   const [status, setStatus] = useState<ModerationStatus>(submission.status);
   const [adminNote, setAdminNote] = useState<string>(submission.adminNote || '');

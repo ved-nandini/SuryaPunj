@@ -144,6 +144,30 @@ export function extractCallableTenDigitPhone(contactPhone?: string): string | nu
   return match ? match[1] : null;
 }
 
+/**
+ * Keeps at most 2 contact phone numbers formatted as "first, second"
+ * (matching the two-field signup form) and drops any 3rd+ number.
+ */
+export function normalizeMaxTwoPhones(rawPhone?: string | null): string {
+  const trimmed = (rawPhone || '').trim();
+  if (!trimmed || isFieldMissingValue(trimmed)) return trimmed || NOT_AVAILABLE_TEXT;
+  const parts = trimmed
+    .split(/[,/|\n;]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length <= 1) {
+    const digits = trimmed.match(/(?:\+?91[\s-]*)?[6-9]\d{9}/g);
+    if (digits && digits.length >= 2) {
+      return digits
+        .slice(0, 2)
+        .map((d) => d.trim())
+        .join(', ');
+    }
+    return trimmed;
+  }
+  return parts.slice(0, 2).join(', ');
+}
+
 const LEADING_CANDIDATE_PREFIX_RE =
   /^(?:(?:श्रीमान|श्रीमती|सुश्री|श्री|कुंवर|कुमारी|कु\.?|श्री\.?|shri|smt\.?|kumari|ku\.?|kunwar|mr\.?|ms\.?|miss)\s+)+/i;
 
