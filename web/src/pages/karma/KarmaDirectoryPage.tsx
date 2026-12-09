@@ -40,6 +40,7 @@ import {
   sortDirectorySubmissions,
   type DirectorySortMode,
 } from '../../lib/directorySort';
+import { computeDirectoryDuplicates } from '../../lib/duplicateDetector';
 import {
   deleteKarmaSubmission,
   fileToUploadUrl,
@@ -74,7 +75,9 @@ export function KarmaDirectoryPage() {
   // Directory filters, sort/shuffle & progressive reveal
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'all' | 'groom' | 'bride'>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'complete' | 'incomplete'>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'pending' | 'approved' | 'complete' | 'incomplete' | 'duplicate'
+  >('all');
   const [photoPendingOnly, setPhotoPendingOnly] = useState(false);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [sortMode, setSortMode] = useState<DirectorySortMode>('shuffled');
@@ -263,6 +266,11 @@ export function KarmaDirectoryPage() {
     }
   };
 
+  const duplicateMap = useMemo(() => {
+    if (!canManageDirectory) return new Map();
+    return computeDirectoryDuplicates(profiles, 50);
+  }, [profiles, canManageDirectory]);
+
   const filteredProfiles = useMemo(() => {
     const matching = profiles.filter((p) => {
       const m = p.matrimonial;
@@ -273,6 +281,7 @@ export function KarmaDirectoryPage() {
         if (statusFilter === 'approved' && p.status !== 'approved') return false;
         if (statusFilter === 'complete' && !computeBiodataCompleteness(m).isComplete) return false;
         if (statusFilter === 'incomplete' && computeBiodataCompleteness(m).isComplete) return false;
+        if (statusFilter === 'duplicate' && !duplicateMap.has(p.id)) return false;
       }
       if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
       if (photoPendingOnly && m.photoUrl) return false;
@@ -303,6 +312,7 @@ export function KarmaDirectoryPage() {
     search,
     effectiveSortMode,
     shuffleRankMap,
+    duplicateMap,
   ]);
 
   const activeFilterCount =
@@ -318,6 +328,7 @@ export function KarmaDirectoryPage() {
     (p) => computeBiodataCompleteness(p.matrimonial).isComplete
   ).length;
   const incompleteCount = profiles.length - complete100Count;
+  const duplicateCount = duplicateMap.size;
 
   if (loading) {
     return <div className="h-64 animate-pulse rounded-3xl bg-amber-100/60" />;
@@ -676,6 +687,7 @@ export function KarmaDirectoryPage() {
                   ['approved', lang === 'hi' ? `स्वीकृत (${approvedCount})` : `Approved (${approvedCount})`],
                   ['complete', lang === 'hi' ? `पूर्ण 100% (${complete100Count})` : `100% (${complete100Count})`],
                   ['incomplete', lang === 'hi' ? `अपूर्ण <100% (${incompleteCount})` : `Incomplete (${incompleteCount})`],
+                  ['duplicate', lang === 'hi' ? `डुप्लीकेट ≥50% (${duplicateCount})` : `Duplicates ≥50% (${duplicateCount})`],
                 ] as const
               ).map(([val, label]) => (
                 <button
@@ -796,22 +808,51 @@ export function KarmaDirectoryPage() {
             {(search.trim() || photoPendingOnly || statusFilter !== 'all'
               ? filteredProfiles
               : filteredProfiles.slice(0, visibleCount)
-            ).map((item, idx) => (
-              <HeritageBiodataCard
-                key={item.id}
-                submission={item}
-                indexNumber={idx}
-                lang={lang}
-                variant="directory"
-                canMasterEdit={canManageDirectory}
-                canDelete={canDeleteDirectory}
-                onPreview={setSelectedProfile}
-                onEditByMaster={setEditingProfile}
-                onApproveByAdmin={(sub) => void handleQuickModerate(sub, 'approved')}
-                onHoldByAdmin={(sub) => void handleQuickModerate(sub, 'pending')}
-                onDeleteByMaster={setPendingDelete}
-              />
-            ))}
+            ).map((item, idx) => {
+              const dupSummary = canManageDirectory ? duplicateMap.get(item.id) : undefined;
+              const bestDup = dupSummary?.matches[0];
+              return (
+                <div key={item.id} className="flex flex-col gap-1.5">
+                  {bestDup && (
+                    <div
+                      data-testid={`duplicate-badge-${item.id}`}
+                      className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] text-rose-950 shadow-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1 font-extrabold">
+                        <span>
+                          {lang === 'hi'
+                            ? `डुप्लीकेट मिलान: ${bestDup.percent}% (${bestDup.otherSerialNo ? `क्रमांक ${bestDup.otherSerialNo} • ` : ''}${bestDup.otherName})`
+                            : `Duplicate Match: ${bestDup.percent}% (${bestDup.otherSerialNo ? `#${bestDup.otherSerialNo} • ` : ''}${bestDup.otherName})`}
+                        </span>
+                        {dupSummary.matches.length > 1 && (
+                          <span className="rounded-full bg-rose-200/70 px-2 py-0.5 text-[10px]">
+                            +{dupSummary.matches.length - 1} {lang === 'hi' ? 'अन्य' : 'more'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 font-semibold text-rose-800">
+                        {lang === 'hi'
+                          ? `मिलान: ${bestDup.matchedFieldsHi.join(', ')}`
+                          : `Matched: ${bestDup.matchedFieldsEn.join(', ')}`}
+                      </div>
+                    </div>
+                  )}
+                  <HeritageBiodataCard
+                    submission={item}
+                    indexNumber={idx}
+                    lang={lang}
+                    variant="directory"
+                    canMasterEdit={canManageDirectory}
+                    canDelete={canDeleteDirectory}
+                    onPreview={setSelectedProfile}
+                    onEditByMaster={setEditingProfile}
+                    onApproveByAdmin={(sub) => void handleQuickModerate(sub, 'approved')}
+                    onHoldByAdmin={(sub) => void handleQuickModerate(sub, 'pending')}
+                    onDeleteByMaster={setPendingDelete}
+                  />
+                </div>
+              );
+            })}
           </div>
 
           {!search.trim() && !photoPendingOnly && statusFilter === 'all' && visibleCount < filteredProfiles.length && (
