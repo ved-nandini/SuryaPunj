@@ -48,4 +48,21 @@ describe('nameAudit — candidate & father name balancing', () => {
       { candidateName: 'कुणाल', fatherName: 'श्री राधेश्याम सिंह' }
     );
   });
+
+  it('preserves डॉ. title prefix and does not leak middle names or initials to fatherName', () => {
+    assert.deepEqual(
+      auditCandidateAndFatherName('डॉ. मयूर महेंद्र सिंह ठाकुर', 'श्री महेंद्र सिंह गोकुल सिंह ठाकुर'),
+      { candidateName: 'डॉ. मयूर सिंह', fatherName: 'श्री महेंद्र सिंह गोकुल सिंह ठाकुर' }
+    );
+
+    assert.deepEqual(
+      auditCandidateAndFatherName('आदित्य विक्रम सिंह गौर', 'श्री संजय सिंह गौर'),
+      { candidateName: 'आदित्य सिंह', fatherName: 'श्री संजय सिंह गौर' }
+    );
+
+    assert.deepEqual(
+      auditCandidateAndFatherName('अनिमेष सिंह एम. तंवर', 'श्री महेश सिंह वी. तंवर'),
+      { candidateName: 'अनिमेष सिंह', fatherName: 'श्री महेश सिंह वी. तंवर' }
+    );
+  });
 });

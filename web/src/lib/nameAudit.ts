@@ -13,6 +13,8 @@ export interface AuditedNamePair {
 const SINGH_TOKEN_RE = /^(?:सिंह|सिंग|सिह|singh|sinh|sing)$/i;
 const COMPOUND_SINGH_RE = /^(.{2,}?)(?:सिंह|सिंग|सिह|singh|sinh)$/i;
 const FATHER_HONORIFIC_RE = /^(?:श्रीमान|श्रीमती|श्री|स्व\.?|स्वर्गीय|डॉ\.?|ठाकुर|कुं\.?|प्रो\.?|shri|late|dr\.?|mr\.?|lt\.?)$/i;
+const CANDIDATE_TITLE_RE = /^(?:डॉ\.?|डॉक्टर|इं\.?|एड\.?|प्रो\.?|dr\.?|er\.?|adv\.?)$/i;
+const INITIAL_TOKEN_RE = /^(?:[A-Za-z]\.?|[\u0900-\u097F]{1,2}\.)$/;
 
 function splitTrailingParen(raw: string): { main: string; paren: string } {
   const m = raw.trim().match(/^(.*?)\s*(\([^)]+\))\s*$/);
@@ -52,7 +54,13 @@ export function auditCandidateAndFatherName(
   }
 
   const { main: candMain, paren: candParen } = splitTrailingParen(plainCand);
-  const candTokens = candMain.split(/\s+/).filter(Boolean);
+  const rawCandTokens = candMain.split(/\s+/).filter(Boolean);
+  let candTitle = '';
+  const candTokens =
+    rawCandTokens.length > 1 && CANDIDATE_TITLE_RE.test(rawCandTokens[0])
+      ? ((candTitle = rawCandTokens[0]), rawCandTokens.slice(1))
+      : rawCandTokens;
+
   if (candTokens.length <= 1 && !candParen) {
     return { candidateName: plainCand, fatherName: formattedFather };
   }
@@ -72,22 +80,31 @@ export function auditCandidateAndFatherName(
   const firstRaw = candTokens[0];
   const firstMatch = firstRaw.match(COMPOUND_SINGH_RE);
   const firstBase = firstMatch ? firstMatch[1] : firstRaw;
+  const displayFirst = candTitle ? `${candTitle} ${firstBase}` : firstBase;
 
   // Identify trailing surname(s) on candidate that are NOT father's first/middle name and NOT सिंह
   const fatherCoreSet = new Set(
     fatherTokens.map((t) => stripSinghSuffix(t.toLowerCase().replace(/[.\-_,()]/g, '')))
   );
 
-  // Find last token if it's a surname (not first name, not father's first name, not सिंह, not single-letter initial)
-  const remainingAfterFirst = candTokens.slice(1).filter((t) => {
+  let lastSinghIdx = -1;
+  for (let i = candTokens.length - 1; i >= 0; i--) {
+    if (SINGH_TOKEN_RE.test(candTokens[i]) || COMPOUND_SINGH_RE.test(candTokens[i])) {
+      lastSinghIdx = i;
+      break;
+    }
+  }
+
+  const postSlice =
+    candHasSingh && lastSinghIdx >= 0 ? candTokens.slice(lastSinghIdx + 1) : candTokens.slice(1);
+
+  const remainingAfterFirst = postSlice.filter((t) => {
     if (SINGH_TOKEN_RE.test(t)) return false;
-    if (/^[A-Za-z]\.?$/.test(t)) return false;
+    if (INITIAL_TOKEN_RE.test(t)) return false;
     if (fatherFirst && isSameWord(t, fatherFirst)) return false;
     return true;
   });
 
-  // If father's middle name appeared right before surname in candidate (e.g. आकाश उदय सिंह शिंदे),
-  // remainingAfterFirst has ['शिंदे'] (since उदय and सिंह were filtered).
   // Also filter any other non-last father middle tokens if multiple remain.
   const trailingSurnames =
     remainingAfterFirst.length > 1
@@ -95,7 +112,7 @@ export function auditCandidateAndFatherName(
       : remainingAfterFirst;
 
   if (candHasSingh) {
-    const nextCandidate = `${firstBase} सिंह`;
+    const nextCandidate = `${displayFirst} सिंह`;
 
     // Move any trailing surname or parenthetical (like "राजपूत (बैस)") onto fatherName if missing there
     let nextFather = formattedFather;
@@ -132,7 +149,7 @@ export function auditCandidateAndFatherName(
   }
 
   // Non-Singh name (e.g. "नेहा राजेश वर्मा (रघुवंशी)" -> "नेहा वर्मा (रघुवंशी)")
-  const keptNonSingh = [firstBase, ...trailingSurnames].join(' ').trim();
+  const keptNonSingh = [displayFirst, ...trailingSurnames].join(' ').trim();
   const nextCandidate = candParen ? `${keptNonSingh} ${candParen}` : keptNonSingh;
   return { candidateName: nextCandidate, fatherName: formattedFather };
 }

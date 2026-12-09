@@ -982,6 +982,8 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     cityState: 'गोकुलधाम, रामकृष्ण कॉलोनी, डेंटल कॉलेज के पास, अमरावती (महाराष्ट्र) 444602',
     contactPhone: '9422159785',
     photoFile: 'sno-071.jpg',
+    status: 'pending',
+    adminNote: 'नाम व पिता के नाम की पुष्टि हेतु टीम क्रॉस-चेक के लिए पेंडिंग में रखा गया (डॉ. मयूर सिंह / श्री महेंद्र सिंह गोकुल सिंह ठाकुर)।',
   },
   {
     sheetSerial: 73,
@@ -1351,6 +1353,8 @@ const RAW_CLEAN_ROWS: DirectoryCsvSeedRow[] = [
     cityState: 'संतोष लखन बैस, हनुमान धाम मंदिर के पास, इटारसी, नर्मदापुरम (मध्य प्रदेश)',
     contactPhone: '9179015123',
     photoFile: 'sno-105.jpg',
+    status: 'pending',
+    adminNote: 'नाम ("प्रतीक (अभी) बैस") व पिता के नाम ("लखन बैस") की पुष्टि हेतु टीम क्रॉस-चेक के लिए पेंडिंग में रखा गया।',
   },
   {
     sheetSerial: 3,

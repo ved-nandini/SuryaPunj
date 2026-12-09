@@ -170,11 +170,13 @@ function RoyalHeritageBookletCard({
   cardsPerPage,
   fields,
   design,
+  showBoxSafeGuide = false,
 }: {
   submission: KarmaSubmission;
   cardsPerPage: BookletCardsPerPage;
   fields: BookletFieldConfig;
   design: BookletCardDesignConfig;
+  showBoxSafeGuide?: boolean;
 }) {
   const m = submission.matrimonial;
   if (!m) return null;
@@ -208,22 +210,57 @@ function RoyalHeritageBookletCard({
       };
 
   const serialLabel = extractSheetSerial(submission).padStart(2, '0');
-  const photoW = design.photoWidthPx > 0 ? design.photoWidthPx : isEight ? 88 : isDense ? 108 : 134;
-  const baseNameSize = design.nameSizePx > 0 ? design.nameSizePx : isEight ? 15.5 : isDense ? 17 : 19;
+  const photoW = design.photoWidthPx > 0 ? design.photoWidthPx : isEight ? 82 : isDense ? 102 : 126;
+  const leftColW = Math.max(photoW + 10, isEight ? 96 : isDense ? 114 : 138);
+  const baseNameSize = design.nameSizePx > 0 ? design.nameSizePx : isEight ? 13 : isDense ? 14.5 : 16.5;
   const nameSize =
-    displayName.length > 26
-      ? Math.max(12.5, baseNameSize - 2)
-      : displayName.length > 20
-        ? Math.max(13, baseNameSize - 1)
+    displayName.length > 22
+      ? Math.max(10.5, baseNameSize - 2)
+      : displayName.length > 15
+        ? Math.max(11.5, baseNameSize - 1)
         : baseNameSize;
-  const fatherSize = design.fatherSizePx > 0 ? design.fatherSizePx : isEight ? 10.8 : isDense ? 11.8 : 13.5;
-  const detailsSize = design.detailsSizePx > 0 ? design.detailsSizePx : isEight ? 9.8 : isDense ? 10.8 : 12.2;
+
+  const activeFieldCount = [
+    fields.father && hasVal(m.fatherName),
+    fields.mother && hasVal(m.motherName),
+    fields.gotra && hasVal(m.gotraOrKul),
+    fields.mamaGotra && hasVal(m.mamaGotra),
+    fields.dobHeight && Boolean(m.dobOrAge || m.height),
+    fields.complexion && hasVal(m.complexion),
+    fields.education && hasVal(m.education),
+    fields.occupationIncome && Boolean(m.occupation || m.monthlyIncome),
+    fields.address && hasVal(m.cityState),
+    fields.phone && hasVal(m.contactPhone),
+  ].filter(Boolean).length;
+
+  const fatherSize =
+    design.fatherSizePx > 0
+      ? design.fatherSizePx
+      : isEight
+        ? activeFieldCount >= 9
+          ? 10.2
+          : 11
+        : isDense
+          ? 12
+          : 13.5;
+  const detailsSize =
+    design.detailsSizePx > 0
+      ? design.detailsSizePx
+      : isEight
+        ? activeFieldCount >= 9
+          ? 8.9
+          : 9.4
+        : isDense
+          ? 10.5
+          : 12;
   const lineHeightClass =
     design.lineSpacing === 'tight'
-      ? 'leading-[1.35] space-y-0.5'
+      ? 'leading-[1.28] space-y-[1px]'
       : design.lineSpacing === 'relaxed'
-        ? 'leading-[1.55] space-y-1'
-        : 'leading-[1.45] space-y-0.5';
+        ? 'leading-[1.48] space-y-1'
+        : isEight && activeFieldCount >= 9
+          ? 'leading-[1.3] space-y-[1.5px]'
+          : 'leading-[1.38] space-y-0.5';
 
   const dobPart = hasVal(m.dobOrAge) ? `जन्म: ${clean(m.dobOrAge)}` : '';
   const heightPart = hasVal(m.height) ? `कद: ${clean(m.height)}` : '';
@@ -236,32 +273,47 @@ function RoyalHeritageBookletCard({
   const aboutText = hasVal(m.about) && !/^शीट क्रमांक/i.test(clean(m.about)) ? clean(m.about) : '';
 
   const serialSize = Math.max(24, Math.min(46, design.serialSizePx || 32));
-  const serialFontPx = Math.max(10, Math.round(serialSize * 0.4));
+  const serialFontPx = Math.max(10, Math.round(serialSize * 0.38));
+  const badgePadClass =
+    design.serialPosition === 'top-right' ? 'pr-9' : '';
 
   return (
     <div
       style={{ fontFamily: `'${design.fontFamily}', 'Noto Sans Devanagari', sans-serif` }}
-      className={`relative flex h-full min-h-0 items-center overflow-hidden rounded-xl border-[1.5px] shadow-xs ${
-        isEight ? 'gap-2.5 px-2.5 py-2' : isDense ? 'gap-3 p-2.5' : 'gap-3.5 p-3'
+      className={`relative flex h-full min-h-0 items-stretch overflow-hidden rounded-xl border-[1.5px] shadow-xs ${
+        isEight ? 'gap-2 px-2 py-1.5' : isDense ? 'gap-2.5 p-2.5' : 'gap-3.5 p-3'
       } ${theme.card}`}
     >
-      {/* Top-Corner Stylish Red + Golden Circular Serial Badge */}
+      {/* Border-Connected Stylish Corner Serial Badge */}
+      {showBoxSafeGuide && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-[3px] z-0 rounded-[9px] border border-dashed border-amber-500/45"
+        />
+      )}
       <span
         style={{
-          width: `${serialSize}px`,
-          height: `${serialSize}px`,
+          minWidth: `${Math.max(30, serialSize + 2)}px`,
+          height: `${Math.max(22, Math.round(serialSize * 0.72))}px`,
           fontSize: `${serialFontPx}px`,
         }}
-        className={`absolute top-1.5 z-10 inline-flex shrink-0 items-center justify-center rounded-full font-black leading-none ${
-          design.serialPosition === 'top-left' ? 'left-1.5' : 'right-1.5'
-        } ${theme.serialCircle}`}
+        className={`absolute top-0 z-10 inline-flex shrink-0 items-center justify-center px-2 font-black leading-none tracking-tight ${
+          design.serialPosition === 'top-left'
+            ? 'left-0 rounded-br-xl border-b-[1.5px] border-r-[1.5px]'
+            : 'right-0 rounded-bl-xl border-b-[1.5px] border-l-[1.5px]'
+        } border-[#eab308] bg-gradient-to-br from-[#8b1523] via-[#a61c2b] to-[#6e0f1a] text-[#fef08a] shadow-xs`}
         title={`क्रमांक ${serialLabel}`}
       >
         {serialLabel}
       </span>
 
-      {/* Left Column: Clean 4:5 Photo */}
-      <div className="flex shrink-0 flex-col items-center">
+      {/* Left Column: Photo Moved Higher + Candidate Name Directly Below Photo */}
+      <div
+        style={{ width: `${leftColW}px` }}
+        className={`flex shrink-0 flex-col items-center justify-start ${
+          design.serialPosition === 'top-left' ? 'pt-3.5' : 'pt-0.5'
+        }`}
+      >
         <div
           style={{ width: `${photoW}px` }}
           className={`aspect-[4/5] overflow-hidden border-2 shadow-2xs ${design.photoShape} ${theme.photo}`}
@@ -278,29 +330,27 @@ function RoyalHeritageBookletCard({
             </div>
           )}
         </div>
-      </div>
 
-      {/* Right Column: Full Unclipped Name + Aligned Icon Rows */}
-      <div
-        style={{ fontSize: `${detailsSize}px` }}
-        className={`flex min-h-0 min-w-0 flex-1 flex-col justify-center text-slate-900 ${lineHeightClass}`}
-      >
         <h4
           style={{
             fontSize: `${nameSize}px`,
             color: design.nameColorOverride || theme.nameColorHex,
           }}
-          className={`mb-0.5 break-words border-b border-amber-300/70 pt-0.5 pb-0.5 font-black leading-[1.42] tracking-wide ${
-            design.serialPosition === 'top-right' ? 'pr-9' : 'pl-9'
-          }`}
+          className="mt-1 w-full break-words px-0.5 text-center font-black leading-[1.28] tracking-tight"
         >
           {displayName}
         </h4>
+      </div>
 
+      {/* Right Column: Starts Directly with Father Name + Aligned Icon Rows */}
+      <div
+        style={{ fontSize: `${detailsSize}px` }}
+        className={`flex min-h-0 min-w-0 flex-1 flex-col justify-start pt-0.5 text-slate-900 ${lineHeightClass}`}
+      >
         {fields.father && hasVal(m.fatherName) && (
           <p
             style={{ fontSize: `${fatherSize}px` }}
-            className="flex items-start gap-1.5 pt-[1px] font-extrabold leading-[1.42] text-slate-950"
+            className={`flex items-start gap-1 border-b border-amber-300/70 pb-0.5 font-extrabold leading-[1.32] text-slate-950 ${badgePadClass}`}
           >
             <User className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${theme.icon}`} />
             <span className="min-w-0 break-words">
@@ -1269,15 +1319,16 @@ export function BookletExportModal({
                                   : ''
                               }`}
                             >
-                              {page.items.map((item) => (
-                                <RoyalHeritageBookletCard
-                                  key={item.id}
-                                  submission={item}
-                                  cardsPerPage={cardsPerPage}
-                                  fields={fields}
-                                  design={cardDesign}
-                                />
-                              ))}
+                                {page.items.map((item) => (
+                                  <RoyalHeritageBookletCard
+                                    key={item.id}
+                                    submission={item}
+                                    cardsPerPage={cardsPerPage}
+                                    fields={fields}
+                                    design={cardDesign}
+                                    showBoxSafeGuide={showSafeZoneGuide && !isExportingNow}
+                                  />
+                                ))}
                             </div>
 
                             {useDefaultChrome && (
