@@ -298,6 +298,7 @@ export function KarmaDirectoryPage() {
           m.gotraOrKul,
           m.mamaGotra,
           m.occupation,
+          m.contactPhone,
         ],
         search
       );
@@ -842,6 +843,7 @@ export function KarmaDirectoryPage() {
                     indexNumber={idx}
                     lang={lang}
                     variant="directory"
+                    searchQuery={search}
                     canMasterEdit={canManageDirectory}
                     canDelete={canDeleteDirectory}
                     onPreview={setSelectedProfile}
@@ -980,6 +982,7 @@ export function KarmaDirectoryPage() {
                 submission={selectedProfile}
                 lang={lang}
                 variant="poster"
+                searchQuery={search}
                 canMasterEdit={canManageDirectory}
                 canDelete={canDeleteDirectory}
                 onEditByMaster={(sub) => {

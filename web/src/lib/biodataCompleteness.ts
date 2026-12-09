@@ -228,11 +228,18 @@ export function normalizeForBilingualSearch(input: string): string {
     .replace(/ee+/g, 'i')
     .replace(/oo+/g, 'u')
     .replace(/ou/g, 'au')
+    .replace(/sh/g, 's')
     .replace(/w/g, 'v')
     .replace(/z/g, 'j')
-    .replace(/f/g, 'ph')
+    .replace(/ph/g, 'f')
+    .replace(/c(?!h)/g, 'k')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function compactConsonantSkeleton(roman: string): string {
+  if (!roman) return '';
+  return roman[0] + roman.slice(1).replace(/[aeiouh]/g, '').replace(/(.)\1+/g, '$1');
 }
 
 export function matchesBilingualSearch(fields: Array<string | undefined | null>, rawQuery: string): boolean {
@@ -244,6 +251,46 @@ export function matchesBilingualSearch(fields: Array<string | undefined | null>,
   if (!normQuery) return false;
   const normHaystack = normalizeForBilingualSearch(joinedRaw);
   if (normHaystack.includes(normQuery)) return true;
+
+  const haystackWords = normHaystack.split(' ').filter(Boolean);
   const tokens = normQuery.split(' ').filter(Boolean);
-  return tokens.length > 1 && tokens.every((tok) => normHaystack.includes(tok));
+  const singleTokenMatch = (tok: string) => {
+    if (normHaystack.includes(tok)) return true;
+    if (tok.length >= 3) {
+      const skTok = compactConsonantSkeleton(tok);
+      return haystackWords.some((hw) => hw.length >= 3 && compactConsonantSkeleton(hw).includes(skTok));
+    }
+    return false;
+  };
+
+  if (tokens.length === 1) return singleTokenMatch(tokens[0]);
+  return tokens.length > 1 && tokens.every(singleTokenMatch);
+}
+
+/**
+ * Checks whether an individual word in a card field matches the user's bilingual search query
+ * so the UI can color-highlight the matching word (e.g. VIKAS -> विकास, SONU -> सोनू).
+ */
+export function doesWordMatchBilingualQuery(word: string, rawQuery: string): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q || !word.trim()) return false;
+  const wLower = word.toLowerCase();
+  const qTokens = q.split(/\s+/).filter((t) => t.length >= 2);
+  if (qTokens.length === 0) return wLower.includes(q);
+  if (qTokens.some((qt) => wLower.includes(qt))) return true;
+
+  const normWord = normalizeForBilingualSearch(wLower).replace(/[^a-z0-9]/g, '');
+  if (!normWord) return false;
+  const skWord = compactConsonantSkeleton(normWord);
+
+  return qTokens.some((qt) => {
+    const normQt = normalizeForBilingualSearch(qt).replace(/[^a-z0-9]/g, '');
+    if (normQt.length < 2) return false;
+    if (normWord.includes(normQt)) return true;
+    if (normQt.length >= 3 && normWord.length >= 3) {
+      const skQt = compactConsonantSkeleton(normQt);
+      return skQt.length >= 2 && skWord.includes(skQt);
+    }
+    return false;
+  });
 }

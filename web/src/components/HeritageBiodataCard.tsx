@@ -20,6 +20,7 @@ import {
 import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
 import {
   computeBiodataCompleteness,
+  doesWordMatchBilingualQuery,
   formatCandidateDisplayName,
   formatFatherDisplayName,
   isFieldMissingValue,
@@ -27,11 +28,34 @@ import {
 } from '../lib/biodataCompleteness';
 import type { KarmaSubmission, Language } from '../types/models';
 
+function HighlightText({ text, query }: { text: string; query?: string }) {
+  const q = query?.trim();
+  if (!q || !text) return <>{text}</>;
+  const parts = text.split(/(\s+)/);
+  return (
+    <>
+      {parts.map((part, idx) =>
+        !/^\s+$/.test(part) && doesWordMatchBilingualQuery(part, q) ? (
+          <mark
+            key={idx}
+            className="rounded bg-amber-300 px-1 py-0.5 font-black text-slate-950 shadow-2xs"
+          >
+            {part}
+          </mark>
+        ) : (
+          <span key={idx}>{part}</span>
+        )
+      )}
+    </>
+  );
+}
+
 export interface HeritageBiodataCardProps {
   submission: KarmaSubmission;
   indexNumber?: number;
   lang: Language;
   variant?: 'directory' | 'poster';
+  searchQuery?: string;
   canMasterEdit?: boolean;
   canDelete?: boolean;
   onPreview?: (submission: KarmaSubmission) => void;
@@ -46,6 +70,7 @@ export function HeritageBiodataCard({
   indexNumber,
   lang,
   variant = 'directory',
+  searchQuery,
   canMasterEdit = false,
   canDelete = false,
   onPreview,
@@ -317,7 +342,7 @@ export function HeritageBiodataCard({
             {/* Gender-Styled Name Ribbon */}
             <div className={`rounded-xl border px-3.5 py-2 shadow-sm ${palette.ribbon}`}>
               <h3 className="break-words text-balance text-base font-black leading-snug tracking-wide text-white sm:text-lg">
-                {displayCandidateName}
+                <HighlightText text={displayCandidateName} query={searchQuery} />
               </h3>
             </div>
 
@@ -328,7 +353,7 @@ export function HeritageBiodataCard({
                   {lang === 'hi' ? 'पिता का नाम' : 'Father'}:{' '}
                 </span>
                 <span className="break-words font-extrabold text-slate-950">
-                  {displayFatherName}
+                  <HighlightText text={displayFatherName} query={searchQuery} />
                 </span>
               </div>
             </div>
@@ -340,7 +365,7 @@ export function HeritageBiodataCard({
                   {lang === 'hi' ? 'गोत्र' : 'Gotra'}:{' '}
                 </span>
                 <span className="break-words font-extrabold text-slate-950">
-                  {displayOrNA(m.gotraOrKul)}
+                  <HighlightText text={displayOrNA(m.gotraOrKul)} query={searchQuery} />
                 </span>
               </div>
             </div>
@@ -373,7 +398,7 @@ export function HeritageBiodataCard({
                         : ''
                     }`}
                   >
-                    {row.value}
+                    <HighlightText text={row.value} query={searchQuery} />
                   </dd>
                 </div>
               );
@@ -394,7 +419,7 @@ export function HeritageBiodataCard({
                       onClick={(e) => e.stopPropagation()}
                       className={`inline-flex min-h-11 items-center rounded-xl bg-white/95 px-3 py-2 text-[13px] font-extrabold ring-1 ${palette.phoneText}`}
                     >
-                      {num}
+                      <HighlightText text={num} query={searchQuery} />
                     </a>
                   ))
                 ) : (

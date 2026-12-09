@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { compareMatrimonialPair, computeDirectoryDuplicates } from '../src/lib/duplicateDetector.ts';
+import { doesWordMatchBilingualQuery, matchesBilingualSearch } from '../src/lib/biodataCompleteness.ts';
 import type { KarmaSubmission, MatrimonialDetails } from '../src/types/models.ts';
 
 function makeMat(overrides: Partial<MatrimonialDetails>): MatrimonialDetails {
@@ -108,5 +109,18 @@ describe('duplicateDetector — >=50% similarity & matched fields', () => {
     assert.equal(map.has('s2'), true);
     assert.equal(map.has('s3'), false);
     assert.equal(map.get('s1')?.matches[0].otherId, 's2');
+  });
+});
+
+describe('bilingual search & word highlighting', () => {
+  it('matches English VIKAS/VIKASH/SONU against Hindi विकास/सोनू across candidate, father, mother', () => {
+    assert.equal(matchesBilingualSearch(['विकास सिंह ठाकुर', 'श्री रमेश', 'सुनीता'], 'VIKAS'), true);
+    assert.equal(matchesBilingualSearch(['विकास सिंह ठाकुर', 'श्री रमेश', 'सुनीता'], 'VIKASH'), true);
+    assert.equal(matchesBilingualSearch(['राहुल', 'श्री सोनू सिंह', 'मीना'], 'SONU'), true);
+    assert.equal(matchesBilingualSearch(['नेहा', 'अजय', 'सोनू बाई'], 'sonu'), true);
+
+    assert.equal(doesWordMatchBilingualQuery('विकास', 'VIKAS'), true);
+    assert.equal(doesWordMatchBilingualQuery('सोनू', 'SONU'), true);
+    assert.equal(doesWordMatchBilingualQuery('ठाकुर', 'VIKAS'), false);
   });
 });
