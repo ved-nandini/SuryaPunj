@@ -10,6 +10,7 @@ import {
   IndianRupee,
   MapPin,
   Phone,
+  RotateCcw,
   Ruler,
   Sparkles,
   Sun,
@@ -21,10 +22,12 @@ import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
 import {
   computeBiodataCompleteness,
   doesWordMatchBilingualQuery,
+  extractAdminSheetSerial,
   formatCandidateDisplayName,
   formatFatherDisplayName,
   isFieldMissingValue,
   NOT_AVAILABLE_TEXT,
+  parseRecycledAdminNote,
 } from '../lib/biodataCompleteness';
 import type { KarmaSubmission, Language } from '../types/models';
 
@@ -62,6 +65,7 @@ export interface HeritageBiodataCardProps {
   onEditByMaster?: (submission: KarmaSubmission) => void;
   onApproveByAdmin?: (submission: KarmaSubmission) => void;
   onHoldByAdmin?: (submission: KarmaSubmission) => void;
+  onRestoreFromRecycleBin?: (submission: KarmaSubmission) => void;
   onDeleteByMaster?: (submission: KarmaSubmission) => void;
 }
 
@@ -77,6 +81,7 @@ export function HeritageBiodataCard({
   onEditByMaster,
   onApproveByAdmin,
   onHoldByAdmin,
+  onRestoreFromRecycleBin,
   onDeleteByMaster,
 }: HeritageBiodataCardProps) {
   const m = submission.matrimonial;
@@ -119,6 +124,9 @@ export function HeritageBiodataCard({
 
   const serialBadge =
     m.serialNo?.trim() || (indexNumber !== undefined ? String(indexNumber + 1).padStart(2, '0') : '01');
+  const adminSheetSerial = extractAdminSheetSerial(submission);
+  const recycleMeta = parseRecycledAdminNote(submission.adminNote);
+  const isRecycledCard = submission.status === 'rejected' && recycleMeta.isRecycled;
   const categoryLabel =
     lang === 'hi' ? (isGroom ? 'युवक परिचय' : 'युवती परिचय') : isGroom ? 'Groom Profile' : 'Bride Profile';
 
@@ -244,9 +252,15 @@ export function HeritageBiodataCard({
             {canMasterEdit && (
               <span
                 data-testid="sheet-serial-badge"
-                className="inline-flex items-center rounded-lg border border-amber-500 bg-white px-2.5 py-0.5 text-[11px] font-black text-[#0b2c5d] shadow-xs"
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-500 bg-white px-2.5 py-0.5 text-[11px] font-black text-[#0b2c5d] shadow-xs"
               >
-                {lang === 'hi' ? `क्रमांक ${serialBadge}` : `No. ${serialBadge}`}
+                {adminSheetSerial
+                  ? lang === 'hi'
+                    ? `शीट क्र. ${adminSheetSerial}`
+                    : `Sheet #${adminSheetSerial}`
+                  : lang === 'hi'
+                    ? `क्रमांक ${serialBadge}`
+                    : `No. ${serialBadge}`}
               </span>
             )}
             <span
@@ -271,13 +285,17 @@ export function HeritageBiodataCard({
                   ? lang === 'hi'
                     ? 'स्वीकृत / लाइव'
                     : 'Approved'
-                  : submission.status === 'rejected'
+                  : isRecycledCard
                     ? lang === 'hi'
-                      ? 'अस्वीकृत'
-                      : 'Rejected'
-                    : lang === 'hi'
-                      ? 'अप्रूवल लंबित'
-                      : 'Pending'}
+                      ? 'रिसाइकिल बिन'
+                      : 'Recycled'
+                    : submission.status === 'rejected'
+                      ? lang === 'hi'
+                        ? 'अस्वीकृत'
+                        : 'Rejected'
+                      : lang === 'hi'
+                        ? 'अप्रूवल लंबित'
+                        : 'Pending'}
               </span>
             )}
           </div>
@@ -491,7 +509,38 @@ export function HeritageBiodataCard({
 
           {(canMasterEdit || (canDelete && onDeleteByMaster)) && (
             <div className="flex flex-wrap items-center gap-2">
-              {canMasterEdit && submission.status !== 'approved' && onApproveByAdmin && (
+              {canMasterEdit && isRecycledCard && recycleMeta.deletedAtIso && (
+                <div className="mb-1.5 flex w-full items-center justify-between gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-900">
+                  <span>
+                    डिलीट तिथि:{' '}
+                    {new Date(recycleMeta.deletedAtIso).toLocaleString('hi-IN', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                  </span>
+                  {recycleMeta.deletedBy && (
+                    <span className="truncate text-[10px] font-semibold text-rose-700">
+                      ({recycleMeta.deletedBy})
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {canMasterEdit && isRecycledCard && onRestoreFromRecycleBin && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRestoreFromRecycleBin(submission);
+                  }}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>{lang === 'hi' ? 'बहाल करें (Pending)' : 'Restore to Pending'}</span>
+                </button>
+              )}
+
+              {canMasterEdit && !isRecycledCard && submission.status !== 'approved' && onApproveByAdmin && (
                 <button
                   type="button"
                   data-testid="admin-approve-card-btn"
@@ -555,7 +604,15 @@ export function HeritageBiodataCard({
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-extrabold text-red-800 shadow-xs transition hover:bg-red-600 hover:text-white"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  <span>{lang === 'hi' ? 'डिलीट' : 'Delete'}</span>
+                  <span>
+                    {isRecycledCard
+                      ? lang === 'hi'
+                        ? 'स्थायी डिलीट'
+                        : 'Delete Forever'
+                      : lang === 'hi'
+                        ? 'डिलीट'
+                        : 'Delete'}
+                  </span>
                 </button>
               )}
             </div>

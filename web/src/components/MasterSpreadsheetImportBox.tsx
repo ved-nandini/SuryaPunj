@@ -2,7 +2,7 @@ import { CheckCircle2, Database, FileSpreadsheet, Upload } from 'lucide-react';
 import { useMemo, useState, type ChangeEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { SAMMELAN_DIRECTORY_2026 } from '../data/sammelanDirectory2026';
-import { isSameMatrimonialIdentity } from '../lib/biodataCompleteness';
+import { getDeletedSeedIds, isSameMatrimonialIdentity } from '../lib/biodataCompleteness';
 import { parseSpreadsheetRowsToMatrimonial } from '../lib/matrimonialImport';
 import {
   importMatrimonialEntriesBatch,
@@ -34,10 +34,12 @@ export function MasterSpreadsheetImportBox({
 
   const unsyncedCount = useMemo(() => {
     if (existingProfiles.length === 0) return SAMMELAN_DIRECTORY_2026.length;
+    const deletedIds = getDeletedSeedIds();
     const byId = new Set(existingProfiles.map((p) => p.id));
     const byRef = new Set(existingProfiles.map((p) => p.refCode));
     return SAMMELAN_DIRECTORY_2026.filter(
       (entry) =>
+        !deletedIds.has(entry.id) &&
         !byId.has(entry.id) &&
         !byRef.has(entry.refCode) &&
         !existingProfiles.some((existing) =>

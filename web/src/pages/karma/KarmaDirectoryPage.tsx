@@ -28,11 +28,15 @@ import { MasterSpreadsheetImportBox } from '../../components/MasterSpreadsheetIm
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
+  buildRecycledAdminNote,
   computeBiodataCompleteness,
+  extractAdminSheetSerial,
   formatCandidateDisplayName,
   formatFatherDisplayName,
   isFieldMissingValue,
+  markSeedIdDeleted,
   matchesBilingualSearch,
+  parseRecycledAdminNote,
 } from '../../lib/biodataCompleteness';
 import { resolveDirectoryPhotoUrl } from '../../data/sammelanDirectory2026';
 import {
@@ -76,7 +80,7 @@ export function KarmaDirectoryPage() {
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<'all' | 'groom' | 'bride'>('all');
   const [statusFilter, setStatusFilter] = useState<
-    'all' | 'pending' | 'approved' | 'complete' | 'incomplete' | 'duplicate'
+    'all' | 'pending' | 'approved' | 'complete' | 'incomplete' | 'duplicate' | 'recycle_bin'
   >('all');
   const [photoPendingOnly, setPhotoPendingOnly] = useState(false);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -241,6 +245,25 @@ export function KarmaDirectoryPage() {
     }
   };
 
+  const handleRestoreFromRecycleBin = async (sub: KarmaSubmission) => {
+    setActionNotice(null);
+    try {
+      await moderateSubmission(sub.id, 'pending', '');
+      setProfiles((prev) =>
+        prev.map((item) =>
+          item.id === sub.id ? { ...item, status: 'pending', adminNote: '' } : item
+        )
+      );
+      setActionNotice(
+        lang === 'hi'
+          ? `${formatCandidateDisplayName(sub.matrimonial?.candidateName) || sub.refCode} को रिसाइकिल बिन से बहाल कर पेंडिंग में रखा गया।`
+          : `${sub.matrimonial?.candidateName || sub.refCode} restored to Pending.`
+      );
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : 'Restore failed');
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!pendingDelete || !canDeleteDirectory) return;
     setDeleting(true);
@@ -249,16 +272,39 @@ export function KarmaDirectoryPage() {
       formatCandidateDisplayName(pendingDelete.matrimonial?.candidateName) ||
       pendingDelete.matrimonial?.candidateName ||
       pendingDelete.refCode;
+    const alreadyRecycled =
+      pendingDelete.status === 'rejected' &&
+      parseRecycledAdminNote(pendingDelete.adminNote).isRecycled;
+
     try {
-      await deleteKarmaSubmission(pendingDelete.id);
-      setProfiles((prev) => prev.filter((item) => item.id !== pendingDelete.id));
-      if (selectedProfile?.id === pendingDelete.id) setSelectedProfile(null);
+      markSeedIdDeleted(pendingDelete.id);
+      if (alreadyRecycled) {
+        await deleteKarmaSubmission(pendingDelete.id);
+        setProfiles((prev) => prev.filter((item) => item.id !== pendingDelete.id));
+        if (selectedProfile?.id === pendingDelete.id) setSelectedProfile(null);
+        setActionNotice(
+          lang === 'hi'
+            ? `${targetName} का कार्ड रिसाइकिल बिन से स्थायी रूप से हटाया गया।`
+            : `${targetName} was permanently deleted.`
+        );
+      } else {
+        const recycledNote = buildRecycledAdminNote(user?.email);
+        await moderateSubmission(pendingDelete.id, 'rejected', recycledNote);
+        setProfiles((prev) =>
+          prev.map((item) =>
+            item.id === pendingDelete.id
+              ? { ...item, status: 'rejected', adminNote: recycledNote }
+              : item
+          )
+        );
+        if (selectedProfile?.id === pendingDelete.id) setSelectedProfile(null);
+        setActionNotice(
+          lang === 'hi'
+            ? `${targetName} का कार्ड रिसाइकिल बिन में भेजा गया।`
+            : `${targetName} moved to Recycle Bin.`
+        );
+      }
       setPendingDelete(null);
-      setActionNotice(
-        lang === 'hi'
-          ? `${targetName} का कार्ड डायरेक्टरी से हटाया गया।`
-          : `${targetName} was deleted from the directory.`
-      );
     } catch (err) {
       setActionNotice(err instanceof Error ? err.message : 'Delete failed');
     } finally {
@@ -266,17 +312,35 @@ export function KarmaDirectoryPage() {
     }
   };
 
+  const recycledProfiles = useMemo(
+    () =>
+      profiles.filter(
+        (p) => p.status === 'rejected' && parseRecycledAdminNote(p.adminNote).isRecycled
+      ),
+    [profiles]
+  );
+
+  const activeProfiles = useMemo(
+    () =>
+      profiles.filter(
+        (p) => !(p.status === 'rejected' && parseRecycledAdminNote(p.adminNote).isRecycled)
+      ),
+    [profiles]
+  );
+
   const duplicateMap = useMemo(() => {
     if (!canManageDirectory) return new Map();
-    return computeDirectoryDuplicates(profiles, 50);
-  }, [profiles, canManageDirectory]);
+    return computeDirectoryDuplicates(activeProfiles, 50);
+  }, [activeProfiles, canManageDirectory]);
 
   const filteredProfiles = useMemo(() => {
-    const matching = profiles.filter((p) => {
+    const sourcePool =
+      canManageDirectory && statusFilter === 'recycle_bin' ? recycledProfiles : activeProfiles;
+    const matching = sourcePool.filter((p) => {
       const m = p.matrimonial;
       if (!m) return false;
       if (!canManageDirectory && p.status !== 'approved') return false;
-      if (canManageDirectory) {
+      if (canManageDirectory && statusFilter !== 'recycle_bin') {
         if (statusFilter === 'pending' && p.status !== 'pending') return false;
         if (statusFilter === 'approved' && p.status !== 'approved') return false;
         if (statusFilter === 'complete' && !computeBiodataCompleteness(m).isComplete) return false;
@@ -286,26 +350,22 @@ export function KarmaDirectoryPage() {
       if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
       if (photoPendingOnly && m.photoUrl) return false;
       if (!search.trim()) return true;
+      const adminSno = canManageDirectory ? extractAdminSheetSerial(p) : '';
       return matchesBilingualSearch(
         [
           m.candidateName,
           formatCandidateDisplayName(m.candidateName),
-          canManageDirectory ? m.serialNo : '',
-          m.fatherName,
-          m.motherName,
-          m.cityState,
-          m.education,
-          m.gotraOrKul,
-          m.mamaGotra,
-          m.occupation,
           m.contactPhone,
+          adminSno,
+          canManageDirectory ? m.serialNo : '',
         ],
         search
       );
     });
     return sortDirectorySubmissions(matching, effectiveSortMode, shuffleRankMap);
   }, [
-    profiles,
+    activeProfiles,
+    recycledProfiles,
     canManageDirectory,
     statusFilter,
     genderFilter,
@@ -322,14 +382,15 @@ export function KarmaDirectoryPage() {
     (canManageDirectory && statusFilter !== 'all' ? 1 : 0) +
     (canManageDirectory && photoPendingOnly ? 1 : 0);
 
-  const missingPhotoCount = profiles.filter((p) => !p.matrimonial?.photoUrl).length;
-  const approvedCount = profiles.filter((p) => p.status === 'approved').length;
-  const pendingCount = profiles.filter((p) => p.status === 'pending').length;
-  const complete100Count = profiles.filter(
+  const missingPhotoCount = activeProfiles.filter((p) => !p.matrimonial?.photoUrl).length;
+  const approvedCount = activeProfiles.filter((p) => p.status === 'approved').length;
+  const pendingCount = activeProfiles.filter((p) => p.status === 'pending').length;
+  const complete100Count = activeProfiles.filter(
     (p) => computeBiodataCompleteness(p.matrimonial).isComplete
   ).length;
-  const incompleteCount = profiles.length - complete100Count;
+  const incompleteCount = activeProfiles.length - complete100Count;
   const duplicateCount = duplicateMap.size;
+  const recycleBinCount = recycledProfiles.length;
 
   if (loading) {
     return <div className="h-64 animate-pulse rounded-3xl bg-amber-100/60" />;
@@ -500,8 +561,8 @@ export function KarmaDirectoryPage() {
         <p className="mt-1 text-center text-xs text-slate-100">
           {canManageDirectory
             ? lang === 'hi'
-              ? `लाइव (स्वीकृत): ${approvedCount} • समीक्षा लंबित: ${pendingCount} • कुल डेटाबेस: ${profiles.length}`
-              : `Live: ${approvedCount} • Pending Review: ${pendingCount} • Total Database: ${profiles.length}`
+              ? `लाइव (स्वीकृत): ${approvedCount} • समीक्षा लंबित: ${pendingCount} • कुल डेटाबेस: ${activeProfiles.length}`
+              : `Live: ${approvedCount} • Pending Review: ${pendingCount} • Total Database: ${activeProfiles.length}`
             : lang === 'hi'
               ? `कुल स्वीकृत प्रोफ़ाइल: ${approvedCount} • पूर्ण पारिवारिक बायोडाटा सहित`
               : `Verified Profiles: ${approvedCount} • Complete Family Biodata Directory`}
@@ -552,8 +613,10 @@ export function KarmaDirectoryPage() {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={
                   lang === 'hi'
-                    ? 'नाम से खोजें (जैसे राहुल, सोनू, मोनू), पिता, शहर, गोत्र...'
-                    : t.directory.searchPlaceholder
+                    ? canManageDirectory
+                      ? 'नाम (हिंदी/English), मोबाइल नं. या सीट क्र. (जैसे 148) से खोजें...'
+                      : 'युवक/युवती का नाम (हिंदी/English) या मोबाइल नं. से खोजें...'
+                    : 'Search by candidate name or mobile...'
                 }
                 className="min-h-11 w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-amber-600"
               />
@@ -683,12 +746,13 @@ export function KarmaDirectoryPage() {
             >
               {(
                 [
-                  ['all', lang === 'hi' ? `सभी (${profiles.length})` : `All (${profiles.length})`],
+                  ['all', lang === 'hi' ? `सभी (${activeProfiles.length})` : `All (${activeProfiles.length})`],
                   ['pending', lang === 'hi' ? `लंबित (${pendingCount})` : `Pending (${pendingCount})`],
                   ['approved', lang === 'hi' ? `स्वीकृत (${approvedCount})` : `Approved (${approvedCount})`],
                   ['complete', lang === 'hi' ? `पूर्ण 100% (${complete100Count})` : `100% (${complete100Count})`],
                   ['incomplete', lang === 'hi' ? `अपूर्ण <100% (${incompleteCount})` : `Incomplete (${incompleteCount})`],
                   ['duplicate', lang === 'hi' ? `डुप्लीकेट ≥50% (${duplicateCount})` : `Duplicates ≥50% (${duplicateCount})`],
+                  ['recycle_bin', lang === 'hi' ? `रिसाइकिल बिन (${recycleBinCount})` : `Recycle Bin (${recycleBinCount})`],
                 ] as const
               ).map(([val, label]) => (
                 <button
@@ -850,6 +914,7 @@ export function KarmaDirectoryPage() {
                     onEditByMaster={setEditingProfile}
                     onApproveByAdmin={(sub) => void handleQuickModerate(sub, 'approved')}
                     onHoldByAdmin={(sub) => void handleQuickModerate(sub, 'pending')}
+                    onRestoreFromRecycleBin={(sub) => void handleRestoreFromRecycleBin(sub)}
                     onDeleteByMaster={setPendingDelete}
                   />
                 </div>
@@ -1169,12 +1234,24 @@ export function KarmaDirectoryPage() {
               </div>
               <div className="min-w-0 flex-1">
                 <h1 id="delete-biodata-title" className="text-base font-black text-slate-900">
-                  {lang === 'hi' ? 'क्या यह कार्ड डिलीट करना है?' : 'Delete this directory card?'}
+                  {pendingDelete.status === 'rejected' &&
+                  parseRecycledAdminNote(pendingDelete.adminNote).isRecycled
+                    ? lang === 'hi'
+                      ? 'क्या यह कार्ड स्थायी रूप से डिलीट करना है?'
+                      : 'Permanently delete this card?'
+                    : lang === 'hi'
+                      ? 'क्या यह कार्ड रिसाइकिल बिन में भेजना है?'
+                      : 'Move this card to Recycle Bin?'}
                 </h1>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  {lang === 'hi'
-                    ? `"${formatCandidateDisplayName(pendingDelete.matrimonial?.candidateName) || pendingDelete.refCode}" का बायोडाटा स्थायी रूप से डायरेक्टरी से हट जाएगा।`
-                    : `This will permanently remove "${formatCandidateDisplayName(pendingDelete.matrimonial?.candidateName) || pendingDelete.refCode}" from the directory.`}
+                  {pendingDelete.status === 'rejected' &&
+                  parseRecycledAdminNote(pendingDelete.adminNote).isRecycled
+                    ? lang === 'hi'
+                      ? `"${formatCandidateDisplayName(pendingDelete.matrimonial?.candidateName) || pendingDelete.refCode}" का बायोडाटा रिसाइकिल बिन से स्थायी रूप से हट जाएगा।`
+                      : `This will permanently remove "${formatCandidateDisplayName(pendingDelete.matrimonial?.candidateName) || pendingDelete.refCode}".`
+                    : lang === 'hi'
+                      ? `"${formatCandidateDisplayName(pendingDelete.matrimonial?.candidateName) || pendingDelete.refCode}" का कार्ड डायरेक्टरी व पेंडिंग से हटकर रिसाइकिल बिन में सुरक्षित रहेगा (सिर्फ एडमिन/मास्टर एडमिन को दिखेगा)।`
+                      : `"${formatCandidateDisplayName(pendingDelete.matrimonial?.candidateName) || pendingDelete.refCode}" will move to Recycle Bin (Admin/Master Admin only).`}
                 </p>
               </div>
             </div>

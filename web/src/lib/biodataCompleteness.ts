@@ -195,6 +195,64 @@ export function formatFatherDisplayName(rawName?: string | null): string {
   return `श्री ${clean}`;
 }
 
+const RECYCLED_PREFIX = '__RECYCLED__|';
+const DELETED_SEED_IDS_KEY = 'suryapunj_deleted_seed_ids_v1';
+
+export function buildRecycledAdminNote(deletedBy?: string | null): string {
+  return `${RECYCLED_PREFIX}${new Date().toISOString()}|${(deletedBy || 'admin').trim()}`;
+}
+
+export function parseRecycledAdminNote(adminNote?: string | null): {
+  isRecycled: boolean;
+  deletedAtIso?: string;
+  deletedBy?: string;
+} {
+  if (!adminNote || !adminNote.startsWith(RECYCLED_PREFIX)) {
+    return { isRecycled: false };
+  }
+  const rest = adminNote.slice(RECYCLED_PREFIX.length);
+  const [deletedAtIso, deletedBy] = rest.split('|');
+  return {
+    isRecycled: true,
+    deletedAtIso: deletedAtIso || undefined,
+    deletedBy: deletedBy || undefined,
+  };
+}
+
+export function extractAdminSheetSerial(submission: {
+  refCode?: string;
+  matrimonial?: { serialNo?: string; about?: string };
+}): string {
+  const aboutSno = submission.matrimonial?.about?.match(/S\.NO\)\s*:\s*(\d+)/i)?.[1];
+  if (aboutSno) return aboutSno;
+  const refSno = submission.refCode?.match(/JSP-S0*(\d+)/i)?.[1];
+  if (refSno) return refSno;
+  const matSno = submission.matrimonial?.serialNo?.trim();
+  if (matSno) return matSno;
+  return '';
+}
+
+export function getDeletedSeedIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DELETED_SEED_IDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+export function markSeedIdDeleted(id: string): void {
+  try {
+    const next = getDeletedSeedIds();
+    next.add(id);
+    localStorage.setItem(DELETED_SEED_IDS_KEY, JSON.stringify([...next]));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const DEVANAGARI_TO_ROMAN_MAP: Record<string, string> = {
   'अ': 'a', 'आ': 'aa', 'इ': 'i', 'ई': 'ee', 'उ': 'u', 'ऊ': 'oo', 'ऋ': 'ri',
   'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'अं': 'am', 'अः': 'ah',
