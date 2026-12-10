@@ -50,6 +50,11 @@ import {
   matchesBilingualSearch,
   normalizeMaxTwoPhones,
 } from '../lib/biodataCompleteness';
+import {
+  matchesBookletRegionFilter,
+  sortBookletByLocationAndSurname,
+  type BookletRegionFilter,
+} from '../lib/bookletLocationSort';
 import { compactBookletAddress, compactBookletOccupation } from '../lib/bookletTextCompact';
 import type { KarmaSubmission, Language } from '../types/models';
 
@@ -204,18 +209,51 @@ async function inlineExternalImagesTemporarily(node: HTMLDivElement): Promise<()
   await Promise.all(
     imgs.map(async (img) => {
       const origSrc = img.getAttribute('src') || '';
-      if (!origSrc || origSrc.startsWith('data:') || origSrc.startsWith('blob:')) return;
-      if (origSrc.startsWith('/') || (origin && origSrc.startsWith(origin))) return;
-
-      let cached = EXPORT_IMAGE_CACHE.get(origSrc);
-      if (!cached) {
-        const fetched = await fetchAsDataUrl(origSrc);
-        if (!fetched) return;
-        cached = fetched;
-        EXPORT_IMAGE_CACHE.set(origSrc, cached);
+      if (!origSrc || origSrc.startsWith('data:') || origSrc.startsWith('blob:')) {
+        if (typeof img.decode === 'function') {
+          await img.decode().catch(() => undefined);
+        }
+        return;
       }
-      img.setAttribute('src', cached);
-      restorers.push(() => img.setAttribute('src', origSrc));
+
+      const resolvedFetchUrl =
+        origSrc.startsWith('/') && origin ? `${origin}${origSrc}` : origSrc;
+      const isSameOrigin =
+        origSrc.startsWith('/') || (origin && resolvedFetchUrl.startsWith(origin));
+
+      let cached = EXPORT_IMAGE_CACHE.get(resolvedFetchUrl);
+      if (!cached) {
+        if (isSameOrigin) {
+          try {
+            const res = await fetch(resolvedFetchUrl);
+            if (res.ok) {
+              const blob = await res.blob();
+              cached = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result));
+                reader.onerror = () => reject(new Error('read failed'));
+                reader.readAsDataURL(blob);
+              });
+            }
+          } catch {
+            // fallback to original src below
+          }
+        } else {
+          const fetched = await fetchAsDataUrl(resolvedFetchUrl);
+          if (fetched) cached = fetched;
+        }
+        if (cached) {
+          EXPORT_IMAGE_CACHE.set(resolvedFetchUrl, cached);
+        }
+      }
+
+      if (cached) {
+        img.setAttribute('src', cached);
+        restorers.push(() => img.setAttribute('src', origSrc));
+      }
+      if (typeof img.decode === 'function') {
+        await img.decode().catch(() => undefined);
+      }
     })
   );
 
@@ -439,8 +477,11 @@ function RoyalHeritageBookletCard({
               className="h-full w-full object-cover object-top"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center text-amber-800/50">
-              <User className="h-7 w-7" />
+            <div className="flex h-full w-full flex-col items-center justify-center bg-amber-50/90 px-1.5 text-center text-amber-900">
+              <User className="h-5 w-5 text-amber-700/70" />
+              <span className="mt-1 text-[9px] font-black leading-tight">
+                फ़ोटो उपलब्ध नहीं
+              </span>
             </div>
           )}
         </div>
@@ -580,6 +621,8 @@ export function BookletExportModal({
 
   const [onlyComplete100, setOnlyComplete100] = useState(true);
   const [includePending, setIncludePending] = useState(false);
+  const [locationSortEnabled, setLocationSortEnabled] = useState(false);
+  const [regionFilter, setRegionFilter] = useState<BookletRegionFilter>('all');
   const [checklistStatusFilter, setChecklistStatusFilter] = useState<
     'all' | 'complete' | 'incomplete' | 'pending'
   >('all');
@@ -720,17 +763,21 @@ export function BookletExportModal({
   const eligibleProfiles = useMemo(() => {
     const pool = includePending ? [...approvedProfiles, ...pendingProfiles] : approvedProfiles;
     return pool.filter((p) => {
+      if (!matchesBookletRegionFilter(p.matrimonial?.cityState, regionFilter)) return false;
       if (p.status === 'pending') return true;
       if (!onlyComplete100) return true;
       return Boolean(p.matrimonial && computeBiodataCompleteness(p.matrimonial).isComplete);
     });
-  }, [approvedProfiles, pendingProfiles, includePending, onlyComplete100]);
+  }, [approvedProfiles, pendingProfiles, includePending, onlyComplete100, regionFilter]);
 
   const orderedEligibleProfiles = useMemo(() => {
-    if (customOrderIds.length === 0) return eligibleProfiles;
+    const base = locationSortEnabled
+      ? sortBookletByLocationAndSurname(eligibleProfiles)
+      : eligibleProfiles;
+    if (customOrderIds.length === 0) return base;
     const rank = new Map<string, number>();
     customOrderIds.forEach((id, idx) => rank.set(id, idx));
-    return [...eligibleProfiles].sort((a, b) => {
+    return [...base].sort((a, b) => {
       const ra = rank.get(a.id);
       const rb = rank.get(b.id);
       if (ra !== undefined && rb !== undefined) return ra - rb;
@@ -738,7 +785,7 @@ export function BookletExportModal({
       if (rb !== undefined) return 1;
       return 0;
     });
-  }, [eligibleProfiles, customOrderIds]);
+  }, [eligibleProfiles, customOrderIds, locationSortEnabled]);
 
   const scopedProfiles = useMemo(() => {
     return orderedEligibleProfiles.filter((p) => {
@@ -1069,6 +1116,41 @@ export function BookletExportModal({
               />
               <span>+ पेंडिंग कार्ड ({pendingProfiles.length})</span>
             </label>
+
+            <label
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-extrabold transition ${
+                locationSortEnabled
+                  ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white'
+                  : 'border-sky-300 bg-sky-50 text-[#0b2c5d]'
+              }`}
+              title="बुरहानपुर → अन्य मप्र → महाराष्ट्र/अन्य (प्रत्येक शहर में कुशवाहा/पाटिल/धनोरे अंत में)"
+            >
+              <input
+                type="checkbox"
+                checked={locationSortEnabled}
+                onChange={(e) => {
+                  setLocationSortEnabled(e.target.checked);
+                  setCustomOrderIds([]);
+                }}
+                className="h-3.5 w-3.5 accent-amber-400"
+              />
+              <span>लोकेशन क्रम (बुरहानपुर → मप्र → अन्य)</span>
+            </label>
+
+            <select
+              value={regionFilter}
+              onChange={(e) => {
+                setRegionFilter(e.target.value as BookletRegionFilter);
+                setSelectedIds(null);
+              }}
+              aria-label="लोकेशन फ़िल्टर"
+              className="rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs font-extrabold text-slate-800 outline-none focus:border-amber-600"
+            >
+              <option value="all">सभी स्थान</option>
+              <option value="burhanpur">केवल बुरहानपुर</option>
+              <option value="mp_other">मध्य प्रदेश (अन्य ज़िले)</option>
+              <option value="maharashtra_other">महाराष्ट्र व अन्य राज्य</option>
+            </select>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
