@@ -30,7 +30,7 @@ export interface MasterBiodataEditorModalProps {
   lang: Language;
   canDelete?: boolean;
   onClose: () => void;
-  onSaved: () => Promise<void> | void;
+  onSaved: (updatedSubmission?: KarmaSubmission) => Promise<void> | void;
   onDelete?: (submission: KarmaSubmission) => void;
 }
 
@@ -157,7 +157,7 @@ function MasterBiodataEditorForm({
   lang: Language;
   canDelete?: boolean;
   onClose: () => void;
-  onSaved: () => Promise<void> | void;
+  onSaved: (updatedSubmission?: KarmaSubmission) => Promise<void> | void;
   onDelete?: (submission: KarmaSubmission) => void;
 }) {
   const [form, setForm] = useState<MatrimonialDetails>(() => ({ ...initialDetails }));
@@ -230,17 +230,24 @@ function MasterBiodataEditorForm({
           `karma/feed/directory/${submission.id}_${Date.now()}_${photoFile.name}`
         );
       }
+      const updatedMatrimonial: MatrimonialDetails = {
+        ...form,
+        contactPhone: mergedContactPhone,
+        photoUrl: nextPhotoUrl || undefined,
+      };
+      const trimmedNote = adminNote.trim();
       await updateMatrimonialEntryByAdmin(
         submission.id,
-        {
-          ...form,
-          contactPhone: mergedContactPhone,
-          photoUrl: nextPhotoUrl || undefined,
-        },
+        updatedMatrimonial,
         targetStatus,
-        adminNote.trim()
+        trimmedNote
       );
-      await onSaved();
+      await onSaved({
+        ...submission,
+        status: targetStatus,
+        adminNote: trimmedNote,
+        matrimonial: updatedMatrimonial,
+      });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed');

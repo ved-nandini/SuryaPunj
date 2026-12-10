@@ -230,6 +230,11 @@ export function KarmaDirectoryPage() {
     setActionNotice(null);
     try {
       await moderateSubmission(sub.id, nextStatus, sub.adminNote);
+      setProfiles((prev) =>
+        prev.map((item) =>
+          item.id === sub.id ? { ...item, status: nextStatus, adminNote: sub.adminNote } : item
+        )
+      );
       setActionNotice(
         nextStatus === 'approved'
           ? lang === 'hi'
@@ -239,7 +244,6 @@ export function KarmaDirectoryPage() {
             ? `${sub.matrimonial?.candidateName} को पेंडिंग समीक्षा कतार में रखा गया।`
             : `${sub.matrimonial?.candidateName} moved to pending review.`
       );
-      await loadData();
     } catch (err) {
       setActionNotice(err instanceof Error ? err.message : 'Action failed');
     }
@@ -1295,7 +1299,15 @@ export function KarmaDirectoryPage() {
           lang={lang}
           canDelete={canDeleteDirectory}
           onClose={() => setEditingProfile(null)}
-          onSaved={loadData}
+          onSaved={(updatedSub) => {
+            if (updatedSub) {
+              setProfiles((prev) =>
+                prev.map((item) => (item.id === updatedSub.id ? updatedSub : item))
+              );
+            } else {
+              void loadData(true);
+            }
+          }}
           onDelete={setPendingDelete}
         />
       )}
