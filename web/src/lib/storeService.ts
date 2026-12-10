@@ -24,6 +24,7 @@ import {
   normalizeMaxTwoPhones,
   NOT_AVAILABLE_TEXT,
 } from './biodataCompleteness';
+import { sortKarmaFeedPosts } from './karmaFeedCountdown';
 import type {
   AdminRoleAssignment,
   AppKarmaConfig,
@@ -152,6 +153,11 @@ const SEED_FEED: KarmaFeedPost[] = [
     pinned: true,
     authorName: 'महेश सिंह सूर्यकांत सिंह चौहान',
     createdAt: '2026-11-20T10:00:00+05:30',
+    programId: 'sammelan-2026',
+    programTitleHi: 'क्षत्रिय राजपूत एकता सम्मेलन 2026',
+    programTitleEn: 'Kshatriya Rajput Ekta Sammelan 2026',
+    eventDateIso: '2026-12-13T08:00:00+05:30',
+    notifyEnabled: true,
   },
   {
     id: 'seed-feed-2',
@@ -612,19 +618,19 @@ export async function listKarmaFeed(): Promise<KarmaFeedPost[]> {
       async () => {
         const q = query(collection(firestore, 'karmaFeed'), orderBy('createdAt', 'desc'));
         const snap = await getDocs(q);
-        return snap.docs
-          .map((d) => mapFeedDoc(d.id, d.data() as Record<string, unknown>))
-          .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt));
+        return sortKarmaFeedPosts(
+          snap.docs.map((d) => mapFeedDoc(d.id, d.data() as Record<string, unknown>))
+        );
       },
       () =>
-        [...readLiveSnapshot<KarmaFeedPost[]>('feed:all', readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED))].sort(
-          (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt)
+        sortKarmaFeedPosts(
+          readLiveSnapshot<KarmaFeedPost[]>('feed:all', readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED))
         ),
       { persistSnapshot: true, persistentTtlMs: 15 * 60_000 }
     );
   }
   const posts = readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED);
-  return [...posts].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt.localeCompare(a.createdAt));
+  return sortKarmaFeedPosts(posts);
 }
 
 export async function createKarmaFeedPost(post: Omit<KarmaFeedPost, 'id' | 'createdAt'>): Promise<KarmaFeedPost> {

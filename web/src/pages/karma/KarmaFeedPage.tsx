@@ -1,23 +1,35 @@
 import {
   Award,
+  Bell,
+  BellRing,
   BookOpen,
   Calendar,
+  CheckCircle2,
   Clock,
+  Copy,
   GraduationCap,
   HeartHandshake,
   MapPin,
   Phone,
   Pin,
   PlusCircle,
+  Share2,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { buildKarmaPrograms, type KarmaProgramOption } from '../../data/karmaPrograms';
 import { SAMMELAN_DIRECTORY_2026 } from '../../data/sammelanDirectory2026';
+import {
+  buildFeedWhatsAppMessage,
+  buildFeedWhatsAppShareUrl,
+  formatFeedEventDate,
+  getEventCountdown,
+} from '../../lib/karmaFeedCountdown';
 import {
   createKarmaFeedPost,
   deleteKarmaFeedPost,
@@ -42,13 +54,111 @@ export function KarmaFeedPage() {
   const [postTitle, setPostTitle] = useState('');
   const [postBody, setPostBody] = useState('');
   const [postTag, setPostTag] = useState<KarmaFeedPost['tag']>('event');
+  const [selectedProgramId, setSelectedProgramId] = useState<string>('');
+  const [postEventDate, setPostEventDate] = useState<string>('');
   const [postLocation, setPostLocation] = useState('');
   const [postPinned, setPostPinned] = useState(false);
+  const [postNotifyEnabled, setPostNotifyEnabled] = useState(true);
   const [postImageFile, setPostImageFile] = useState<File | null>(null);
   const [posting, setPosting] = useState(false);
   const [feedNotice, setFeedNotice] = useState<string | null>(null);
+  const [notifiedPostIds, setNotifiedPostIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('suryapunj_feed_reminders_v1');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const canManageFeed = Boolean(isKarmaAdmin || isMasterAdmin);
+  const karmaPrograms = useMemo(() => buildKarmaPrograms(config), [config]);
+  const selectedProgram = useMemo(
+    () => karmaPrograms.find((p) => p.id === selectedProgramId) ?? null,
+    [karmaPrograms, selectedProgramId]
+  );
+  const composerEventDateIso = postEventDate ? `${postEventDate}T08:00:00+05:30` : undefined;
+  const composerCountdown = useMemo(
+    () => getEventCountdown(composerEventDateIso, nowMs),
+    [composerEventDateIso, nowMs]
+  );
+
+  const handleToggleProgram = (program: KarmaProgramOption) => {
+    if (selectedProgramId === program.id) {
+      setSelectedProgramId('');
+      setPostEventDate('');
+      setPostLocation('');
+      return;
+    }
+    setSelectedProgramId(program.id);
+    setPostLocation(lang === 'hi' ? program.venueHi : program.venueEn);
+    setPostEventDate(program.eventDateIso.slice(0, 10));
+    setPostNotifyEnabled(true);
+    if (!postTitle.trim()) {
+      setPostTitle(program.defaultCaptionHi);
+    }
+  };
+
+  const handleToggleNotify = async (post: KarmaFeedPost) => {
+    const alreadySet = notifiedPostIds.includes(post.id);
+    const next = alreadySet
+      ? notifiedPostIds.filter((id) => id !== post.id)
+      : [...notifiedPostIds, post.id];
+    setNotifiedPostIds(next);
+    try {
+      localStorage.setItem('suryapunj_feed_reminders_v1', JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    if (alreadySet) {
+      setFeedNotice(
+        lang === 'hi' ? 'कार्यक्रम रिमाइंडर बंद किया गया।' : 'Program reminder turned off.'
+      );
+      return;
+    }
+
+    const cd = getEventCountdown(post.eventDateIso, nowMs);
+    const headline = (lang === 'hi' ? post.programTitleHi : post.programTitleEn) || (lang === 'hi' ? post.titleHi : post.titleEn);
+    const cdText = cd ? (lang === 'hi' ? cd.badgeTextHi : cd.badgeTextEn) : '';
+
+    if (typeof Notification !== 'undefined') {
+      try {
+        const perm =
+          Notification.permission === 'default'
+            ? await Notification.requestPermission()
+            : Notification.permission;
+        if (perm === 'granted') {
+          new Notification(headline, {
+            body: cdText ? `${cdText} • ${post.location || ''}` : post.bodyHi,
+          });
+        }
+      } catch {
+        // Ignore Notification errors on unsupported browsers
+      }
+    }
+
+    setFeedNotice(
+      lang === 'hi'
+        ? `नोटिफिकेशन सक्रिय: "${headline}"${cdText ? ` (${cdText})` : ''} का रिमाइंडर सेट हो गया!`
+        : `Reminder set for "${headline}"${cdText ? ` (${cdText})` : ''}!`
+    );
+  };
+
+  const handleCopyReminderMessage = async (post: KarmaFeedPost) => {
+    const cd = getEventCountdown(post.eventDateIso, nowMs);
+    const msg = buildFeedWhatsAppMessage(post, cd, lang, window.location.href);
+    try {
+      await navigator.clipboard.writeText(msg);
+      setFeedNotice(
+        lang === 'hi'
+          ? 'रिमाइंडर व शेयर संदेश क्लिपबोर्ड पर कॉपी हो गया — WhatsApp ग्रुप में पेस्ट करें!'
+          : 'Reminder message copied to clipboard!'
+      );
+    } catch {
+      setFeedNotice(lang === 'hi' ? 'संदेश कॉपी नहीं हो सका।' : 'Could not copy message.');
+    }
+  };
 
   const loadFeed = useCallback(async () => {
     try {
@@ -86,11 +196,21 @@ export function KarmaFeedPage() {
         pinned: postPinned,
         imageUrl,
         authorName: user.displayName,
+        programId: postTag === 'event' && selectedProgram ? selectedProgram.id : undefined,
+        programTitleHi:
+          postTag === 'event' && selectedProgram ? selectedProgram.titleHi : undefined,
+        programTitleEn:
+          postTag === 'event' && selectedProgram ? selectedProgram.titleEn : undefined,
+        eventDateIso: postTag === 'event' ? composerEventDateIso : undefined,
+        notifyEnabled: postTag === 'event' ? postNotifyEnabled : false,
       });
       setPostTitle('');
       setPostBody('');
+      setSelectedProgramId('');
+      setPostEventDate('');
       setPostLocation('');
       setPostPinned(false);
+      setPostNotifyEnabled(true);
       setPostImageFile(null);
       setComposerOpen(false);
       setFeedNotice(
@@ -356,6 +476,99 @@ export function KarmaFeedPage() {
             </div>
           </div>
 
+          {postTag === 'event' && (
+            <div
+              data-testid="program-activity-selector"
+              className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50/70 p-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-[#0b2c5d]">
+                  कार्यक्रम चुनें (टिक करते ही स्थान व दिनांक स्वतः भरेंगे)
+                </span>
+                {composerCountdown && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-black ${
+                      composerCountdown.urgency === 'today' ||
+                      composerCountdown.urgency === 'critical'
+                        ? 'bg-red-600 text-white shadow-xs'
+                        : 'bg-amber-200 text-amber-950'
+                    }`}
+                  >
+                    <Clock className="h-3 w-3" />
+                    {composerCountdown.badgeTextHi}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-2">
+                {karmaPrograms.map((program) => {
+                  const isTicked = selectedProgramId === program.id;
+                  return (
+                    <button
+                      key={program.id}
+                      type="button"
+                      onClick={() => handleToggleProgram(program)}
+                      className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition ${
+                        isTicked
+                          ? 'border-amber-600 bg-white shadow-sm ring-2 ring-amber-400/50'
+                          : 'border-amber-200/80 bg-white/80 hover:border-amber-400'
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                          isTicked
+                            ? 'border-amber-600 bg-amber-600 text-white'
+                            : 'border-slate-300 bg-white text-transparent'
+                        }`}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-extrabold text-slate-900">
+                            {program.titleHi}
+                          </span>
+                          {program.isPrimary && (
+                            <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-extrabold text-red-800">
+                              वर्तमान सक्रिय
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[11px] font-medium text-slate-600">
+                          {program.subtitleHi}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    कार्यक्रम दिनांक (ऑटो-सेलेक्ट / संपादन योग्य)
+                  </label>
+                  <input
+                    type="date"
+                    value={postEventDate}
+                    onChange={(e) => setPostEventDate(e.target.value)}
+                    className="min-h-11 w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
+                  />
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 self-end rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={postNotifyEnabled}
+                    onChange={(e) => setPostNotifyEnabled(e.target.checked)}
+                    className="h-4 w-4 accent-amber-600"
+                  />
+                  <BellRing className="h-4 w-4 text-amber-700" />
+                  <span>काउंटडाउन व नोटिफाई बटन दिखाएँ</span>
+                </label>
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
               <Upload className="h-4 w-4" />
@@ -398,85 +611,181 @@ export function KarmaFeedPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {posts.map((post) => (
-            <article
-              key={post.id}
-              className="overflow-hidden rounded-3xl border border-amber-200 bg-white shadow-sm transition hover:shadow-md"
-            >
-              <div className="flex items-center justify-between gap-2 border-b border-amber-100/80 px-4 py-3">
-                <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
-                    {t.feed.tags[post.tag]}
-                  </span>
-                  {post.pinned && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-800">
-                      <Pin className="h-2.5 w-2.5" />
-                      {t.feed.pinned}
+          {posts.map((post) => {
+            const countdown = getEventCountdown(post.eventDateIso, nowMs);
+            const programHeadline =
+              (lang === 'hi' ? post.programTitleHi : post.programTitleEn) ||
+              (post.tag === 'event' ? (lang === 'hi' ? post.titleHi : post.titleEn) : '');
+            const postCaption = lang === 'hi' ? post.titleHi : post.titleEn;
+            const postDescription = lang === 'hi' ? post.bodyHi : post.bodyEn;
+            const isReminded = notifiedPostIds.includes(post.id);
+            const shareUrl = buildFeedWhatsAppShareUrl(
+              post,
+              countdown,
+              lang,
+              typeof window !== 'undefined' ? window.location.href : 'https://suryapunj.org/karma/feed'
+            );
+
+            return (
+              <article
+                key={post.id}
+                className="overflow-hidden rounded-3xl border border-amber-200 bg-white shadow-sm transition hover:shadow-md"
+              >
+                {/* 1. TOP: Program Headline + Highlighted Countdown + Event Date */}
+                <div className="border-b border-amber-100 bg-gradient-to-r from-amber-50/90 via-white to-orange-50/70 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                        {t.feed.tags[post.tag]}
+                      </span>
+                      {post.pinned && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-800">
+                          <Pin className="h-2.5 w-2.5" />
+                          {t.feed.pinned}
+                        </span>
+                      )}
+                      {countdown && (
+                        <span
+                          data-testid={`countdown-badge-${post.id}`}
+                          className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-[11px] font-black shadow-xs ${
+                            countdown.urgency === 'today' || countdown.urgency === 'critical'
+                              ? 'bg-red-600 text-white ring-2 ring-amber-300'
+                              : countdown.urgency === 'upcoming'
+                                ? 'bg-amber-500 text-red-950'
+                                : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          <Clock className="h-3 w-3" />
+                          <span>{lang === 'hi' ? countdown.badgeTextHi : countdown.badgeTextEn}</span>
+                        </span>
+                      )}
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                      <Calendar className="h-3 w-3" />
+                      {post.eventDateIso
+                        ? formatFeedEventDate(post.eventDateIso, lang)
+                        : new Date(post.createdAt).toLocaleDateString(
+                            lang === 'hi' ? 'hi-IN' : 'en-IN',
+                            { day: 'numeric', month: 'short', year: 'numeric' }
+                          )}
                     </span>
+                  </div>
+
+                  {programHeadline && (
+                    <h4 className="mt-2 text-base font-black leading-snug text-[#0b2c5d] sm:text-lg">
+                      {programHeadline}
+                    </h4>
                   )}
                 </div>
-                <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                  <Clock className="h-3 w-3" />
-                  {new Date(post.createdAt).toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', {
-                    day: 'numeric',
-                    month: 'short',
-                    year: 'numeric',
-                  })}
-                </span>
-              </div>
 
-              <div className="p-4">
-                <h4 className="text-base font-extrabold leading-snug text-slate-900">
-                  {lang === 'hi' ? post.titleHi : post.titleEn}
-                </h4>
-                <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-600">
-                  {lang === 'hi' ? post.bodyHi : post.bodyEn}
-                </p>
-
-                {post.location && (
-                  <p className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-amber-800">
-                    <MapPin className="h-3.5 w-3.5" />
-                    {post.location}
-                  </p>
-                )}
-
+                {/* 2. MIDDLE: Post Visual / Image */}
                 {post.imageUrl && (
-                  <div className="mt-3 overflow-hidden rounded-2xl border border-amber-100 bg-amber-50/40">
-                    <img
-                      src={post.imageUrl}
-                      alt={lang === 'hi' ? post.titleHi : post.titleEn}
-                      className="max-h-96 w-full object-contain"
-                      loading="lazy"
-                    />
+                  <div className="border-b border-amber-100 bg-amber-50/40 p-3">
+                    <div className="overflow-hidden rounded-2xl border border-amber-100 bg-white">
+                      <img
+                        src={post.imageUrl}
+                        alt={postCaption}
+                        className="max-h-96 w-full object-contain"
+                        loading="lazy"
+                      />
+                    </div>
                   </div>
                 )}
 
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-500">
-                  <span>{post.authorName}</span>
-                  {canManageFeed && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleTogglePin(post)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
-                      >
-                        <Pin className="h-3 w-3" />
-                        <span>{post.pinned ? 'अनपिन' : 'पिन'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeletePost(post)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-800 hover:bg-red-600 hover:text-white"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        <span>डिलीट</span>
-                      </button>
-                    </div>
+                {/* 3. BOTTOM: Caption, Description, Venue, Notify & WhatsApp Share */}
+                <div className="p-4">
+                  {(!programHeadline || postCaption !== programHeadline) && (
+                    <h5 className="text-sm font-extrabold leading-snug text-slate-900 sm:text-base">
+                      {postCaption}
+                    </h5>
                   )}
+                  <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-700">
+                    {postDescription}
+                  </p>
+
+                  {post.location && (
+                    <p className="mt-2.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-800">
+                      <MapPin className="h-3.5 w-3.5 shrink-0" />
+                      <span>{post.location}</span>
+                    </p>
+                  )}
+
+                  {/* Notify & WhatsApp Share Bar */}
+                  <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-amber-100 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleNotify(post)}
+                      className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                        isReminded
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                          : 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                      }`}
+                    >
+                      {isReminded ? (
+                        <BellRing className="h-3.5 w-3.5 text-emerald-700" />
+                      ) : (
+                        <Bell className="h-3.5 w-3.5 text-amber-700" />
+                      )}
+                      <span>
+                        {isReminded
+                          ? lang === 'hi'
+                            ? 'नोटिफाई सेट है ✓'
+                            : 'Reminder Set ✓'
+                          : lang === 'hi'
+                            ? 'मुझे नोटिफाई करें'
+                            : 'Notify Me'}
+                      </span>
+                    </button>
+
+                    <a
+                      href={shareUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#16a34a] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#15803d]"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                      <span>{lang === 'hi' ? 'WhatsApp पर शेयर करें' : 'Share on WhatsApp'}</span>
+                    </a>
+
+                    {canManageFeed && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyReminderMessage(post)}
+                        className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>{lang === 'hi' ? 'संदेश कॉपी' : 'Copy Alert'}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-500">
+                    <span>{post.authorName}</span>
+                    {canManageFeed && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleTogglePin(post)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                        >
+                          <Pin className="h-3 w-3" />
+                          <span>{post.pinned ? 'अनपिन' : 'पिन'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeletePost(post)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-800 hover:bg-red-600 hover:text-white"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          <span>डिलीट</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

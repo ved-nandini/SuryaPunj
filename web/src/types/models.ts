@@ -64,6 +64,11 @@ export interface KarmaFeedPost {
   pinned?: boolean;
   authorName: string;
   createdAt: string;
+  programId?: string;
+  programTitleHi?: string;
+  programTitleEn?: string;
+  eventDateIso?: string;
+  notifyEnabled?: boolean;
 }
 
 export interface KarmaVideo {
