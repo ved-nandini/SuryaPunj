@@ -30,13 +30,13 @@ import { useLanguage } from '../../context/LanguageContext';
 import {
   buildRecycledAdminNote,
   computeBiodataCompleteness,
-  extractAdminSheetSerial,
   formatCandidateDisplayName,
   formatFatherDisplayName,
   isFieldMissingValue,
   markSeedIdDeleted,
-  matchesBilingualSearch,
+  matchesDirectorySearchMode,
   parseRecycledAdminNote,
+  type DirectorySearchMode,
 } from '../../lib/biodataCompleteness';
 import { resolveDirectoryPhotoUrl } from '../../data/sammelanDirectory2026';
 import {
@@ -78,6 +78,7 @@ export function KarmaDirectoryPage() {
 
   // Directory filters, sort/shuffle & progressive reveal
   const [search, setSearch] = useState('');
+  const [searchMode, setSearchMode] = useState<DirectorySearchMode>('all');
   const [genderFilter, setGenderFilter] = useState<'all' | 'groom' | 'bride'>('all');
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'pending' | 'approved' | 'complete' | 'incomplete' | 'duplicate' | 'recycle_bin'
@@ -354,17 +355,7 @@ export function KarmaDirectoryPage() {
       if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
       if (photoPendingOnly && m.photoUrl) return false;
       if (!search.trim()) return true;
-      const adminSno = canManageDirectory ? extractAdminSheetSerial(p) : '';
-      return matchesBilingualSearch(
-        [
-          m.candidateName,
-          formatCandidateDisplayName(m.candidateName),
-          m.contactPhone,
-          adminSno,
-          canManageDirectory ? m.serialNo : '',
-        ],
-        search
-      );
+      return matchesDirectorySearchMode(p, search, searchMode, canManageDirectory);
     });
     return sortDirectorySubmissions(matching, effectiveSortMode, shuffleRankMap);
   }, [
@@ -375,6 +366,7 @@ export function KarmaDirectoryPage() {
     genderFilter,
     photoPendingOnly,
     search,
+    searchMode,
     effectiveSortMode,
     shuffleRankMap,
     duplicateMap,
@@ -617,10 +609,18 @@ export function KarmaDirectoryPage() {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={
                   lang === 'hi'
-                    ? canManageDirectory
-                      ? 'नाम (हिंदी/English), मोबाइल नं. या सीट क्र. (जैसे 148) से खोजें...'
-                      : 'युवक/युवती का नाम (हिंदी/English) या मोबाइल नं. से खोजें...'
-                    : 'Search by candidate name or mobile...'
+                    ? searchMode === 'card_no'
+                      ? 'कार्ड नंबर लिखें (जैसे 2665, 5962 या JSPMAT2665)...'
+                      : searchMode === 'serial_no'
+                        ? 'कार्ड क्रमांक लिखें (जैसे 01, 02, 108)...'
+                        : searchMode === 'name'
+                          ? 'युवक / युवती या पिता का नाम (हिंदी/English) लिखें...'
+                          : 'नाम, कार्ड नं. (2665 / JSPMAT2665), क्रमांक (01) या मोबाइल से खोजें...'
+                    : searchMode === 'card_no'
+                      ? 'Search by card no. (e.g. 2665, JSPMAT2665)...'
+                      : searchMode === 'serial_no'
+                        ? 'Search by serial no. (e.g. 01, 108)...'
+                        : 'Search by name, card no. (2665), or mobile...'
                 }
                 className="min-h-11 w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-amber-600"
               />
@@ -659,6 +659,32 @@ export function KarmaDirectoryPage() {
               <Shuffle className="h-3.5 w-3.5 text-amber-700" />
               <span className="hidden sm:inline">{lang === 'hi' ? 'शफल' : 'Shuffle'}</span>
             </button>
+          </div>
+
+          {/* Search Mode Tabs: All | By Name | By Card No. (JSP-MAT) | By Serial No. */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ['all', lang === 'hi' ? 'सभी (नाम व नंबर)' : 'All'],
+                ['name', lang === 'hi' ? 'नाम से' : 'By Name'],
+                ['card_no', lang === 'hi' ? 'कार्ड नंबर (JSP-MAT)' : 'Card No.'],
+                ['serial_no', lang === 'hi' ? 'कार्ड क्रमांक' : 'Serial No.'],
+              ] as const
+            ).map(([mVal, mLabel]) => (
+              <button
+                key={mVal}
+                type="button"
+                data-testid={`search-mode-tab-${mVal}`}
+                onClick={() => setSearchMode(mVal)}
+                className={`h-7 rounded-lg border px-2.5 text-[11px] font-extrabold transition ${
+                  searchMode === mVal
+                    ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white shadow-2xs'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-amber-50'
+                }`}
+              >
+                {mLabel}
+              </button>
+            ))}
           </div>
 
           {filterMenuOpen && (

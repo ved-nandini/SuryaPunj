@@ -5,6 +5,7 @@ import {
   formatFatherDisplayName,
   isSameMatrimonialIdentity,
   matchesBilingualSearch,
+  matchesDirectorySearchMode,
   NOT_AVAILABLE_TEXT,
 } from '../src/lib/biodataCompleteness.ts';
 import { SAMMELAN_DIRECTORY_2026 } from '../src/data/sammelanDirectory2026.ts';
@@ -147,5 +148,36 @@ describe('Directory dataset & smart deduplication', () => {
       ),
       false
     );
+  });
+});
+
+describe('Directory search modes (name, card_no, serial_no, all)', () => {
+  const sample = {
+    refCode: 'JSP-MAT-2665',
+    matrimonial: {
+      serialNo: '01',
+      candidateName: 'कुमारी पूर्वा गौतम',
+      fatherName: 'श्री प्रमोद सिंह गौतम',
+      contactPhone: '9422805257',
+      about: 'शीट क्रमांक (S.NO): 37',
+      cityState: 'नागपुर, महाराष्ट्र',
+    },
+  };
+
+  it('matches card number with or without hyphens (2665, JSP-MAT-2665, JSPMAT2665)', () => {
+    assert.equal(matchesDirectorySearchMode(sample, '2665', 'all'), true);
+    assert.equal(matchesDirectorySearchMode(sample, '2665', 'card_no'), true);
+    assert.equal(matchesDirectorySearchMode(sample, 'JSPMAT2665', 'card_no'), true);
+    assert.equal(matchesDirectorySearchMode(sample, 'JSP-MAT-2665', 'card_no'), true);
+    assert.equal(matchesDirectorySearchMode(sample, '5962, 2665', 'card_no'), true);
+    assert.equal(matchesDirectorySearchMode(sample, '5962', 'card_no'), false);
+  });
+
+  it('matches serial numbers (01, 1, 37) and names cleanly', () => {
+    assert.equal(matchesDirectorySearchMode(sample, '01', 'serial_no'), true);
+    assert.equal(matchesDirectorySearchMode(sample, '1', 'serial_no'), true);
+    assert.equal(matchesDirectorySearchMode(sample, '37', 'serial_no', true), true);
+    assert.equal(matchesDirectorySearchMode(sample, 'पूर्वा', 'name'), true);
+    assert.equal(matchesDirectorySearchMode(sample, '2665', 'name'), false);
   });
 });

@@ -47,8 +47,9 @@ import {
   formatCandidateDisplayName,
   formatFatherDisplayName,
   isFieldMissingValue,
-  matchesBilingualSearch,
+  matchesDirectorySearchMode,
   normalizeMaxTwoPhones,
+  type DirectorySearchMode,
 } from '../lib/biodataCompleteness';
 import {
   matchesBookletRegionFilter,
@@ -638,6 +639,7 @@ export function BookletExportModal({
     }
   });
   const [checklistSearch, setChecklistSearch] = useState('');
+  const [checklistSearchMode, setChecklistSearchMode] = useState<DirectorySearchMode>('all');
   const [fields, setFields] = useState<BookletFieldConfig>(() => {
     try {
       const raw = localStorage.getItem(FIELD_CONFIG_STORAGE_KEY);
@@ -804,31 +806,10 @@ export function BookletExportModal({
     });
     const q = checklistSearch.trim();
     if (!q) return statusFiltered;
-    const tokens = q
-      .split(/[,\s]+/)
-      .map((t) => t.trim())
-      .filter(Boolean);
-    const allNumeric = tokens.length > 0 && tokens.every((t) => /^\d+$/.test(t));
-
-    return statusFiltered.filter((p) => {
-      const m = p.matrimonial;
-      if (!m) return false;
-      const sno = extractSheetSerial(p);
-      const aboutSnoMatch = m.about?.match(/(\d+)/)?.[1];
-      if (allNumeric) {
-        return tokens.some(
-          (tok) =>
-            sno === tok ||
-            sno.replace(/^0+/, '') === tok.replace(/^0+/, '') ||
-            aboutSnoMatch === tok
-        );
-      }
-      return matchesBilingualSearch(
-        [m.candidateName, m.fatherName, sno, p.refCode, m.cityState],
-        q
-      );
-    });
-  }, [scopedProfiles, checklistStatusFilter, checklistSearch]);
+    return statusFiltered.filter((p) =>
+      matchesDirectorySearchMode(p, q, checklistSearchMode, true)
+    );
+  }, [scopedProfiles, checklistStatusFilter, checklistSearch, checklistSearchMode]);
 
   const moveCardOrder = (id: string, direction: 'up' | 'down') => {
     const visibleIdx = checklistFilteredProfiles.findIndex((p) => p.id === id);
@@ -1504,12 +1485,44 @@ export function BookletExportModal({
                 ))}
               </div>
 
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    ['all', 'सभी'],
+                    ['name', 'नाम'],
+                    ['card_no', 'कार्ड नं. (JSP-MAT)'],
+                    ['serial_no', 'क्रमांक'],
+                  ] as const
+                ).map(([mVal, mLabel]) => (
+                  <button
+                    key={mVal}
+                    type="button"
+                    onClick={() => setChecklistSearchMode(mVal)}
+                    className={`rounded-md border px-1.5 py-0.5 text-[9.5px] font-extrabold transition ${
+                      checklistSearchMode === mVal
+                        ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-amber-50'
+                    }`}
+                  >
+                    {mLabel}
+                  </button>
+                ))}
+              </div>
+
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                 <input
                   value={checklistSearch}
                   onChange={(e) => setChecklistSearch(e.target.value)}
-                  placeholder="क्रमांक (108, 109, 111) या नाम से खोजें..."
+                  placeholder={
+                    checklistSearchMode === 'card_no'
+                      ? 'कार्ड नं. (JSPMAT2665, 2665, 5962)...'
+                      : checklistSearchMode === 'serial_no'
+                        ? 'क्रमांक (01, 108, 109)...'
+                        : checklistSearchMode === 'name'
+                          ? 'नाम से खोजें...'
+                          : 'कार्ड नं. (JSPMAT2665), क्रमांक (108) या नाम...'
+                  }
                   className="h-8 w-full rounded-xl border border-slate-300 bg-white pl-8 pr-7 text-[11px] font-semibold outline-none focus:border-amber-600"
                 />
                 {checklistSearch && (

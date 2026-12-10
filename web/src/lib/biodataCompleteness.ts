@@ -376,3 +376,79 @@ export function doesWordMatchBilingualQuery(word: string, rawQuery: string): boo
     return false;
   });
 }
+
+export type DirectorySearchMode = 'all' | 'name' | 'card_no' | 'serial_no';
+
+export function normalizeCardCode(value?: string): string {
+  return (value || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+}
+
+export function matchesDirectorySearchMode(
+  submission: {
+    refCode?: string;
+    matrimonial?: {
+      candidateName?: string;
+      fatherName?: string;
+      contactPhone?: string;
+      serialNo?: string;
+      about?: string;
+      cityState?: string;
+    };
+  },
+  rawQuery: string,
+  mode: DirectorySearchMode = 'all',
+  includeAdminSerials = true
+): boolean {
+  const q = rawQuery.trim();
+  if (!q) return true;
+  const m = submission.matrimonial;
+  if (!m) return false;
+
+  const tokens = q
+    .split(/[,\s]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const normRef = normalizeCardCode(submission.refCode);
+  const cardNoMatch = tokens.some((tok) => {
+    const normTok = normalizeCardCode(tok);
+    return normTok.length > 0 && normRef.includes(normTok);
+  });
+
+  const matSno = (m.serialNo || '').trim();
+  const adminSno = includeAdminSerials ? extractAdminSheetSerial(submission) : '';
+  const serialCandidates = [matSno, adminSno]
+    .filter(Boolean)
+    .map((s) => s.replace(/^0+/, '') || '0');
+  const serialMatch = tokens.some((tok) => {
+    const cleanTok = tok.replace(/^#/, '').trim();
+    if (!cleanTok) return false;
+    const strippedTok = cleanTok.replace(/^0+/, '') || '0';
+    return serialCandidates.some((sc) => sc === strippedTok);
+  });
+
+  if (mode === 'card_no') return cardNoMatch;
+  if (mode === 'serial_no') return serialMatch;
+  if (mode === 'name') {
+    return matchesBilingualSearch(
+      [m.candidateName, formatCandidateDisplayName(m.candidateName || ''), m.fatherName],
+      q
+    );
+  }
+
+  // 'all' mode: matches name, father, phone, card number (JSP-MAT-2665 / JSPMAT2665 / 2665), or serial number
+  if (cardNoMatch || serialMatch) return true;
+  return matchesBilingualSearch(
+    [
+      m.candidateName,
+      formatCandidateDisplayName(m.candidateName || ''),
+      m.fatherName,
+      m.contactPhone,
+      submission.refCode,
+      includeAdminSerials ? adminSno : '',
+      m.serialNo,
+      m.cityState,
+    ],
+    q
+  );
+}
