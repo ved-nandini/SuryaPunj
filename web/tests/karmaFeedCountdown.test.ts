@@ -9,6 +9,7 @@ import {
   decodeLegacyFeedBody,
   encodeLegacyFeedBody,
   getEventCountdown,
+  getSocialVideoEmbed,
   MAX_FEED_PHOTOS,
   partitionKarmaFeedByFormat,
   sortKarmaFeedPosts,
@@ -215,5 +216,19 @@ describe('karmaFeedCountdown', () => {
     assert.equal(meta?.ar, '4:5');
     assert.equal(meta?.pid, 'sammelan-2026');
     assert.equal(meta?.ed, eventIso);
+  });
+
+  it('parses YouTube, Facebook, and Instagram video/reel links into embed previews', () => {
+    const ytShorts = getSocialVideoEmbed('https://www.youtube.com/shorts/abc123XYZ');
+    assert.equal(ytShorts?.platform, 'youtube');
+    assert.equal(ytShorts?.embedUrl, 'https://www.youtube.com/embed/abc123XYZ');
+
+    const fbReel = getSocialVideoEmbed('https://www.facebook.com/reel/987654321');
+    assert.equal(fbReel?.platform, 'facebook');
+    assert.ok(fbReel?.embedUrl?.includes('facebook.com/plugins/video.php?href='));
+
+    const igReel = getSocialVideoEmbed('https://www.instagram.com/reel/C9xYz123/?igsh=abc');
+    assert.equal(igReel?.platform, 'instagram');
+    assert.equal(igReel?.embedUrl, 'https://www.instagram.com/reel/C9xYz123/embed/');
   });
 });

@@ -305,20 +305,89 @@ export function partitionKarmaFeedByFormat(
   };
 }
 
+export type SocialVideoPlatform = 'youtube' | 'facebook' | 'instagram' | 'direct';
+
+export interface SocialVideoEmbed {
+  platform: SocialVideoPlatform;
+  label: string;
+  embedUrl: string | null;
+  originalUrl: string;
+}
+
 export function getYoutubeEmbedUrl(rawUrl: string): string | null {
   try {
-    const u = new URL(rawUrl);
-    if (u.hostname.includes('youtu.be')) {
-      return `https://www.youtube.com/embed/${u.pathname.slice(1)}`;
+    const u = new URL(rawUrl.trim());
+    const host = u.hostname.toLowerCase();
+    if (host.includes('youtu.be')) {
+      const id = u.pathname.replace(/^\/+/, '').split('/')[0];
+      return id ? `https://www.youtube.com/embed/${id}` : null;
     }
+    if (!host.includes('youtube.com')) return null;
     const v = u.searchParams.get('v');
     if (v) return `https://www.youtube.com/embed/${v}`;
-    if (u.pathname.includes('/embed/')) return rawUrl;
+    if (u.pathname.includes('/embed/')) return rawUrl.trim();
     if (u.pathname.includes('/shorts/')) {
       const id = u.pathname.split('/shorts/')[1]?.split('/')[0];
       if (id) return `https://www.youtube.com/embed/${id}`;
     }
     return null;
+  } catch {
+    return null;
+  }
+}
+
+export function getSocialVideoEmbed(rawUrl?: string): SocialVideoEmbed | null {
+  if (!rawUrl || !rawUrl.trim()) return null;
+  const trimmed = rawUrl.trim();
+  try {
+    const u = new URL(trimmed);
+    const host = u.hostname.toLowerCase();
+
+    const yt = getYoutubeEmbedUrl(trimmed);
+    if (yt) {
+      return {
+        platform: 'youtube',
+        label: 'YouTube',
+        embedUrl: yt,
+        originalUrl: trimmed,
+      };
+    }
+
+    if (host.includes('facebook.com') || host.includes('fb.watch') || host.includes('fb.com')) {
+      return {
+        platform: 'facebook',
+        label: 'Facebook',
+        embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(trimmed)}&show_text=false&width=360`,
+        originalUrl: trimmed,
+      };
+    }
+
+    if (host.includes('instagram.com') || host.includes('instagr.am')) {
+      const match = u.pathname.match(/\/(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+      if (match) {
+        const type = match[1].toLowerCase() === 'reels' ? 'reel' : match[1].toLowerCase();
+        const shortcode = match[2];
+        return {
+          platform: 'instagram',
+          label: 'Instagram',
+          embedUrl: `https://www.instagram.com/${type}/${shortcode}/embed/`,
+          originalUrl: trimmed,
+        };
+      }
+      return {
+        platform: 'instagram',
+        label: 'Instagram',
+        embedUrl: null,
+        originalUrl: trimmed,
+      };
+    }
+
+    return {
+      platform: 'direct',
+      label: 'Video',
+      embedUrl: null,
+      originalUrl: trimmed,
+    };
   } catch {
     return null;
   }

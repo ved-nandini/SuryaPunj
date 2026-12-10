@@ -38,7 +38,7 @@ import {
   clampFeedImages,
   formatFeedEventDate,
   getEventCountdown,
-  getYoutubeEmbedUrl,
+  getSocialVideoEmbed,
   MAX_FEED_PHOTOS,
   partitionKarmaFeedByFormat,
   sortKarmaFeedPosts,
@@ -66,7 +66,6 @@ export function KarmaFeedPage() {
 
   // Inline 100% Hindi Feed Post Composer (Master Admin / Admin)
   const [composerOpen, setComposerOpen] = useState(false);
-  const [postTitle, setPostTitle] = useState('');
   const [postBody, setPostBody] = useState('');
   const [postTag, setPostTag] = useState<KarmaFeedPost['tag']>('event');
   const [selectedProgramId, setSelectedProgramId] = useState<string>('');
@@ -77,10 +76,9 @@ export function KarmaFeedPage() {
   const [postFormat, setPostFormat] = useState<'post' | 'story' | 'reel'>('post');
   const [postAspectRatio, setPostAspectRatio] = useState<'1:1' | '4:5'>('4:5');
   const [postImageFiles, setPostImageFiles] = useState<File[]>([]);
-  const [postVideoSourceType, setPostVideoSourceType] = useState<'youtube' | 'upload'>('youtube');
   const [postVideoUrl, setPostVideoUrl] = useState('');
-  const [postVideoFile, setPostVideoFile] = useState<File | null>(null);
   const [activeStoryIndex, setActiveStoryIndex] = useState<number | null>(null);
+  const [expandedPostIds, setExpandedPostIds] = useState<string[]>([]);
   const [openSharePostId, setOpenSharePostId] = useState<string | null>(null);
   const [copiedLinkPostId, setCopiedLinkPostId] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
@@ -118,9 +116,6 @@ export function KarmaFeedPage() {
     setPostLocation(lang === 'hi' ? program.venueHi : program.venueEn);
     setPostEventDate(program.eventDateIso.slice(0, 10));
     setPostNotifyEnabled(true);
-    if (!postTitle.trim()) {
-      setPostTitle(program.defaultCaptionHi);
-    }
   };
 
   const handleToggleNotify = async (post: KarmaFeedPost) => {
@@ -283,21 +278,19 @@ export function KarmaFeedPage() {
       setFeedError(lang === 'hi' ? 'कृपया पहले लॉगिन करें।' : 'Please sign in first.');
       return;
     }
-    if (!postTitle.trim() || !postBody.trim()) {
+    if (!postBody.trim()) {
       setFeedError(
-        lang === 'hi' ? 'कृपया शीर्षक और विवरण दोनों भरें।' : 'Please fill both title and description.'
+        lang === 'hi' ? 'कृपया पोस्ट का कैप्शन लिखें।' : 'Please enter a post caption.'
       );
       return;
     }
-    if (postFormat === 'reel') {
-      if (postVideoSourceType === 'youtube' && !postVideoUrl.trim()) {
-        setFeedError(lang === 'hi' ? 'कृपया रील वीडियो का लिंक दर्ज करें।' : 'Please enter a Reel video URL.');
-        return;
-      }
-      if (postVideoSourceType === 'upload' && !postVideoFile) {
-        setFeedError(lang === 'hi' ? 'कृपया रील वीडियो फ़ाइल चुनें।' : 'Please choose a Reel video file.');
-        return;
-      }
+    if (postFormat === 'reel' && !postVideoUrl.trim()) {
+      setFeedError(
+        lang === 'hi'
+          ? 'कृपया YouTube, Facebook या Instagram वीडियो लिंक दर्ज करें।'
+          : 'Please enter a YouTube, Facebook, or Instagram video link.'
+      );
+      return;
     }
     setPosting(true);
     setFeedNotice(null);
@@ -312,23 +305,18 @@ export function KarmaFeedPage() {
         );
       }
 
-      let finalVideoUrl: string | undefined;
-      if (postFormat === 'reel') {
-        if (postVideoSourceType === 'upload' && postVideoFile) {
-          finalVideoUrl = await fileToUploadUrl(
-            postVideoFile,
-            `karma/feed/reels/${Date.now()}_${postVideoFile.name}`
-          );
-        } else if (postVideoUrl.trim()) {
-          finalVideoUrl = postVideoUrl.trim();
-        }
-      }
+      const finalVideoUrl =
+        postFormat === 'reel' && postVideoUrl.trim() ? postVideoUrl.trim() : undefined;
 
-      const cleanTitle = postTitle.trim();
       const cleanBody = postBody.trim();
+      const firstLine = cleanBody.split('\n').find((l) => l.trim())?.trim() || cleanBody;
+      const derivedTitle = (
+        postTag === 'event' && selectedProgram ? selectedProgram.titleHi : firstLine
+      ).slice(0, 120);
+
       const createdPost = await createKarmaFeedPost({
-        titleHi: cleanTitle,
-        titleEn: cleanTitle,
+        titleHi: derivedTitle,
+        titleEn: derivedTitle,
         bodyHi: cleanBody,
         bodyEn: cleanBody,
         tag: postTag,
@@ -339,7 +327,7 @@ export function KarmaFeedPage() {
         postFormat,
         aspectRatio: postFormat === 'reel' ? '9:16' : postAspectRatio,
         videoUrl: finalVideoUrl,
-        videoSourceType: postFormat === 'reel' ? postVideoSourceType : undefined,
+        videoSourceType: postFormat === 'reel' ? 'youtube' : undefined,
         authorName: user.displayName,
         programId: postTag === 'event' && selectedProgram ? selectedProgram.id : undefined,
         programTitleHi:
@@ -355,7 +343,6 @@ export function KarmaFeedPage() {
       );
 
       const publishedFormat = postFormat;
-      setPostTitle('');
       setPostBody('');
       setSelectedProgramId('');
       setPostEventDate('');
@@ -366,7 +353,6 @@ export function KarmaFeedPage() {
       setPostAspectRatio('4:5');
       setPostImageFiles([]);
       setPostVideoUrl('');
-      setPostVideoFile(null);
       setComposerOpen(false);
       setFeedNotice(
         lang === 'hi'
@@ -604,24 +590,13 @@ export function KarmaFeedPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">शीर्षक *</label>
-            <input
-              required
-              value={postTitle}
-              onChange={(e) => setPostTitle(e.target.value)}
-              placeholder="पोस्ट का शीर्षक हिंदी में लिखें..."
-              className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">विवरण *</label>
+            <label className="mb-1 block text-xs font-bold text-slate-700">कैप्शन *</label>
             <textarea
               required
               rows={3}
               value={postBody}
               onChange={(e) => setPostBody(e.target.value)}
-              placeholder="पोस्ट का पूरा विवरण हिंदी में लिखें..."
+              placeholder="पोस्ट का कैप्शन और विवरण हिंदी में लिखें..."
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
             />
           </div>
@@ -856,52 +831,37 @@ export function KarmaFeedPage() {
               </div>
             ) : (
               <div className="space-y-2.5">
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPostVideoSourceType('youtube')}
-                    className={`rounded-xl border py-2 text-xs font-bold ${
-                      postVideoSourceType === 'youtube'
-                        ? 'border-amber-600 bg-amber-50 text-amber-950'
-                        : 'border-slate-200 bg-white text-slate-600'
-                    }`}
-                  >
-                    YouTube Shorts / लिंक
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPostVideoSourceType('upload')}
-                    className={`rounded-xl border py-2 text-xs font-bold ${
-                      postVideoSourceType === 'upload'
-                        ? 'border-amber-600 bg-amber-50 text-amber-950'
-                        : 'border-slate-200 bg-white text-slate-600'
-                    }`}
-                  >
-                    डिवाइस से रील अपलोड
-                  </button>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                  <span>सोशल वीडियो लिंक (YouTube / Facebook / Instagram):</span>
+                  <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] text-red-800">YouTube</span>
+                  <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] text-blue-800">Facebook</span>
+                  <span className="rounded-full bg-pink-100 px-2 py-0.5 text-[10px] text-pink-800">Instagram</span>
                 </div>
 
-                {postVideoSourceType === 'youtube' ? (
-                  <input
-                    type="url"
-                    required={postFormat === 'reel'}
-                    value={postVideoUrl}
-                    onChange={(e) => setPostVideoUrl(e.target.value)}
-                    placeholder="https://www.youtube.com/shorts/... या MP4 लिंक"
-                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
-                  />
-                ) : (
-                  <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/70 px-3 py-2 text-xs font-bold text-amber-900">
-                    <Upload className="h-4 w-4" />
-                    <span>{postVideoFile ? postVideoFile.name : 'रील वीडियो (MP4/MOV 9:16) चुनें'}</span>
-                    <input
-                      type="file"
-                      accept="video/*"
-                      className="hidden"
-                      onChange={(e) => setPostVideoFile(e.target.files?.[0] || null)}
-                    />
-                  </label>
-                )}
+                <input
+                  type="url"
+                  required={postFormat === 'reel'}
+                  value={postVideoUrl}
+                  onChange={(e) => setPostVideoUrl(e.target.value)}
+                  placeholder="https://youtube.com/shorts/... या Facebook / Instagram Reel लिंक पेस्ट करें"
+                  className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
+                />
+
+                {(() => {
+                  const preview = getSocialVideoEmbed(postVideoUrl);
+                  if (!preview || !preview.embedUrl) return null;
+                  return (
+                    <div className="mx-auto aspect-[9/16] w-full max-w-[220px] overflow-hidden rounded-2xl border border-amber-300 bg-black shadow-sm">
+                      <iframe
+                        src={preview.embedUrl}
+                        title="Video Preview"
+                        className="h-full w-full"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                      />
+                    </div>
+                  );
+                })()}
 
                 <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
                   <input
@@ -1132,16 +1092,23 @@ export function KarmaFeedPage() {
           {feedPosts.map((post) => {
             const countdown = getEventCountdown(post.eventDateIso, nowMs);
             const mediaUrls = clampFeedImages(post.imageUrls, post.imageUrl);
-            const ytEmbed =
-              post.postFormat === 'reel' && post.videoUrl && post.videoSourceType !== 'upload'
-                ? getYoutubeEmbedUrl(post.videoUrl)
+            const socialVideo =
+              post.postFormat === 'reel' && post.videoUrl
+                ? getSocialVideoEmbed(post.videoUrl)
                 : null;
+            const hasVisualMedia = Boolean((post.postFormat === 'reel' && post.videoUrl) || mediaUrls.length > 0);
+            const isExpanded = expandedPostIds.includes(post.id);
             const aspectClass = post.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[4/5]';
             const programHeadline =
               (lang === 'hi' ? post.programTitleHi : post.programTitleEn) ||
               (post.tag === 'event' ? (lang === 'hi' ? post.titleHi : post.titleEn) : '');
             const postCaption = lang === 'hi' ? post.titleHi : post.titleEn;
             const postDescription = lang === 'hi' ? post.bodyHi : post.bodyEn;
+            const showSeparateCaptionHeading =
+              Boolean(postCaption) &&
+              postCaption !== programHeadline &&
+              !postDescription.startsWith(postCaption);
+            const isLongCaption = postDescription.length > 260;
             const isReminded = notifiedPostIds.includes(post.id);
             const shareLinks = buildSocialShareLinks(post, countdown, lang, shareOrigin);
             const isHighlighted = sharedPostId === post.id;
@@ -1204,94 +1171,137 @@ export function KarmaFeedPage() {
                   )}
                 </div>
 
-                {/* 2. MIDDLE: Post Visual — Reel (9:16), Multi-Photo Left-to-Right Scroll (1-8), or Single Photo (1:1 / 4:5) */}
-                {post.postFormat === 'reel' && post.videoUrl ? (
-                  <div className="border-b border-amber-100 bg-slate-950 p-3">
-                    <div className="mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-2xl border border-amber-400/50 bg-black shadow-lg">
-                      {ytEmbed ? (
-                        <iframe
-                          src={ytEmbed}
-                          title={postCaption}
-                          className="h-full w-full"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          allowFullScreen
+                {/* 2. COMPACT BODY: Left = Photo/Carousel/Video, Right = Caption + Venue + Share Buttons */}
+                <div
+                  className={
+                    hasVisualMedia
+                      ? 'grid grid-cols-1 md:grid-cols-[minmax(250px,350px)_1fr] md:items-stretch'
+                      : ''
+                  }
+                >
+                  {/* LEFT COLUMN: Reel Video (9:16), Multi-Photo Carousel (1-8), or Single Photo (1:1 / 4:5) */}
+                  {post.postFormat === 'reel' && post.videoUrl ? (
+                    <div className="border-b border-amber-100 bg-slate-950 p-3 md:border-b-0 md:border-r">
+                      <div className="mx-auto aspect-[9/16] w-full max-w-[270px] overflow-hidden rounded-2xl border border-amber-400/50 bg-black shadow-lg">
+                        {socialVideo?.embedUrl ? (
+                          <iframe
+                            src={socialVideo.embedUrl}
+                            title={postCaption}
+                            className="h-full w-full"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                            allowFullScreen
+                          />
+                        ) : (
+                          <video src={post.videoUrl} controls className="h-full w-full object-contain" />
+                        )}
+                      </div>
+                      <div className="mt-2 flex items-center justify-between px-1 text-[11px] text-amber-200">
+                        <span className="font-bold">{socialVideo?.label || 'Reel'} (9:16)</span>
+                        <a
+                          href={post.videoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-bold underline hover:text-white"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          <span>{lang === 'hi' ? 'मूल लिंक खोलें' : 'Open Link'}</span>
+                        </a>
+                      </div>
+                    </div>
+                  ) : mediaUrls.length > 1 ? (
+                    <div className="border-b border-amber-100 bg-amber-50/40 p-3 md:border-b-0 md:border-r">
+                      <div className="mb-1.5 flex items-center justify-between px-1 text-[11px] font-bold text-amber-900">
+                        <span className="inline-flex items-center gap-1">
+                          <Images className="h-3.5 w-3.5" />
+                          {mediaUrls.length} {lang === 'hi' ? 'फ़ोटो • स्क्रॉल करें' : 'Photos • Swipe'}
+                        </span>
+                        <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-black">
+                          {post.aspectRatio === '1:1' ? '1:1' : '4:5'}
+                        </span>
+                      </div>
+                      <div
+                        data-testid={`carousel-${post.id}`}
+                        className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1"
+                      >
+                        {mediaUrls.map((url, imgIdx) => (
+                          <div
+                            key={`${post.id}-img-${imgIdx}`}
+                            className={`relative w-[88%] shrink-0 snap-center overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-xs ${aspectClass}`}
+                          >
+                            <img
+                              src={url}
+                              alt={`${postCaption} (${imgIdx + 1}/${mediaUrls.length})`}
+                              className="h-full w-full object-cover"
+                              loading="lazy"
+                            />
+                            <span className="absolute right-2 top-2 rounded-full bg-black/70 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                              {imgIdx + 1} / {mediaUrls.length}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : mediaUrls.length === 1 ? (
+                    <div className="border-b border-amber-100 bg-amber-50/40 p-3 md:border-b-0 md:border-r">
+                      <div
+                        className={`mx-auto w-full overflow-hidden rounded-2xl border border-amber-100 bg-white ${
+                          post.aspectRatio ? aspectClass : 'aspect-[4/5]'
+                        }`}
+                      >
+                        <img
+                          src={mediaUrls[0]}
+                          alt={postCaption}
+                          className="h-full w-full object-cover"
+                          loading="lazy"
                         />
-                      ) : (
-                        <video src={post.videoUrl} controls className="h-full w-full object-contain" />
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* RIGHT COLUMN: Caption, Venue, Notify & All Share Buttons */}
+                  <div className="flex flex-col justify-between p-4">
+                    <div>
+                      {showSeparateCaptionHeading && (
+                        <h5 className="text-sm font-extrabold leading-snug text-slate-900">
+                          {postCaption}
+                        </h5>
+                      )}
+                      <p
+                        className={`whitespace-pre-line text-sm leading-relaxed text-slate-700 ${
+                          showSeparateCaptionHeading ? 'mt-1.5' : ''
+                        } ${!isExpanded && isLongCaption ? 'line-clamp-6' : ''}`}
+                      >
+                        {postDescription}
+                      </p>
+                      {isLongCaption && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedPostIds((prev) =>
+                              prev.includes(post.id)
+                                ? prev.filter((id) => id !== post.id)
+                                : [...prev, post.id]
+                            )
+                          }
+                          className="mt-1 text-xs font-extrabold text-amber-800 hover:underline"
+                        >
+                          {isExpanded
+                            ? lang === 'hi'
+                              ? 'कम दिखाएँ ▲'
+                              : 'Show less ▲'
+                            : lang === 'hi'
+                              ? 'पूरा कैप्शन पढ़ें ▼'
+                              : 'Read full caption ▼'}
+                        </button>
+                      )}
+
+                      {post.location && (
+                        <p className="mt-2.5 inline-flex items-start gap-1 text-xs font-semibold text-amber-800">
+                          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>{post.location}</span>
+                        </p>
                       )}
                     </div>
-                  </div>
-                ) : mediaUrls.length > 1 ? (
-                  <div className="border-b border-amber-100 bg-amber-50/40 p-3">
-                    <div className="mb-2 flex items-center justify-between px-1 text-[11px] font-bold text-amber-900">
-                      <span className="inline-flex items-center gap-1">
-                        <Images className="h-3.5 w-3.5" />
-                        {mediaUrls.length} {lang === 'hi' ? 'फ़ोटो • बाएँ से दाएँ स्क्रॉल करें' : 'Photos • Swipe left/right'}
-                      </span>
-                      <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-black">
-                        {post.aspectRatio === '1:1' ? '1:1' : '4:5'}
-                      </span>
-                    </div>
-                    <div
-                      data-testid={`carousel-${post.id}`}
-                      className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1.5"
-                    >
-                      {mediaUrls.map((url, imgIdx) => (
-                        <div
-                          key={`${post.id}-img-${imgIdx}`}
-                          className={`relative w-[82%] shrink-0 snap-center overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-xs sm:w-[68%] ${aspectClass}`}
-                        >
-                          <img
-                            src={url}
-                            alt={`${postCaption} (${imgIdx + 1}/${mediaUrls.length})`}
-                            className="h-full w-full object-cover"
-                            loading="lazy"
-                          />
-                          <span className="absolute right-2 top-2 rounded-full bg-black/70 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
-                            {imgIdx + 1} / {mediaUrls.length}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : mediaUrls.length === 1 ? (
-                  <div className="border-b border-amber-100 bg-amber-50/40 p-3">
-                    <div
-                      className={`mx-auto max-w-md overflow-hidden rounded-2xl border border-amber-100 bg-white ${
-                        post.aspectRatio ? aspectClass : ''
-                      }`}
-                    >
-                      <img
-                        src={mediaUrls[0]}
-                        alt={postCaption}
-                        className={
-                          post.aspectRatio
-                            ? 'h-full w-full object-cover'
-                            : 'max-h-96 w-full object-contain'
-                        }
-                        loading="lazy"
-                      />
-                    </div>
-                  </div>
-                ) : null}
-
-                {/* 3. BOTTOM: Caption, Description, Venue, Notify & WhatsApp Share */}
-                <div className="p-4">
-                  {(!programHeadline || postCaption !== programHeadline) && (
-                    <h5 className="text-sm font-extrabold leading-snug text-slate-900 sm:text-base">
-                      {postCaption}
-                    </h5>
-                  )}
-                  <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-700">
-                    {postDescription}
-                  </p>
-
-                  {post.location && (
-                    <p className="mt-2.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-800">
-                      <MapPin className="h-3.5 w-3.5 shrink-0" />
-                      <span>{post.location}</span>
-                    </p>
-                  )}
 
                   {/* Notify & WhatsApp Share Bar */}
                   <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-amber-100 pt-3">
@@ -1453,6 +1463,7 @@ export function KarmaFeedPage() {
                       </div>
                     )}
                   </div>
+                </div>
                 </div>
               </article>
             );

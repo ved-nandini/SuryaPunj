@@ -1,14 +1,13 @@
-import { CheckCircle2, Clock, Film, Plus, Sparkles, Trash2, Upload, X, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, ExternalLink, Film, Plus, Sparkles, Trash2, X, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import karmaEmblem from '../../assets/logos/karma_emblem.png';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { buildKarmaPrograms } from '../../data/karmaPrograms';
-import { getEventCountdown, getYoutubeEmbedUrl } from '../../lib/karmaFeedCountdown';
+import { getEventCountdown, getSocialVideoEmbed } from '../../lib/karmaFeedCountdown';
 import {
   createKarmaFeedPost,
   deleteKarmaVideo,
-  fileToUploadUrl,
   getKarmaConfig,
   listKarmaVideos,
   moderateKarmaVideo,
@@ -27,18 +26,17 @@ export function KarmaVideosPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | ModerationStatus>('all');
   const [programFilter, setProgramFilter] = useState<string>('all');
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<string | null>(null);
 
   // Modal state
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [sourceType, setSourceType] = useState<'youtube' | 'upload'>('youtube');
   const [aspectRatio, setAspectRatio] = useState<'9:16' | '16:9'>('9:16');
   const [selectedProgramId, setSelectedProgramId] = useState<string>('sammelan-2026');
   const [showInHomeFeed, setShowInHomeFeed] = useState<boolean>(true);
   const [youtubeUrl, setYoutubeUrl] = useState('');
-  const [videoFile, setVideoFile] = useState<File | null>(null);
   const [withEventFrame, setWithEventFrame] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -76,24 +74,25 @@ export function KarmaVideosPage() {
   const handleUploadSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!user) return;
-    if (sourceType === 'youtube' && !youtubeUrl.trim()) return;
-    if (sourceType === 'upload' && !videoFile) return;
+    if (!youtubeUrl.trim()) {
+      setBannerError(
+        lang === 'hi'
+          ? 'कृपया YouTube, Facebook या Instagram वीडियो लिंक दर्ज करें।'
+          : 'Please enter a YouTube, Facebook, or Instagram video URL.'
+      );
+      return;
+    }
 
     setSubmitting(true);
+    setBannerError(null);
+    setBannerNotice(null);
     try {
-      let finalUrl = youtubeUrl.trim();
-      if (sourceType === 'upload' && videoFile) {
-        finalUrl = await fileToUploadUrl(
-          videoFile,
-          `karma/uploads/${user.uid}/videos/${Date.now()}_${videoFile.name}`
-        );
-      }
-
+      const finalUrl = youtubeUrl.trim();
       const created = await submitKarmaVideo({
         title: title.trim(),
         description: description.trim(),
         videoUrl: finalUrl,
-        sourceType,
+        sourceType: 'youtube',
         aspectRatio,
         withEventFrame,
         programId: selectedProgram?.id,
@@ -118,7 +117,7 @@ export function KarmaVideosPage() {
           postFormat: aspectRatio === '9:16' ? 'reel' : 'post',
           aspectRatio: aspectRatio === '9:16' ? '9:16' : undefined,
           videoUrl: created.videoUrl,
-          videoSourceType: created.sourceType,
+          videoSourceType: 'youtube',
           authorName: created.uploadedByName,
           programId: selectedProgram.id,
           programTitleHi: selectedProgram.titleHi,
@@ -132,7 +131,6 @@ export function KarmaVideosPage() {
       setTitle('');
       setDescription('');
       setYoutubeUrl('');
-      setVideoFile(null);
       setBannerNotice(
         created.status === 'approved'
           ? lang === 'hi'
@@ -143,6 +141,11 @@ export function KarmaVideosPage() {
           : t.videos.pendingNotice
       );
       await loadVideos();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setBannerError(
+        lang === 'hi' ? `वीडियो जोड़ने में त्रुटि: ${msg}` : `Failed to publish video: ${msg}`
+      );
     } finally {
       setSubmitting(false);
     }
@@ -293,7 +296,7 @@ export function KarmaVideosPage() {
       ) : (
         <div className="space-y-4">
           {visibleVideos.map((v) => {
-            const ytEmbed = v.sourceType === 'youtube' ? getYoutubeEmbedUrl(v.videoUrl) : null;
+            const socialEmbed = getSocialVideoEmbed(v.videoUrl);
             return (
               <article
                 key={v.id}
@@ -332,9 +335,9 @@ export function KarmaVideosPage() {
                         : 'aspect-video w-full overflow-hidden rounded-xl bg-black'
                     }
                   >
-                    {ytEmbed ? (
+                    {socialEmbed?.embedUrl ? (
                       <iframe
-                        src={ytEmbed}
+                        src={socialEmbed.embedUrl}
                         title={v.title}
                         className="h-full w-full"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -343,6 +346,18 @@ export function KarmaVideosPage() {
                     ) : (
                       <video src={v.videoUrl} controls className="h-full w-full object-contain" />
                     )}
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between px-2 text-[11px] text-amber-200">
+                    <span className="font-bold">{socialEmbed?.label || 'Video'}</span>
+                    <a
+                      href={v.videoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-bold underline hover:text-white"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      <span>{lang === 'hi' ? 'मूल लिंक खोलें' : 'Open Link'}</span>
+                    </a>
                   </div>
                 </div>
 
@@ -459,6 +474,14 @@ export function KarmaVideosPage() {
           </div>
 
           <form onSubmit={handleUploadSubmit} className="space-y-3.5">
+            {bannerError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-900"
+              >
+                {bannerError}
+              </div>
+            )}
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">
                 {lang === 'hi' ? 'वीडियो का शीर्षक *' : 'Video Title *'}
@@ -485,63 +508,53 @@ export function KarmaVideosPage() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setSourceType('youtube')}
-                className={`rounded-xl border px-3 py-2 text-xs font-bold ${
-                  sourceType === 'youtube'
-                    ? 'border-amber-500 bg-amber-50 text-amber-900'
-                    : 'border-slate-200 text-slate-600'
-                }`}
-              >
-                YouTube / Video Link
-              </button>
-              <button
-                type="button"
-                onClick={() => setSourceType('upload')}
-                className={`rounded-xl border px-3 py-2 text-xs font-bold ${
-                  sourceType === 'upload'
-                    ? 'border-amber-500 bg-amber-50 text-amber-900'
-                    : 'border-slate-200 text-slate-600'
-                }`}
-              >
-                {lang === 'hi' ? 'डिवाइस से अपलोड' : 'Upload File'}
-              </button>
-            </div>
-
-            {sourceType === 'youtube' ? (
-              <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'YouTube या MP4 वीडियो लिंक *' : 'YouTube or MP4 URL *'}
-                </label>
-                <input
-                  type="url"
-                  required
-                  value={youtubeUrl}
-                  onChange={(e) => setYoutubeUrl(e.target.value)}
-                  placeholder="https://www.youtube.com/watch?v=..."
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
-                />
-              </div>
-            ) : (
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/40 p-4 text-center hover:bg-amber-50">
-                <Upload className="mb-1 h-5 w-5 text-amber-700" />
-                <span className="text-xs font-bold text-amber-900">
-                  {videoFile
-                    ? videoFile.name
-                    : lang === 'hi'
-                      ? 'वीडियो फ़ाइल चुनें (MP4 / WebM)'
-                      : 'Choose video file (MP4 / WebM)'}
-                </span>
-                <input
-                  type="file"
-                  accept="video/*"
-                  className="hidden"
-                  onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
-                />
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">
+                {lang === 'hi'
+                  ? 'सोशल वीडियो लिंक * (YouTube / Facebook / Instagram)'
+                  : 'Social Video Link * (YouTube / Facebook / Instagram)'}
               </label>
-            )}
+              <div className="mb-1.5 flex flex-wrap gap-1.5">
+                <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-800">
+                  YouTube / Shorts
+                </span>
+                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800">
+                  Facebook Reel / Video
+                </span>
+                <span className="rounded-full bg-pink-100 px-2 py-0.5 text-[10px] font-bold text-pink-800">
+                  Instagram Reel / Post
+                </span>
+              </div>
+              <input
+                type="url"
+                required
+                value={youtubeUrl}
+                onChange={(e) => setYoutubeUrl(e.target.value)}
+                placeholder="https://youtube.com/shorts/... या Facebook / Instagram लिंक पेस्ट करें"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
+              />
+              {(() => {
+                const preview = getSocialVideoEmbed(youtubeUrl);
+                if (!preview?.embedUrl) return null;
+                return (
+                  <div
+                    className={`mt-2 overflow-hidden rounded-2xl border border-amber-300 bg-black ${
+                      aspectRatio === '9:16'
+                        ? 'mx-auto aspect-[9/16] max-w-[180px]'
+                        : 'aspect-video w-full'
+                    }`}
+                  >
+                    <iframe
+                      src={preview.embedUrl}
+                      title="Preview"
+                      className="h-full w-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  </div>
+                );
+              })()}
+            </div>
 
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">
