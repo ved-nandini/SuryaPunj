@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  buildFeedPostShareUrl,
   buildFeedWhatsAppMessage,
   buildFeedWhatsAppShareUrl,
+  buildSocialShareLinks,
   clampFeedImages,
+  decodeLegacyFeedBody,
+  encodeLegacyFeedBody,
   getEventCountdown,
   MAX_FEED_PHOTOS,
   partitionKarmaFeedByFormat,
@@ -172,5 +176,44 @@ describe('karmaFeedCountdown', () => {
       feedPosts.map((p) => p.id),
       ['reel-1']
     );
+  });
+
+  it('builds per-post share URLs, social share links, and roundtrips legacy metadata', () => {
+    const postUrl = buildFeedPostShareUrl('post-123', 'https://suryapunj.org');
+    assert.equal(postUrl, 'https://suryapunj.org/karma/feed?post=post-123');
+
+    const now = Date.parse('2026-12-10T18:30:00+05:30');
+    const post: KarmaFeedPost = {
+      id: 'post-123',
+      titleHi: 'आमंत्रण',
+      titleEn: 'Invite',
+      bodyHi: 'विवरण',
+      bodyEn: 'Body details',
+      tag: 'event',
+      postFormat: 'story',
+      aspectRatio: '4:5',
+      programId: 'sammelan-2026',
+      programTitleHi: 'क्षत्रिय राजपूत एकता सम्मेलन 2026',
+      eventDateIso: eventIso,
+      notifyEnabled: true,
+      authorName: 'Admin',
+      createdAt: '2026-12-10T10:00:00+05:30',
+    };
+
+    const cd = getEventCountdown(eventIso, now);
+    const links = buildSocialShareLinks(post, cd, 'hi', 'https://suryapunj.org');
+    assert.equal(links.postUrl, postUrl);
+    assert.ok(links.whatsappUrl.startsWith('https://wa.me/?text='));
+    assert.ok(links.facebookUrl.includes(encodeURIComponent(postUrl)));
+    assert.ok(links.twitterUrl.includes(encodeURIComponent(postUrl)));
+    assert.ok(links.telegramUrl.includes(encodeURIComponent(postUrl)));
+
+    const encoded = encodeLegacyFeedBody(post.bodyEn, post);
+    const { cleanBodyEn, meta } = decodeLegacyFeedBody(encoded);
+    assert.equal(cleanBodyEn, 'Body details');
+    assert.equal(meta?.pf, 'story');
+    assert.equal(meta?.ar, '4:5');
+    assert.equal(meta?.pid, 'sammelan-2026');
+    assert.equal(meta?.ed, eventIso);
   });
 });

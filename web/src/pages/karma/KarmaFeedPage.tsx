@@ -9,14 +9,17 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  ExternalLink,
   Film,
   GraduationCap,
   HeartHandshake,
   Images,
+  Link2,
   MapPin,
   Phone,
   Pin,
   PlusCircle,
+  Send,
   Share2,
   Sparkles,
   Trash2,
@@ -24,20 +27,21 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { buildKarmaPrograms, type KarmaProgramOption } from '../../data/karmaPrograms';
 import { SAMMELAN_DIRECTORY_2026 } from '../../data/sammelanDirectory2026';
 import {
   buildFeedWhatsAppMessage,
-  buildFeedWhatsAppShareUrl,
+  buildSocialShareLinks,
   clampFeedImages,
   formatFeedEventDate,
   getEventCountdown,
   getYoutubeEmbedUrl,
   MAX_FEED_PHOTOS,
   partitionKarmaFeedByFormat,
+  sortKarmaFeedPosts,
 } from '../../lib/karmaFeedCountdown';
 import {
   createKarmaFeedPost,
@@ -53,6 +57,8 @@ export function KarmaFeedPage() {
   const { lang, t } = useLanguage();
   const { user, isKarmaAdmin, isMasterAdmin } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const sharedPostId = searchParams.get('post');
   const [posts, setPosts] = useState<KarmaFeedPost[]>([]);
   const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [loading, setLoading] = useState(true);
@@ -75,8 +81,11 @@ export function KarmaFeedPage() {
   const [postVideoUrl, setPostVideoUrl] = useState('');
   const [postVideoFile, setPostVideoFile] = useState<File | null>(null);
   const [activeStoryIndex, setActiveStoryIndex] = useState<number | null>(null);
+  const [openSharePostId, setOpenSharePostId] = useState<string | null>(null);
+  const [copiedLinkPostId, setCopiedLinkPostId] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
   const [feedNotice, setFeedNotice] = useState<string | null>(null);
+  const [feedError, setFeedError] = useState<string | null>(null);
   const [notifiedPostIds, setNotifiedPostIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem('suryapunj_feed_reminders_v1');
@@ -194,6 +203,60 @@ export function KarmaFeedPage() {
     [posts, nowMs]
   );
 
+  const shareOrigin =
+    typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : 'https://suryapunj.org';
+
+  useEffect(() => {
+    if (loading || !sharedPostId) return;
+    const storyIdx = stories.findIndex((s) => s.id === sharedPostId);
+    if (storyIdx >= 0) {
+      setActiveStoryIndex(storyIdx);
+      return;
+    }
+    const el = document.querySelector(`[data-post-id="${CSS.escape(sharedPostId)}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [loading, sharedPostId, stories]);
+
+  const handleCopyPostLink = async (postId: string, url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLinkPostId(postId);
+      setFeedNotice(
+        lang === 'hi'
+          ? `शेयर लिंक कॉपी हो गया: ${url}`
+          : `Share link copied: ${url}`
+      );
+      window.setTimeout(() => {
+        setCopiedLinkPostId((curr) => (curr === postId ? null : curr));
+      }, 2500);
+    } catch {
+      setFeedError(lang === 'hi' ? 'लिंक कॉपी नहीं हो सका।' : 'Could not copy link.');
+    }
+  };
+
+  const handleNativeShare = async (
+    post: KarmaFeedPost,
+    links: ReturnType<typeof buildSocialShareLinks>
+  ) => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: lang === 'hi' ? post.programTitleHi || post.titleHi : post.programTitleEn || post.titleEn,
+          text: links.message,
+          url: links.postUrl,
+        });
+        return;
+      } catch {
+        // User cancelled or unsupported; fallback to toggling share panel
+      }
+    }
+    setOpenSharePostId((prev) => (prev === post.id ? null : post.id));
+  };
+
   const handleAddPostImages = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const incoming = Array.from(files).filter((f) => f.type.startsWith('image/'));
@@ -216,13 +279,29 @@ export function KarmaFeedPage() {
 
   const handlePublishPost = async (e: FormEvent) => {
     e.preventDefault();
-    if (!user || !postTitle.trim() || !postBody.trim()) return;
+    if (!user) {
+      setFeedError(lang === 'hi' ? 'कृपया पहले लॉगिन करें।' : 'Please sign in first.');
+      return;
+    }
+    if (!postTitle.trim() || !postBody.trim()) {
+      setFeedError(
+        lang === 'hi' ? 'कृपया शीर्षक और विवरण दोनों भरें।' : 'Please fill both title and description.'
+      );
+      return;
+    }
     if (postFormat === 'reel') {
-      if (postVideoSourceType === 'youtube' && !postVideoUrl.trim()) return;
-      if (postVideoSourceType === 'upload' && !postVideoFile) return;
+      if (postVideoSourceType === 'youtube' && !postVideoUrl.trim()) {
+        setFeedError(lang === 'hi' ? 'कृपया रील वीडियो का लिंक दर्ज करें।' : 'Please enter a Reel video URL.');
+        return;
+      }
+      if (postVideoSourceType === 'upload' && !postVideoFile) {
+        setFeedError(lang === 'hi' ? 'कृपया रील वीडियो फ़ाइल चुनें।' : 'Please choose a Reel video file.');
+        return;
+      }
     }
     setPosting(true);
     setFeedNotice(null);
+    setFeedError(null);
     try {
       let uploadedImageUrls: string[] = [];
       if (postFormat !== 'reel' && postImageFiles.length > 0) {
@@ -247,7 +326,7 @@ export function KarmaFeedPage() {
 
       const cleanTitle = postTitle.trim();
       const cleanBody = postBody.trim();
-      await createKarmaFeedPost({
+      const createdPost = await createKarmaFeedPost({
         titleHi: cleanTitle,
         titleEn: cleanTitle,
         bodyHi: cleanBody,
@@ -270,6 +349,12 @@ export function KarmaFeedPage() {
         eventDateIso: postTag === 'event' ? composerEventDateIso : undefined,
         notifyEnabled: postTag === 'event' ? postNotifyEnabled : false,
       });
+
+      setPosts((prev) =>
+        sortKarmaFeedPosts([createdPost, ...prev.filter((p) => p.id !== createdPost.id)], Date.now())
+      );
+
+      const publishedFormat = postFormat;
       setPostTitle('');
       setPostBody('');
       setSelectedProgramId('');
@@ -285,14 +370,21 @@ export function KarmaFeedPage() {
       setComposerOpen(false);
       setFeedNotice(
         lang === 'hi'
-          ? postFormat === 'story'
+          ? publishedFormat === 'story'
             ? 'नई स्टोरी होम फीड के शीर्ष पर लाइव हो गई!'
-            : postFormat === 'reel'
+            : publishedFormat === 'reel'
               ? 'नई रील वीडियो होम फीड पर लाइव प्रकाशित हो गई!'
               : 'नई पोस्ट सीधे होम फीड पर लाइव प्रकाशित हो गई!'
           : 'New post published live to Home Feed!'
       );
-      await loadFeed();
+      void loadFeed();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setFeedError(
+        lang === 'hi'
+          ? `पोस्ट पब्लिश करने में त्रुटि आई: ${message}`
+          : `Failed to publish post: ${message}`
+      );
     } finally {
       setPosting(false);
     }
@@ -484,6 +576,15 @@ export function KarmaFeedPage() {
           className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-900"
         >
           {feedNotice}
+        </div>
+      )}
+
+      {feedError && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-bold text-red-900"
+        >
+          {feedError}
         </div>
       )}
 
@@ -895,12 +996,7 @@ export function KarmaFeedPage() {
         const storyTitle =
           (lang === 'hi' ? story.programTitleHi : story.programTitleEn) ||
           (lang === 'hi' ? story.titleHi : story.titleEn);
-        const storyShareUrl = buildFeedWhatsAppShareUrl(
-          story,
-          storyCd,
-          lang,
-          typeof window !== 'undefined' ? window.location.href : 'https://suryapunj.org/karma/feed'
-        );
+        const storyLinks = buildSocialShareLinks(story, storyCd, lang, shareOrigin);
         return (
           <div
             role="dialog"
@@ -993,7 +1089,7 @@ export function KarmaFeedPage() {
                 </p>
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <a
-                    href={storyShareUrl}
+                    href={storyLinks.whatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#16a34a] px-3 py-2 text-xs font-extrabold text-white"
@@ -1001,6 +1097,22 @@ export function KarmaFeedPage() {
                     <Share2 className="h-3.5 w-3.5" />
                     <span>{lang === 'hi' ? 'WhatsApp पर शेयर करें' : 'Share on WhatsApp'}</span>
                   </a>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyPostLink(story.id, storyLinks.postUrl)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20"
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                    <span>
+                      {copiedLinkPostId === story.id
+                        ? lang === 'hi'
+                          ? 'लिंक कॉपी ✓'
+                          : 'Copied ✓'
+                        : lang === 'hi'
+                          ? 'स्टोरी लिंक कॉपी'
+                          : 'Copy Story Link'}
+                    </span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -1031,17 +1143,19 @@ export function KarmaFeedPage() {
             const postCaption = lang === 'hi' ? post.titleHi : post.titleEn;
             const postDescription = lang === 'hi' ? post.bodyHi : post.bodyEn;
             const isReminded = notifiedPostIds.includes(post.id);
-            const shareUrl = buildFeedWhatsAppShareUrl(
-              post,
-              countdown,
-              lang,
-              typeof window !== 'undefined' ? window.location.href : 'https://suryapunj.org/karma/feed'
-            );
+            const shareLinks = buildSocialShareLinks(post, countdown, lang, shareOrigin);
+            const isHighlighted = sharedPostId === post.id;
+            const isShareOpen = openSharePostId === post.id;
 
             return (
               <article
                 key={post.id}
-                className="overflow-hidden rounded-3xl border border-amber-200 bg-white shadow-sm transition hover:shadow-md"
+                data-post-id={post.id}
+                className={`overflow-hidden rounded-3xl border bg-white shadow-sm transition hover:shadow-md ${
+                  isHighlighted
+                    ? 'border-amber-500 ring-2 ring-amber-400'
+                    : 'border-amber-200'
+                }`}
               >
                 {/* 1. TOP: Program Headline + Highlighted Countdown + Event Date */}
                 <div className="border-b border-amber-100 bg-gradient-to-r from-amber-50/90 via-white to-orange-50/70 px-4 py-3">
@@ -1207,7 +1321,7 @@ export function KarmaFeedPage() {
                     </button>
 
                     <a
-                      href={shareUrl}
+                      href={shareLinks.whatsappUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#16a34a] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#15803d]"
@@ -1215,6 +1329,15 @@ export function KarmaFeedPage() {
                       <Share2 className="h-3.5 w-3.5" />
                       <span>{lang === 'hi' ? 'WhatsApp पर शेयर करें' : 'Share on WhatsApp'}</span>
                     </a>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleNativeShare(post, shareLinks)}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-extrabold text-sky-900 hover:bg-sky-100"
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      <span>{lang === 'hi' ? 'शेयर लिंक / अन्य' : 'Share Link / More'}</span>
+                    </button>
 
                     {canManageFeed && (
                       <button
@@ -1227,6 +1350,85 @@ export function KarmaFeedPage() {
                       </button>
                     )}
                   </div>
+
+                  {isShareOpen && (
+                    <div
+                      data-testid={`share-drawer-${post.id}`}
+                      className="mt-3 space-y-2.5 rounded-2xl border border-sky-200 bg-sky-50/60 p-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-sky-950">
+                          {lang === 'hi'
+                            ? 'पोस्ट का सीधा शेयर URL (लाइव काउंटडाउन सहित):'
+                            : 'Direct Post Share URL:'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setOpenSharePostId(null)}
+                          className="rounded-full p-1 text-slate-500 hover:bg-white"
+                          aria-label="Close share options"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-white px-2.5 py-1.5">
+                        <input
+                          type="text"
+                          readOnly
+                          value={shareLinks.postUrl}
+                          onFocus={(e) => e.currentTarget.select()}
+                          className="min-w-0 flex-1 bg-transparent text-[11px] font-semibold text-slate-700 outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPostLink(post.id, shareLinks.postUrl)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0b2c5d] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-slate-800"
+                        >
+                          <Copy className="h-3 w-3" />
+                          <span>
+                            {copiedLinkPostId === post.id
+                              ? lang === 'hi'
+                                ? 'कॉपी ✓'
+                                : 'Copied ✓'
+                              : lang === 'hi'
+                                ? 'लिंक कॉपी'
+                                : 'Copy'}
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <a
+                          href={shareLinks.facebookUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-xl bg-[#1877F2] px-3 py-1.5 text-[11px] font-extrabold text-white hover:brightness-95"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          <span>Facebook</span>
+                        </a>
+                        <a
+                          href={shareLinks.twitterUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-slate-800"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          <span>X / Twitter</span>
+                        </a>
+                        <a
+                          href={shareLinks.telegramUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-xl bg-[#0088cc] px-3 py-1.5 text-[11px] font-extrabold text-white hover:brightness-95"
+                        >
+                          <Send className="h-3 w-3" />
+                          <span>Telegram</span>
+                        </a>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-500">
                     <span>{post.authorName}</span>

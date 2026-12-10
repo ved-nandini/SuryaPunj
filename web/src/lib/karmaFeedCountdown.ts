@@ -116,12 +116,22 @@ export function sortKarmaFeedPosts(
   });
 }
 
+export function buildFeedPostShareUrl(
+  postId?: string,
+  origin: string = 'https://suryapunj.org'
+): string {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  if (!postId) return `${cleanOrigin}/karma/feed`;
+  return `${cleanOrigin}/karma/feed?post=${encodeURIComponent(postId)}`;
+}
+
 export function buildFeedWhatsAppMessage(
   post: KarmaFeedPost,
   countdown: EventCountdownInfo | null,
   lang: Language,
-  feedUrl: string = 'https://suryapunj.org/karma/feed'
+  feedUrl?: string
 ): string {
+  const targetUrl = feedUrl || buildFeedPostShareUrl(post.id);
   const headline =
     (lang === 'hi' ? post.programTitleHi : post.programTitleEn) ||
     (lang === 'hi' ? post.titleHi : post.titleEn);
@@ -153,8 +163,8 @@ export function buildFeedWhatsAppMessage(
   lines.push('');
   lines.push(
     lang === 'hi'
-      ? `👉 पूरी जानकारी व लाइव अपडेट्स देखें: ${feedUrl}`
-      : `👉 View full details & live updates: ${feedUrl}`
+      ? `👉 पूरी जानकारी व लाइव अपडेट्स देखें: ${targetUrl}`
+      : `👉 View full details & live updates: ${targetUrl}`
   );
 
   return lines.join('\n');
@@ -168,6 +178,100 @@ export function buildFeedWhatsAppShareUrl(
 ): string {
   const message = buildFeedWhatsAppMessage(post, countdown, lang, feedUrl);
   return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
+export interface SocialShareLinks {
+  postUrl: string;
+  message: string;
+  whatsappUrl: string;
+  facebookUrl: string;
+  twitterUrl: string;
+  telegramUrl: string;
+}
+
+export function buildSocialShareLinks(
+  post: KarmaFeedPost,
+  countdown: EventCountdownInfo | null,
+  lang: Language,
+  origin: string = 'https://suryapunj.org'
+): SocialShareLinks {
+  const postUrl = buildFeedPostShareUrl(post.id, origin);
+  const message = buildFeedWhatsAppMessage(post, countdown, lang, postUrl);
+  const headline =
+    (lang === 'hi' ? post.programTitleHi : post.programTitleEn) ||
+    (lang === 'hi' ? post.titleHi : post.titleEn);
+  const shortLine = countdown
+    ? `${headline} — ${lang === 'hi' ? countdown.badgeTextHi : countdown.badgeTextEn}`
+    : headline;
+
+  return {
+    postUrl,
+    message,
+    whatsappUrl: `https://wa.me/?text=${encodeURIComponent(message)}`,
+    facebookUrl: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(postUrl)}&quote=${encodeURIComponent(shortLine)}`,
+    twitterUrl: `https://twitter.com/intent/tweet?text=${encodeURIComponent(shortLine)}&url=${encodeURIComponent(postUrl)}`,
+    telegramUrl: `https://t.me/share/url?url=${encodeURIComponent(postUrl)}&text=${encodeURIComponent(message)}`,
+  };
+}
+
+export interface LegacyFeedMeta {
+  pf?: KarmaFeedPost['postFormat'];
+  ar?: KarmaFeedPost['aspectRatio'];
+  pid?: string;
+  pthi?: string;
+  pten?: string;
+  ed?: string;
+  ne?: boolean;
+  vu?: string;
+  vst?: KarmaFeedPost['videoSourceType'];
+  imgs?: string[];
+}
+
+const META_PREFIX = '\n<!--SP_META:';
+const META_SUFFIX = '-->';
+
+export function encodeLegacyFeedBody(bodyEn: string, post: Partial<KarmaFeedPost>): string {
+  const httpImages = Array.isArray(post.imageUrls)
+    ? post.imageUrls.filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u)).slice(0, MAX_FEED_PHOTOS)
+    : undefined;
+  const meta: LegacyFeedMeta = {};
+  if (post.postFormat) meta.pf = post.postFormat;
+  if (post.aspectRatio) meta.ar = post.aspectRatio;
+  if (post.programId) meta.pid = post.programId;
+  if (post.programTitleHi) meta.pthi = post.programTitleHi;
+  if (post.programTitleEn) meta.pten = post.programTitleEn;
+  if (post.eventDateIso) meta.ed = post.eventDateIso;
+  if (post.notifyEnabled !== undefined) meta.ne = post.notifyEnabled;
+  if (post.videoUrl && /^https?:\/\//i.test(post.videoUrl)) meta.vu = post.videoUrl;
+  if (post.videoSourceType) meta.vst = post.videoSourceType;
+  if (httpImages && httpImages.length > 1) meta.imgs = httpImages;
+
+  if (Object.keys(meta).length === 0) return bodyEn;
+  const serialized = JSON.stringify(meta);
+  const candidate = `${bodyEn}${META_PREFIX}${serialized}${META_SUFFIX}`;
+  if (candidate.length <= 4900) return candidate;
+
+  // Drop extra image list if bodyEn would exceed Firestore 5000-char limit
+  delete meta.imgs;
+  const compact = `${bodyEn}${META_PREFIX}${JSON.stringify(meta)}${META_SUFFIX}`;
+  return compact.length <= 4900 ? compact : bodyEn;
+}
+
+export function decodeLegacyFeedBody(rawBodyEn: string): {
+  cleanBodyEn: string;
+  meta: LegacyFeedMeta | null;
+} {
+  const idx = rawBodyEn.lastIndexOf(META_PREFIX);
+  if (idx === -1 || !rawBodyEn.endsWith(META_SUFFIX)) {
+    return { cleanBodyEn: rawBodyEn, meta: null };
+  }
+  const jsonStr = rawBodyEn.slice(idx + META_PREFIX.length, rawBodyEn.length - META_SUFFIX.length);
+  try {
+    const parsed = JSON.parse(jsonStr) as LegacyFeedMeta;
+    return { cleanBodyEn: rawBodyEn.slice(0, idx), meta: parsed };
+  } catch {
+    return { cleanBodyEn: rawBodyEn, meta: null };
+  }
 }
 
 export const MAX_FEED_PHOTOS = 8;
