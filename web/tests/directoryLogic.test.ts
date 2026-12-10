@@ -9,7 +9,11 @@ import {
   NOT_AVAILABLE_TEXT,
 } from '../src/lib/biodataCompleteness.ts';
 import { SAMMELAN_DIRECTORY_2026 } from '../src/data/sammelanDirectory2026.ts';
-import { buildShuffleOrderMap, sortDirectorySubmissions } from '../src/lib/directorySort.ts';
+import {
+  buildShuffleOrderMap,
+  sortByManualPositions,
+  sortDirectorySubmissions,
+} from '../src/lib/directorySort.ts';
 import type { KarmaSubmission } from '../src/types/models.ts';
 
 function makeSubmission(
@@ -179,5 +183,22 @@ describe('Directory search modes (name, card_no, serial_no, all)', () => {
     assert.equal(matchesDirectorySearchMode(sample, '37', 'serial_no', true), true);
     assert.equal(matchesDirectorySearchMode(sample, 'पूर्वा', 'name'), true);
     assert.equal(matchesDirectorySearchMode(sample, '2665', 'name'), false);
+  });
+});
+
+describe('Manual position ordering (1, 2, 3...)', () => {
+  it('places manually numbered cards first in ascending order and keeps others in original order', () => {
+    const list = [
+      { id: 'a' },
+      { id: 'b' },
+      { id: 'c' },
+      { id: 'd' },
+      { id: 'e' },
+    ];
+    const sorted = sortByManualPositions(list, { d: 1, b: 2, e: 5 });
+    assert.deepEqual(
+      sorted.map((x) => x.id),
+      ['d', 'b', 'e', 'a', 'c']
+    );
   });
 });

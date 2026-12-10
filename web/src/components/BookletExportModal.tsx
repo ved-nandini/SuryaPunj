@@ -4,6 +4,7 @@ import {
   AlignCenter,
   ArrowDown,
   ArrowUp,
+  Ban,
   BookOpen,
   Briefcase,
   Calendar,
@@ -57,6 +58,7 @@ import {
   type BookletRegionFilter,
 } from '../lib/bookletLocationSort';
 import { compactBookletAddress, compactBookletOccupation } from '../lib/bookletTextCompact';
+import { sortByManualPositions } from '../lib/directorySort';
 import type { KarmaSubmission, Language } from '../types/models';
 
 export type BookletCardsPerPage = 4 | 6 | 8;
@@ -134,6 +136,8 @@ const DEFAULT_CARD_DESIGN: BookletCardDesignConfig = {
 const CARD_DESIGN_STORAGE_KEY = 'suryapunj_booklet_card_design_v1';
 const FIELD_CONFIG_STORAGE_KEY = 'suryapunj_booklet_fields_v1';
 const CARD_ORDER_STORAGE_KEY = 'suryapunj_booklet_card_order_v1';
+const IGNORED_CARDS_STORAGE_KEY = 'suryapunj_booklet_ignored_cards_v1';
+const MANUAL_POS_STORAGE_KEY = 'suryapunj_booklet_manual_pos_v1';
 
 interface SafeZoneMargins {
   topPct: number;
@@ -640,6 +644,25 @@ export function BookletExportModal({
   });
   const [checklistSearch, setChecklistSearch] = useState('');
   const [checklistSearchMode, setChecklistSearchMode] = useState<DirectorySearchMode>('all');
+  const [ignoredIds, setIgnoredIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(IGNORED_CARDS_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [ignoreInput, setIgnoreInput] = useState('');
+  const [showIgnorePanel, setShowIgnorePanel] = useState(false);
+  const [manualPosMap, setManualPosMap] = useState<Record<string, number>>(() => {
+    try {
+      const raw = localStorage.getItem(MANUAL_POS_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [draftPosMap, setDraftPosMap] = useState<Record<string, string>>({});
   const [fields, setFields] = useState<BookletFieldConfig>(() => {
     try {
       const raw = localStorage.getItem(FIELD_CONFIG_STORAGE_KEY);
@@ -709,6 +732,22 @@ export function BookletExportModal({
 
   useEffect(() => {
     try {
+      localStorage.setItem(IGNORED_CARDS_STORAGE_KEY, JSON.stringify(ignoredIds));
+    } catch {
+      // ignore
+    }
+  }, [ignoredIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MANUAL_POS_STORAGE_KEY, JSON.stringify(manualPosMap));
+    } catch {
+      // ignore
+    }
+  }, [manualPosMap]);
+
+  useEffect(() => {
+    try {
       if (activeBgId) localStorage.setItem(BG_ACTIVE_KEY, activeBgId);
       else localStorage.removeItem(BG_ACTIVE_KEY);
     } catch {
@@ -762,32 +801,43 @@ export function BookletExportModal({
 
   const pageRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
+  const ignoredIdSet = useMemo(() => new Set(ignoredIds), [ignoredIds]);
+
+  const ignoredProfiles = useMemo(
+    () => profiles.filter((p) => ignoredIdSet.has(p.id) && p.matrimonial),
+    [profiles, ignoredIdSet]
+  );
+
   const eligibleProfiles = useMemo(() => {
     const pool = includePending ? [...approvedProfiles, ...pendingProfiles] : approvedProfiles;
     return pool.filter((p) => {
+      if (ignoredIdSet.has(p.id)) return false;
       if (!matchesBookletRegionFilter(p.matrimonial?.cityState, regionFilter)) return false;
       if (p.status === 'pending') return true;
       if (!onlyComplete100) return true;
       return Boolean(p.matrimonial && computeBiodataCompleteness(p.matrimonial).isComplete);
     });
-  }, [approvedProfiles, pendingProfiles, includePending, onlyComplete100, regionFilter]);
+  }, [approvedProfiles, pendingProfiles, ignoredIdSet, includePending, onlyComplete100, regionFilter]);
 
   const orderedEligibleProfiles = useMemo(() => {
     const base = locationSortEnabled
       ? sortBookletByLocationAndSurname(eligibleProfiles)
       : eligibleProfiles;
-    if (customOrderIds.length === 0) return base;
-    const rank = new Map<string, number>();
-    customOrderIds.forEach((id, idx) => rank.set(id, idx));
-    return [...base].sort((a, b) => {
-      const ra = rank.get(a.id);
-      const rb = rank.get(b.id);
-      if (ra !== undefined && rb !== undefined) return ra - rb;
-      if (ra !== undefined) return -1;
-      if (rb !== undefined) return 1;
-      return 0;
-    });
-  }, [eligibleProfiles, customOrderIds, locationSortEnabled]);
+    let customSorted = base;
+    if (customOrderIds.length > 0) {
+      const rank = new Map<string, number>();
+      customOrderIds.forEach((id, idx) => rank.set(id, idx));
+      customSorted = [...base].sort((a, b) => {
+        const ra = rank.get(a.id);
+        const rb = rank.get(b.id);
+        if (ra !== undefined && rb !== undefined) return ra - rb;
+        if (ra !== undefined) return -1;
+        if (rb !== undefined) return 1;
+        return 0;
+      });
+    }
+    return sortByManualPositions(customSorted, manualPosMap);
+  }, [eligibleProfiles, customOrderIds, manualPosMap, locationSortEnabled]);
 
   const scopedProfiles = useMemo(() => {
     return orderedEligibleProfiles.filter((p) => {
@@ -1423,16 +1473,31 @@ export function BookletExportModal({
                   कार्ड चुनें ({selectedProfiles.length}/{scopedProfiles.length})
                 </p>
                 <div className="flex flex-wrap gap-1">
-                  {customOrderIds.length > 0 && (
+                  {(customOrderIds.length > 0 || Object.keys(manualPosMap).length > 0) && (
                     <button
                       type="button"
-                      onClick={() => setCustomOrderIds([])}
+                      onClick={() => {
+                        setCustomOrderIds([]);
+                        setManualPosMap({});
+                        setDraftPosMap({});
+                      }}
                       className="inline-flex items-center gap-0.5 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900"
                       title="क्रम रीसेट करें"
                     >
                       <RotateCcw className="h-2.5 w-2.5" /> क्रम रीसेट
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setShowIgnorePanel((v) => !v)}
+                    className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-extrabold ${
+                      showIgnorePanel || ignoredIds.length > 0
+                        ? 'border-red-300 bg-red-50 text-red-800'
+                        : 'border-slate-300 bg-white text-slate-700'
+                    }`}
+                  >
+                    <Ban className="h-3 w-3" /> इग्नोर ({ignoredIds.length})
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1453,6 +1518,103 @@ export function BookletExportModal({
                   </button>
                 </div>
               </div>
+
+              {showIgnorePanel && (
+                <div className="space-y-1.5 rounded-xl border border-red-200 bg-red-50/70 p-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10.5px] font-black text-red-900">
+                      कार्ड इग्नोर लिस्ट ({ignoredProfiles.length})
+                    </span>
+                    {selectedProfiles.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const toIgnore = selectedProfiles.map((p) => p.id);
+                          setIgnoredIds((prev) => Array.from(new Set([...prev, ...toIgnore])));
+                          setSelectedIds(new Set());
+                        }}
+                        className="rounded border border-red-300 bg-white px-1.5 py-0.5 text-[9.5px] font-extrabold text-red-800 hover:bg-red-100"
+                      >
+                        चयनित ({selectedProfiles.length}) इग्नोर करें
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex gap-1">
+                    <input
+                      value={ignoreInput}
+                      onChange={(e) => setIgnoreInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && ignoreInput.trim()) {
+                          e.preventDefault();
+                          const matchedIds = profiles
+                            .filter((p) =>
+                              matchesDirectorySearchMode(p, ignoreInput, 'all', true)
+                            )
+                            .map((p) => p.id);
+                          if (matchedIds.length > 0) {
+                            setIgnoredIds((prev) => Array.from(new Set([...prev, ...matchedIds])));
+                            setIgnoreInput('');
+                          }
+                        }
+                      }}
+                      placeholder="नंबर डालें (05, 11, 2665, JSPMAT2665)..."
+                      className="h-7 min-w-0 flex-1 rounded-lg border border-red-200 bg-white px-2 text-[10.5px] font-semibold outline-none focus:border-red-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!ignoreInput.trim()) return;
+                        const matchedIds = profiles
+                          .filter((p) =>
+                            matchesDirectorySearchMode(p, ignoreInput, 'all', true)
+                          )
+                          .map((p) => p.id);
+                        if (matchedIds.length > 0) {
+                          setIgnoredIds((prev) => Array.from(new Set([...prev, ...matchedIds])));
+                          setIgnoreInput('');
+                        }
+                      }}
+                      className="shrink-0 rounded-lg bg-red-700 px-2 py-1 text-[10px] font-extrabold text-white hover:bg-red-800"
+                    >
+                      इग्नोर करें
+                    </button>
+                  </div>
+                  {ignoredProfiles.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
+                        {ignoredProfiles.map((ip) => (
+                          <span
+                            key={ip.id}
+                            className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-1.5 py-0.5 text-[9.5px] font-bold text-red-900"
+                          >
+                            <span>
+                              #{extractSheetSerial(ip)}{' '}
+                              {formatCandidateDisplayName(ip.matrimonial?.candidateName || '').slice(0, 14)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setIgnoredIds((prev) => prev.filter((id) => id !== ip.id))
+                              }
+                              className="text-red-600 hover:text-red-900"
+                              title="वापस लाएं"
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIgnoredIds([])}
+                        className="text-[9.5px] font-extrabold text-red-800 underline"
+                      >
+                        सभी इग्नोर कार्ड वापस लाएं
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-1">
                 {(
@@ -1595,6 +1757,63 @@ export function BookletExportModal({
                       </button>
 
                       <div className="flex shrink-0 items-center gap-0.5">
+                        <input
+                          type="number"
+                          min={1}
+                          value={
+                            draftPosMap[p.id] !== undefined
+                              ? draftPosMap[p.id]
+                              : manualPosMap[p.id] !== undefined
+                                ? String(manualPosMap[p.id])
+                                : ''
+                          }
+                          onChange={(e) =>
+                            setDraftPosMap((prev) => ({ ...prev, [p.id]: e.target.value }))
+                          }
+                          onBlur={() => {
+                            const raw = draftPosMap[p.id];
+                            if (raw === undefined) return;
+                            const num = Number(raw.trim());
+                            setManualPosMap((prev) => {
+                              const next = { ...prev };
+                              if (!raw.trim() || !Number.isFinite(num) || num < 1) {
+                                delete next[p.id];
+                              } else {
+                                next[p.id] = Math.floor(num);
+                              }
+                              return next;
+                            });
+                            setDraftPosMap((prev) => {
+                              const next = { ...prev };
+                              delete next[p.id];
+                              return next;
+                            });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              (e.currentTarget as HTMLInputElement).blur();
+                            }
+                          }}
+                          placeholder="#"
+                          title="मैन्युअल क्रम संख्या (1, 2, 3...)"
+                          className={`h-6 w-9 rounded border text-center text-[10px] font-black outline-none focus:border-amber-600 ${
+                            manualPosMap[p.id] !== undefined
+                              ? 'border-amber-500 bg-amber-50 text-amber-950'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setIgnoredIds((prev) =>
+                              prev.includes(p.id) ? prev : [...prev, p.id]
+                            )
+                          }
+                          title="इस कार्ड को इग्नोर करें"
+                          className="rounded border border-slate-200 bg-white p-0.5 text-red-600 hover:bg-red-50"
+                        >
+                          <Ban className="h-3 w-3" />
+                        </button>
                         <button
                           type="button"
                           disabled={idx === 0}

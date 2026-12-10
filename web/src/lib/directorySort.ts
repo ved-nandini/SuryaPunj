@@ -70,3 +70,22 @@ export function sortDirectorySubmissions(
       });
   }
 }
+
+export function sortByManualPositions<T extends { id: string }>(
+  items: T[],
+  manualPosMap: Record<string, number>
+): T[] {
+  const entries = Object.entries(manualPosMap).filter(
+    ([, pos]) => Number.isFinite(pos) && pos >= 1
+  );
+  if (entries.length === 0) return items;
+  const posById = new Map<string, number>(entries);
+  return [...items].sort((a, b) => {
+    const pa = posById.get(a.id);
+    const pb = posById.get(b.id);
+    if (pa !== undefined && pb !== undefined) return pa - pb;
+    if (pa !== undefined) return -1;
+    if (pb !== undefined) return 1;
+    return 0;
+  });
+}
