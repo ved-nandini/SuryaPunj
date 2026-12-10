@@ -1,10 +1,17 @@
-import { CheckCircle2, Clock, ExternalLink, Film, Plus, Sparkles, Trash2, X, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, ExternalLink, Film, Hash, Plus, Sparkles, Trash2, X, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import karmaEmblem from '../../assets/logos/karma_emblem.png';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { buildKarmaPrograms } from '../../data/karmaPrograms';
 import { getEventCountdown, getSocialVideoEmbed } from '../../lib/karmaFeedCountdown';
+import {
+  appendHashtagToText,
+  DEFAULT_PROGRAM_HASHTAGS,
+  extractHashtags,
+  syncPageSeo,
+} from '../../lib/seoHelper';
 import {
   createKarmaFeedPost,
   deleteKarmaVideo,
@@ -20,6 +27,9 @@ export function KarmaVideosPage() {
   const { user, isKarmaAdmin, isMasterAdmin } = useAuth();
   const canModerate = Boolean(isKarmaAdmin || isMasterAdmin);
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTagFilter = searchParams.get('tag') || '';
+
   const [videos, setVideos] = useState<KarmaVideo[]>([]);
   const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,8 +41,7 @@ export function KarmaVideosPage() {
   // Modal state
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
+  const [caption, setCaption] = useState('');
   const [aspectRatio, setAspectRatio] = useState<'9:16' | '16:9'>('9:16');
   const [selectedProgramId, setSelectedProgramId] = useState<string>('sammelan-2026');
   const [showInHomeFeed, setShowInHomeFeed] = useState<boolean>(true);
@@ -74,6 +83,12 @@ export function KarmaVideosPage() {
   const handleUploadSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    if (!caption.trim()) {
+      setBannerError(
+        lang === 'hi' ? 'कृपया वीडियो का कैप्शन लिखें।' : 'Please enter a video caption.'
+      );
+      return;
+    }
     if (!youtubeUrl.trim()) {
       setBannerError(
         lang === 'hi'
@@ -88,9 +103,13 @@ export function KarmaVideosPage() {
     setBannerNotice(null);
     try {
       const finalUrl = youtubeUrl.trim();
+      const cleanCaption = caption.trim();
+      const firstLine = cleanCaption.split('\n').find((l) => l.trim())?.trim() || cleanCaption;
+      const derivedTitle = firstLine.slice(0, 180);
+
       const created = await submitKarmaVideo({
-        title: title.trim(),
-        description: description.trim(),
+        title: derivedTitle,
+        description: cleanCaption,
         videoUrl: finalUrl,
         sourceType: 'youtube',
         aspectRatio,
@@ -107,10 +126,10 @@ export function KarmaVideosPage() {
 
       if (created.status === 'approved' && showInHomeFeed && selectedProgram) {
         await createKarmaFeedPost({
-          titleHi: created.title,
-          titleEn: created.title,
-          bodyHi: created.description || selectedProgram.subtitleHi,
-          bodyEn: created.description || selectedProgram.subtitleEn,
+          titleHi: derivedTitle,
+          titleEn: derivedTitle,
+          bodyHi: cleanCaption,
+          bodyEn: cleanCaption,
           tag: 'event',
           location: selectedProgram.venueHi,
           pinned: false,
@@ -128,8 +147,7 @@ export function KarmaVideosPage() {
       }
 
       setModalOpen(false);
-      setTitle('');
-      setDescription('');
+      setCaption('');
       setYoutubeUrl('');
       setBannerNotice(
         created.status === 'approved'
@@ -197,8 +215,42 @@ export function KarmaVideosPage() {
   const visibleVideos = videos.filter((v) => {
     if (canModerate && statusFilter !== 'all' && v.status !== statusFilter) return false;
     if (programFilter !== 'all' && v.programId !== programFilter) return false;
+    if (activeTagFilter) {
+      const tags = extractHashtags(`${v.title} ${v.description}`).map((tag) => tag.toLowerCase());
+      if (!tags.includes(activeTagFilter.toLowerCase())) return false;
+    }
     return true;
   });
+
+  useEffect(() => {
+    const allTags = Array.from(
+      new Set(videos.flatMap((v) => extractHashtags(`${v.title} ${v.description}`)))
+    );
+    syncPageSeo({
+      title: activeTagFilter
+        ? `${activeTagFilter} | सम्मेलन वीडियोज़ — सूर्य पुंज`
+        : 'सम्मेलन वीडियोज़ व रील्स | क्षत्रिय राजपूत एकता सम्मेलन 2026 — सूर्य पुंज',
+      description:
+        visibleVideos[0]?.description ||
+        'क्षत्रिय राजपूत एकता सम्मेलन 2026 के आधिकारिक वीडियो, रील्स एवं समाज संदेश।',
+      hashtags: allTags,
+      url:
+        typeof window !== 'undefined'
+          ? window.location.href
+          : 'https://suryapunj.org/karma/videos',
+      eventName: 'क्षत्रिय राजपूत एकता सम्मेलन 2026',
+      eventDateIso: config?.eventDateIso,
+      eventLocation: config?.venueHi,
+      videoItems: visibleVideos
+        .filter((v) => v.status === 'approved')
+        .map((v) => ({
+          name: v.title,
+          description: v.description || v.title,
+          url: v.videoUrl,
+          uploadDate: v.createdAt,
+        })),
+    });
+  }, [videos, visibleVideos, activeTagFilter, config]);
 
   return (
     <div className="space-y-4">
@@ -280,6 +332,17 @@ export function KarmaVideosPage() {
             {lang === 'hi' ? p.titleHi : p.titleEn}
           </button>
         ))}
+        {activeTagFilter && (
+          <button
+            type="button"
+            onClick={() => setSearchParams({})}
+            className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-sky-700 px-3 py-1 text-xs font-extrabold text-white"
+          >
+            <Hash className="h-3 w-3" />
+            <span>{activeTagFilter.replace(/^#/, '')}</span>
+            <X className="h-3 w-3" />
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -405,8 +468,27 @@ export function KarmaVideosPage() {
                     )}
                   </div>
 
-                  <h3 className="text-sm font-extrabold text-slate-900 sm:text-base">{v.title}</h3>
-                  {v.description && <p className="mt-1 text-xs leading-relaxed text-slate-600">{v.description}</p>}
+                  <p className="whitespace-pre-line text-sm font-semibold leading-relaxed text-slate-800">
+                    {v.description || v.title}
+                  </p>
+                  {(() => {
+                    const tags = extractHashtags(`${v.title} ${v.description}`);
+                    if (tags.length === 0) return null;
+                    return (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {tags.map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => setSearchParams({ tag })}
+                            className="rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-800 hover:bg-sky-100"
+                          >
+                            {tag}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   <p className="mt-2 text-[11px] font-medium text-slate-400">{v.uploadedByName}</p>
 
                   {canModerate && (
@@ -448,7 +530,7 @@ export function KarmaVideosPage() {
         </div>
       )}
 
-      {/* Upload Video Dialog */}
+      {/* Upload Video Dialog (Scrollable with Sticky Header & Publish Footer) */}
       <dialog
         ref={dialogRef}
         aria-labelledby="upload-video-title"
@@ -456,10 +538,13 @@ export function KarmaVideosPage() {
           e.preventDefault();
           setModalOpen(false);
         }}
-        className="w-full max-w-md rounded-3xl bg-white p-0 shadow-2xl"
+        className="m-auto max-h-[90dvh] w-[95vw] max-w-md overflow-hidden rounded-3xl bg-white p-0 shadow-2xl"
       >
-        <div className="rounded-3xl border border-amber-200 bg-white p-5">
-          <div className="mb-4 flex items-center justify-between">
+        <form
+          onSubmit={handleUploadSubmit}
+          className="flex max-h-[90dvh] flex-col rounded-3xl border border-amber-200 bg-white"
+        >
+          <div className="flex shrink-0 items-center justify-between border-b border-amber-100 px-5 py-3.5">
             <h1 id="upload-video-title" className="text-base font-extrabold text-slate-900">
               {t.videos.uploadBtn}
             </h1>
@@ -467,13 +552,13 @@ export function KarmaVideosPage() {
               type="button"
               onClick={() => setModalOpen(false)}
               aria-label={lang === 'hi' ? 'बंद करें' : 'Close'}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-slate-100 p-1.5 text-slate-600 hover:bg-slate-200"
+              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full bg-slate-100 p-1.5 text-slate-600 hover:bg-slate-200"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <form onSubmit={handleUploadSubmit} className="space-y-3.5">
+          <div className="flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
             {bannerError && (
               <div
                 role="alert"
@@ -484,28 +569,32 @@ export function KarmaVideosPage() {
             )}
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">
-                {lang === 'hi' ? 'वीडियो का शीर्षक *' : 'Video Title *'}
-              </label>
-              <input
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={lang === 'hi' ? 'उदा. शाहपुर सम्मेलन आमंत्रण' : 'e.g. Sammelan invitation clip'}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">
-                {lang === 'hi' ? 'विवरण' : 'Description'}
+                {lang === 'hi' ? 'कैप्शन * (हैशटैग # सहित)' : 'Caption * (with #hashtags)'}
               </label>
               <textarea
-                rows={2}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                required
+                rows={3}
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                placeholder={
+                  lang === 'hi'
+                    ? 'वीडियो का पूरा कैप्शन लिखें... #क्षत्रिय_राजपूत_एकता_सम्मेलन_2026 #सूर्यपुंज'
+                    : 'Write complete video caption with #hashtags...'
+                }
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
               />
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {DEFAULT_PROGRAM_HASHTAGS.slice(0, 5).map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setCaption((prev) => appendHashtagToText(prev, tag))}
+                    className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800 hover:bg-sky-100"
+                  >
+                    + {tag}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div>
@@ -635,7 +724,9 @@ export function KarmaVideosPage() {
                   : 'Display with official Sammelan Event Frame'}
               </span>
             </label>
+          </div>
 
+          <div className="shrink-0 border-t border-amber-100 bg-white px-5 py-3.5">
             <button
               type="submit"
               disabled={submitting}
@@ -658,8 +749,8 @@ export function KarmaVideosPage() {
                     ? 'अप्रूवल के लिए भेजें'
                     : 'Submit for Approval'}
             </button>
-          </form>
-        </div>
+          </div>
+        </form>
       </dialog>
     </div>
   );

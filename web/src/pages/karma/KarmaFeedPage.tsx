@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Film,
   GraduationCap,
+  Hash,
   HeartHandshake,
   Images,
   Link2,
@@ -44,6 +45,12 @@ import {
   sortKarmaFeedPosts,
 } from '../../lib/karmaFeedCountdown';
 import {
+  appendHashtagToText,
+  DEFAULT_PROGRAM_HASHTAGS,
+  extractHashtags,
+  syncPageSeo,
+} from '../../lib/seoHelper';
+import {
   createKarmaFeedPost,
   deleteKarmaFeedPost,
   fileToUploadUrl,
@@ -57,8 +64,9 @@ export function KarmaFeedPage() {
   const { lang, t } = useLanguage();
   const { user, isKarmaAdmin, isMasterAdmin } = useAuth();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const sharedPostId = searchParams.get('post');
+  const activeTagFilter = searchParams.get('tag') || '';
   const [posts, setPosts] = useState<KarmaFeedPost[]>([]);
   const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [loading, setLoading] = useState(true);
@@ -193,10 +201,52 @@ export function KarmaFeedPage() {
     void loadFeed();
   }, [loadFeed]);
 
-  const { stories, feedPosts } = useMemo(
-    () => partitionKarmaFeedByFormat(posts, nowMs),
-    [posts, nowMs]
-  );
+  const { stories, feedPosts } = useMemo(() => {
+    const partitioned = partitionKarmaFeedByFormat(posts, nowMs);
+    if (!activeTagFilter) return partitioned;
+    const target = activeTagFilter.toLowerCase();
+    return {
+      stories: partitioned.stories,
+      feedPosts: partitioned.feedPosts.filter((p) =>
+        extractHashtags(`${p.titleHi} ${p.bodyHi} ${p.programTitleHi || ''}`).some(
+          (tag) => tag.toLowerCase() === target
+        )
+      ),
+    };
+  }, [posts, nowMs, activeTagFilter]);
+
+  useEffect(() => {
+    const targetPost = sharedPostId ? posts.find((p) => p.id === sharedPostId) : undefined;
+    const allTags = Array.from(
+      new Set(
+        posts.flatMap((p) =>
+          extractHashtags(`${p.titleHi} ${p.bodyHi} ${p.programTitleHi || ''}`)
+        )
+      )
+    );
+    syncPageSeo({
+      title: targetPost
+        ? `${targetPost.programTitleHi || targetPost.titleHi} — सूर्य पुंज`
+        : activeTagFilter
+          ? `${activeTagFilter} | कर्म होम फीड — सूर्य पुंज`
+          : 'कर्म होम फीड | क्षत्रिय राजपूत एकता सम्मेलन 2026 — सूर्य पुंज',
+      description:
+        targetPost?.bodyHi ||
+        feedPosts[0]?.bodyHi ||
+        'क्षत्रिय राजपूत एकता सम्मेलन 2026 — लाइव अपडेट्स, कार्यक्रम और विवाह परिचय निर्देशिका।',
+      hashtags: targetPost
+        ? extractHashtags(`${targetPost.titleHi} ${targetPost.bodyHi}`)
+        : allTags,
+      url:
+        typeof window !== 'undefined'
+          ? window.location.href
+          : 'https://suryapunj.org/karma/feed',
+      imageUrl: targetPost?.imageUrl || feedPosts[0]?.imageUrl,
+      eventName: targetPost?.programTitleHi || 'क्षत्रिय राजपूत एकता सम्मेलन 2026',
+      eventDateIso: targetPost?.eventDateIso || config?.eventDateIso,
+      eventLocation: targetPost?.location || config?.venueHi,
+    });
+  }, [posts, feedPosts, sharedPostId, activeTagFilter, config]);
 
   const shareOrigin =
     typeof window !== 'undefined' && window.location.origin
@@ -590,15 +640,29 @@ export function KarmaFeedPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">कैप्शन *</label>
+            <label className="mb-1 block text-xs font-bold text-slate-700">
+              कैप्शन * (SEO हैशटैग # सहित)
+            </label>
             <textarea
               required
               rows={3}
               value={postBody}
               onChange={(e) => setPostBody(e.target.value)}
-              placeholder="पोस्ट का कैप्शन और विवरण हिंदी में लिखें..."
+              placeholder="पोस्ट का कैप्शन और विवरण हिंदी में लिखें... #क्षत्रिय_राजपूत_एकता_सम्मेलन_2026 #सूर्यपुंज"
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
             />
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {DEFAULT_PROGRAM_HASHTAGS.slice(0, 5).map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setPostBody((prev) => appendHashtagToText(prev, tag))}
+                  className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800 hover:bg-sky-100"
+                >
+                  + {tag}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -1080,6 +1144,28 @@ export function KarmaFeedPage() {
         );
       })()}
 
+      {/* Active Hashtag Filter Banner */}
+      {activeTagFilter && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs font-extrabold text-sky-950">
+          <span className="inline-flex items-center gap-1.5">
+            <Hash className="h-3.5 w-3.5 text-sky-700" />
+            <span>
+              {lang === 'hi'
+                ? `हैशटैग फ़िल्टर सक्रिय: ${activeTagFilter} (${feedPosts.length} पोस्ट)`
+                : `Hashtag Filter: ${activeTagFilter} (${feedPosts.length})`}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setSearchParams({})}
+            className="inline-flex items-center gap-1 rounded-lg bg-sky-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-sky-800"
+          >
+            <span>{lang === 'hi' ? 'हटाएँ' : 'Clear'}</span>
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+
       {/* Social Feed List */}
       {loading ? (
         <div className="space-y-3">
@@ -1301,6 +1387,27 @@ export function KarmaFeedPage() {
                           <span>{post.location}</span>
                         </p>
                       )}
+
+                      {(() => {
+                        const tags = extractHashtags(
+                          `${post.titleHi} ${post.bodyHi} ${post.programTitleHi || ''}`
+                        );
+                        if (tags.length === 0) return null;
+                        return (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {tags.map((tag) => (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() => setSearchParams({ tag })}
+                                className="rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-800 hover:bg-sky-100"
+                              >
+                                {tag}
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                   {/* Notify & WhatsApp Share Bar */}
