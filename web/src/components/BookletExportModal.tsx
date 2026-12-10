@@ -462,8 +462,8 @@ function RoyalHeritageBookletCard({
       {/* Left Column: Photo Moved Higher + Candidate Name Directly Below Photo */}
       <div
         style={{ width: `${leftColW}px` }}
-        className={`flex shrink-0 flex-col items-center justify-start ${
-          design.serialPosition === 'top-left' ? 'pt-3.5' : 'pt-0.5'
+        className={`flex shrink-0 flex-col items-center justify-center ${
+          design.serialPosition === 'top-left' ? 'pt-3.5 pb-0.5' : 'py-0.5'
         }`}
       >
         <div
@@ -500,7 +500,7 @@ function RoyalHeritageBookletCard({
       {/* Right Column: Starts Directly with Father Name + Aligned Icon Rows */}
       <div
         style={{ fontSize: `${detailsSize}px` }}
-        className={`flex min-h-0 min-w-0 flex-1 flex-col justify-start pt-0.5 text-slate-900 ${lineHeightClass}`}
+        className={`flex min-h-0 min-w-0 flex-1 flex-col justify-center py-0.5 text-slate-900 ${lineHeightClass}`}
       >
         {fields.father && hasVal(m.fatherName) && (
           <p
