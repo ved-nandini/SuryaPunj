@@ -58,7 +58,12 @@ export interface KarmaFeedPost {
   bodyHi: string;
   bodyEn: string;
   imageUrl?: string;
+  imageUrls?: string[];
   drawableKey?: string;
+  postFormat?: 'post' | 'story' | 'reel';
+  aspectRatio?: '1:1' | '4:5' | '9:16';
+  videoUrl?: string;
+  videoSourceType?: 'youtube' | 'upload';
   tag: 'meeting' | 'event' | 'announcement' | 'discussion';
   location?: string;
   pinned?: boolean;
@@ -77,7 +82,13 @@ export interface KarmaVideo {
   description: string;
   videoUrl: string;
   sourceType: 'youtube' | 'upload';
+  aspectRatio?: '9:16' | '16:9';
   withEventFrame: boolean;
+  programId?: string;
+  programTitleHi?: string;
+  programTitleEn?: string;
+  eventDateIso?: string;
+  showInHomeFeed?: boolean;
   uploadedByUid: string;
   uploadedByName: string;
   uploaderRole: UserRole;

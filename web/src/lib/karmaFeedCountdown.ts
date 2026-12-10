@@ -169,3 +169,53 @@ export function buildFeedWhatsAppShareUrl(
   const message = buildFeedWhatsAppMessage(post, countdown, lang, feedUrl);
   return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
+
+export const MAX_FEED_PHOTOS = 8;
+
+export function clampFeedImages(urls?: string[], fallbackSingle?: string): string[] {
+  const list = Array.isArray(urls)
+    ? urls.map((u) => (typeof u === 'string' ? u.trim() : '')).filter(Boolean)
+    : [];
+  if (list.length > 0) {
+    return list.slice(0, MAX_FEED_PHOTOS);
+  }
+  return fallbackSingle && fallbackSingle.trim() ? [fallbackSingle.trim()] : [];
+}
+
+export function partitionKarmaFeedByFormat(
+  posts: KarmaFeedPost[],
+  nowMs: number = Date.now()
+): { stories: KarmaFeedPost[]; feedPosts: KarmaFeedPost[] } {
+  const stories: KarmaFeedPost[] = [];
+  const main: KarmaFeedPost[] = [];
+  for (const post of posts) {
+    if (post.postFormat === 'story') {
+      stories.push(post);
+    } else {
+      main.push(post);
+    }
+  }
+  return {
+    stories: sortKarmaFeedPosts(stories, nowMs),
+    feedPosts: sortKarmaFeedPosts(main, nowMs),
+  };
+}
+
+export function getYoutubeEmbedUrl(rawUrl: string): string | null {
+  try {
+    const u = new URL(rawUrl);
+    if (u.hostname.includes('youtu.be')) {
+      return `https://www.youtube.com/embed/${u.pathname.slice(1)}`;
+    }
+    const v = u.searchParams.get('v');
+    if (v) return `https://www.youtube.com/embed/${v}`;
+    if (u.pathname.includes('/embed/')) return rawUrl;
+    if (u.pathname.includes('/shorts/')) {
+      const id = u.pathname.split('/shorts/')[1]?.split('/')[0];
+      if (id) return `https://www.youtube.com/embed/${id}`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

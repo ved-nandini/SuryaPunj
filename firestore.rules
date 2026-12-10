@@ -289,7 +289,9 @@ service cloud.firestore {
     function isValidKarmaFeedPost(data) {
       let allowed = [
         'titleHi', 'titleEn', 'bodyHi', 'bodyEn', 'imageUrl', 'drawableKey',
-        'tag', 'location', 'pinned', 'authorName', 'createdAt'
+        'tag', 'location', 'pinned', 'authorName', 'createdAt',
+        'postFormat', 'aspectRatio', 'imageUrls', 'videoUrl', 'videoSourceType',
+        'programId', 'programTitleHi', 'programTitleEn', 'eventDateIso', 'notifyEnabled'
       ];
       let required = [
         'titleHi', 'titleEn', 'bodyHi', 'bodyEn',
@@ -307,16 +309,32 @@ service cloud.firestore {
         isValidOptionalStringInMap(data, 'location', 200) &&
         data.pinned is bool &&
         isNonEmptyString(data.authorName, 100) &&
-        isValidTimestamp(data.createdAt);
+        isValidTimestamp(data.createdAt) &&
+        (!('postFormat' in data) || data.postFormat in ['post', 'story', 'reel']) &&
+        (!('aspectRatio' in data) || data.aspectRatio in ['1:1', '4:5', '9:16']) &&
+        (!('imageUrls' in data) || (data.imageUrls is list && data.imageUrls.size() <= 8)) &&
+        isValidOptionalMediaUrlInMap(data, 'videoUrl') &&
+        (!('videoSourceType' in data) || data.videoSourceType in ['youtube', 'upload']) &&
+        isValidOptionalStringInMap(data, 'programId', 80) &&
+        isValidOptionalStringInMap(data, 'programTitleHi', 200) &&
+        isValidOptionalStringInMap(data, 'programTitleEn', 200) &&
+        isValidOptionalStringInMap(data, 'eventDateIso', 60) &&
+        (!('notifyEnabled' in data) || data.notifyEnabled is bool);
     }
 
     function isValidKarmaVideo(data) {
-      let fields = [
+      let allowed = [
+        'title', 'description', 'videoUrl', 'sourceType', 'withEventFrame',
+        'uploadedByUid', 'uploadedByName', 'uploaderRole', 'status', 'createdAt',
+        'aspectRatio', 'programId', 'programTitleHi', 'programTitleEn',
+        'eventDateIso', 'showInHomeFeed'
+      ];
+      let required = [
         'title', 'description', 'videoUrl', 'sourceType', 'withEventFrame',
         'uploadedByUid', 'uploadedByName', 'uploaderRole', 'status', 'createdAt'
       ];
-      return hasOnlyAllowedFields(data, fields) &&
-        hasRequiredFields(data, fields) &&
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
         isNonEmptyString(data.title, 200) &&
         isBoundedString(data.description, 0, 2000) &&
         isValidHttpUrl(data.videoUrl) &&
@@ -326,7 +344,13 @@ service cloud.firestore {
         isNonEmptyString(data.uploadedByName, 100) &&
         isValidRole(data.uploaderRole) &&
         isValidStatus(data.status) &&
-        isValidTimestamp(data.createdAt);
+        isValidTimestamp(data.createdAt) &&
+        (!('aspectRatio' in data) || data.aspectRatio in ['9:16', '16:9']) &&
+        isValidOptionalStringInMap(data, 'programId', 80) &&
+        isValidOptionalStringInMap(data, 'programTitleHi', 200) &&
+        isValidOptionalStringInMap(data, 'programTitleEn', 200) &&
+        isValidOptionalStringInMap(data, 'eventDateIso', 60) &&
+        (!('showInHomeFeed' in data) || data.showInHomeFeed is bool);
     }
 
     function isValidDirectoryPhotoPath(url) {
@@ -681,7 +705,9 @@ service cloud.firestore {
         isValidKarmaVideo(request.resource.data) &&
         areImmutableFieldsUnchanged([
           'title', 'description', 'videoUrl', 'sourceType', 'withEventFrame',
-          'uploadedByUid', 'uploadedByName', 'uploaderRole', 'createdAt'
+          'uploadedByUid', 'uploadedByName', 'uploaderRole', 'createdAt',
+          'aspectRatio', 'programId', 'programTitleHi', 'programTitleEn',
+          'eventDateIso', 'showInHomeFeed'
         ]) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
         request.resource.data.status in ['pending', 'approved', 'rejected'];

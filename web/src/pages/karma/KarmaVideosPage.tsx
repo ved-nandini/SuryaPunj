@@ -1,35 +1,20 @@
-import { CheckCircle2, Film, Plus, Sparkles, Trash2, Upload, X, XCircle } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { CheckCircle2, Clock, Film, Plus, Sparkles, Trash2, Upload, X, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import karmaEmblem from '../../assets/logos/karma_emblem.png';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { buildKarmaPrograms } from '../../data/karmaPrograms';
+import { getEventCountdown, getYoutubeEmbedUrl } from '../../lib/karmaFeedCountdown';
 import {
+  createKarmaFeedPost,
   deleteKarmaVideo,
   fileToUploadUrl,
+  getKarmaConfig,
   listKarmaVideos,
   moderateKarmaVideo,
   submitKarmaVideo,
 } from '../../lib/storeService';
-import type { KarmaVideo, ModerationStatus } from '../../types/models';
-
-function getYoutubeEmbedUrl(rawUrl: string): string | null {
-  try {
-    const u = new URL(rawUrl);
-    if (u.hostname.includes('youtu.be')) {
-      return `https://www.youtube.com/embed/${u.pathname.slice(1)}`;
-    }
-    const v = u.searchParams.get('v');
-    if (v) return `https://www.youtube.com/embed/${v}`;
-    if (u.pathname.includes('/embed/')) return rawUrl;
-    if (u.pathname.includes('/shorts/')) {
-      const id = u.pathname.split('/shorts/')[1]?.split('/')[0];
-      if (id) return `https://www.youtube.com/embed/${id}`;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
+import type { AppKarmaConfig, KarmaVideo, ModerationStatus } from '../../types/models';
 
 export function KarmaVideosPage() {
   const { lang, t } = useLanguage();
@@ -37,8 +22,10 @@ export function KarmaVideosPage() {
   const canModerate = Boolean(isKarmaAdmin || isMasterAdmin);
 
   const [videos, setVideos] = useState<KarmaVideo[]>([]);
+  const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'all' | ModerationStatus>('all');
+  const [programFilter, setProgramFilter] = useState<string>('all');
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
   // Modal state
@@ -47,16 +34,29 @@ export function KarmaVideosPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [sourceType, setSourceType] = useState<'youtube' | 'upload'>('youtube');
+  const [aspectRatio, setAspectRatio] = useState<'9:16' | '16:9'>('9:16');
+  const [selectedProgramId, setSelectedProgramId] = useState<string>('sammelan-2026');
+  const [showInHomeFeed, setShowInHomeFeed] = useState<boolean>(true);
   const [youtubeUrl, setYoutubeUrl] = useState('');
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [withEventFrame, setWithEventFrame] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
+  const karmaPrograms = useMemo(() => buildKarmaPrograms(config), [config]);
+  const selectedProgram = useMemo(
+    () => karmaPrograms.find((p) => p.id === selectedProgramId) ?? null,
+    [karmaPrograms, selectedProgramId]
+  );
+
   const loadVideos = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await listKarmaVideos(canModerate, user?.uid);
+      const [data, cfg] = await Promise.all([
+        listKarmaVideos(canModerate, user?.uid),
+        getKarmaConfig(),
+      ]);
       setVideos(data);
+      setConfig(cfg);
     } finally {
       setLoading(false);
     }
@@ -94,11 +94,39 @@ export function KarmaVideosPage() {
         description: description.trim(),
         videoUrl: finalUrl,
         sourceType,
+        aspectRatio,
         withEventFrame,
+        programId: selectedProgram?.id,
+        programTitleHi: selectedProgram?.titleHi,
+        programTitleEn: selectedProgram?.titleEn,
+        eventDateIso: selectedProgram?.eventDateIso,
+        showInHomeFeed: Boolean(selectedProgram && showInHomeFeed),
         uploadedByUid: user.uid,
         uploadedByName: user.displayName,
         uploaderRole: isMasterAdmin ? 'master_admin' : isKarmaAdmin ? 'admin' : 'user',
       });
+
+      if (created.status === 'approved' && showInHomeFeed && selectedProgram) {
+        await createKarmaFeedPost({
+          titleHi: created.title,
+          titleEn: created.title,
+          bodyHi: created.description || selectedProgram.subtitleHi,
+          bodyEn: created.description || selectedProgram.subtitleEn,
+          tag: 'event',
+          location: selectedProgram.venueHi,
+          pinned: false,
+          postFormat: aspectRatio === '9:16' ? 'reel' : 'post',
+          aspectRatio: aspectRatio === '9:16' ? '9:16' : undefined,
+          videoUrl: created.videoUrl,
+          videoSourceType: created.sourceType,
+          authorName: created.uploadedByName,
+          programId: selectedProgram.id,
+          programTitleHi: selectedProgram.titleHi,
+          programTitleEn: selectedProgram.titleEn,
+          eventDateIso: selectedProgram.eventDateIso,
+          notifyEnabled: true,
+        });
+      }
 
       setModalOpen(false);
       setTitle('');
@@ -108,7 +136,9 @@ export function KarmaVideosPage() {
       setBannerNotice(
         created.status === 'approved'
           ? lang === 'hi'
-            ? 'वीडियो सीधे लाइव (Published) हो गया है!'
+            ? showInHomeFeed && selectedProgram
+              ? 'वीडियो लाइव हो गया और कार्यक्रम की होम फीड पर भी जुड़ गया!'
+              : 'वीडियो सीधे लाइव (Published) हो गया है!'
             : 'Video published directly live!'
           : t.videos.pendingNotice
       );
@@ -120,6 +150,27 @@ export function KarmaVideosPage() {
 
   const handleModerate = async (video: KarmaVideo, nextStatus: ModerationStatus) => {
     await moderateKarmaVideo(video.id, nextStatus);
+    if (nextStatus === 'approved' && video.showInHomeFeed && video.programTitleHi) {
+      await createKarmaFeedPost({
+        titleHi: video.title,
+        titleEn: video.title,
+        bodyHi: video.description || video.programTitleHi,
+        bodyEn: video.description || video.programTitleEn || video.programTitleHi,
+        tag: 'event',
+        location: config?.venueHi,
+        pinned: false,
+        postFormat: video.aspectRatio === '9:16' ? 'reel' : 'post',
+        aspectRatio: video.aspectRatio === '9:16' ? '9:16' : undefined,
+        videoUrl: video.videoUrl,
+        videoSourceType: video.sourceType,
+        authorName: video.uploadedByName,
+        programId: video.programId,
+        programTitleHi: video.programTitleHi,
+        programTitleEn: video.programTitleEn,
+        eventDateIso: video.eventDateIso,
+        notifyEnabled: true,
+      });
+    }
     setBannerNotice(
       nextStatus === 'approved'
         ? lang === 'hi'
@@ -140,9 +191,11 @@ export function KarmaVideosPage() {
 
   const pendingCount = videos.filter((v) => v.status === 'pending').length;
   const approvedCount = videos.filter((v) => v.status === 'approved').length;
-  const visibleVideos = canModerate
-    ? videos.filter((v) => statusFilter === 'all' || v.status === statusFilter)
-    : videos;
+  const visibleVideos = videos.filter((v) => {
+    if (canModerate && statusFilter !== 'all' && v.status !== statusFilter) return false;
+    if (programFilter !== 'all' && v.programId !== programFilter) return false;
+    return true;
+  });
 
   return (
     <div className="space-y-4">
@@ -197,6 +250,35 @@ export function KarmaVideosPage() {
         </div>
       )}
 
+      {/* Program Filter Strip */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-200 bg-white p-2.5 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setProgramFilter('all')}
+          className={`min-h-9 rounded-xl px-3 py-1 text-xs font-extrabold transition ${
+            programFilter === 'all'
+              ? 'bg-[#0b2c5d] text-white'
+              : 'border border-amber-200 bg-amber-50/50 text-slate-700 hover:bg-amber-100'
+          }`}
+        >
+          {lang === 'hi' ? 'सभी कार्यक्रम' : 'All Programs'}
+        </button>
+        {karmaPrograms.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => setProgramFilter(p.id)}
+            className={`min-h-9 rounded-xl px-3 py-1 text-xs font-bold transition ${
+              programFilter === p.id
+                ? 'bg-amber-600 text-white'
+                : 'border border-amber-200 bg-amber-50/50 text-slate-700 hover:bg-amber-100'
+            }`}
+          >
+            {lang === 'hi' ? p.titleHi : p.titleEn}
+          </button>
+        ))}
+      </div>
+
       {loading ? (
         <div className="space-y-3">
           {[1, 2].map((n) => (
@@ -243,7 +325,13 @@ export function KarmaVideosPage() {
                     </div>
                   )}
 
-                  <div className="aspect-video w-full overflow-hidden rounded-xl bg-black">
+                  <div
+                    className={
+                      v.aspectRatio === '9:16'
+                        ? 'mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-xl bg-black'
+                        : 'aspect-video w-full overflow-hidden rounded-xl bg-black'
+                    }
+                  >
                     {ytEmbed ? (
                       <iframe
                         src={ytEmbed}
@@ -260,6 +348,26 @@ export function KarmaVideosPage() {
 
                 <div className="p-4">
                   <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                    {v.programTitleHi && (
+                      <span className="rounded-full bg-[#0b2c5d] px-2.5 py-0.5 text-[10px] font-extrabold text-amber-200">
+                        {lang === 'hi' ? v.programTitleHi : v.programTitleEn || v.programTitleHi}
+                      </span>
+                    )}
+                    {v.eventDateIso && (() => {
+                      const vCd = getEventCountdown(v.eventDateIso);
+                      if (!vCd) return null;
+                      return (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-black text-white">
+                          <Clock className="h-2.5 w-2.5" />
+                          {lang === 'hi' ? vCd.badgeTextHi : vCd.badgeTextEn}
+                        </span>
+                      );
+                    })()}
+                    {v.aspectRatio === '9:16' && (
+                      <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-bold text-purple-900">
+                        रील (9:16)
+                      </span>
+                    )}
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                         v.uploaderRole === 'user'
@@ -432,6 +540,72 @@ export function KarmaVideosPage() {
                   className="hidden"
                   onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
                 />
+              </label>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">
+                {lang === 'hi' ? 'कार्यक्रम चुनें (कार्यक्रम की फीड लिंक करें)' : 'Select Program'}
+              </label>
+              <select
+                value={selectedProgramId}
+                onChange={(e) => setSelectedProgramId(e.target.value)}
+                className="min-h-11 w-full rounded-xl border border-amber-200 bg-amber-50/40 px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-amber-500"
+              >
+                <option value="">
+                  {lang === 'hi' ? 'सामान्य वीडियो (बिना कार्यक्रम)' : 'General Video'}
+                </option>
+                {karmaPrograms.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {lang === 'hi' ? p.titleHi : p.titleEn}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">
+                {lang === 'hi' ? 'वीडियो साइज़' : 'Video Aspect Ratio'}
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAspectRatio('9:16')}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                    aspectRatio === '9:16'
+                      ? 'border-amber-500 bg-amber-50 text-amber-900'
+                      : 'border-slate-200 text-slate-600'
+                  }`}
+                >
+                  {lang === 'hi' ? 'रील साइज़ (9:16)' : 'Reel (9:16)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAspectRatio('16:9')}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                    aspectRatio === '16:9'
+                      ? 'border-amber-500 bg-amber-50 text-amber-900'
+                      : 'border-slate-200 text-slate-600'
+                  }`}
+                >
+                  {lang === 'hi' ? 'वाइड वीडियो (16:9)' : 'Wide (16:9)'}
+                </button>
+              </div>
+            </div>
+
+            {selectedProgramId && (
+              <label className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 text-xs font-bold text-emerald-950">
+                <input
+                  type="checkbox"
+                  checked={showInHomeFeed}
+                  onChange={(e) => setShowInHomeFeed(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-600"
+                />
+                <span>
+                  {lang === 'hi'
+                    ? 'चयनित कार्यक्रम की होम फीड पर भी पोस्ट करें'
+                    : 'Also publish to selected program Home Feed'}
+                </span>
               </label>
             )}
 

@@ -5,15 +5,20 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Copy,
+  Film,
   GraduationCap,
   HeartHandshake,
+  Images,
   MapPin,
   Phone,
   Pin,
   PlusCircle,
   Share2,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -27,8 +32,12 @@ import { SAMMELAN_DIRECTORY_2026 } from '../../data/sammelanDirectory2026';
 import {
   buildFeedWhatsAppMessage,
   buildFeedWhatsAppShareUrl,
+  clampFeedImages,
   formatFeedEventDate,
   getEventCountdown,
+  getYoutubeEmbedUrl,
+  MAX_FEED_PHOTOS,
+  partitionKarmaFeedByFormat,
 } from '../../lib/karmaFeedCountdown';
 import {
   createKarmaFeedPost,
@@ -59,7 +68,13 @@ export function KarmaFeedPage() {
   const [postLocation, setPostLocation] = useState('');
   const [postPinned, setPostPinned] = useState(false);
   const [postNotifyEnabled, setPostNotifyEnabled] = useState(true);
-  const [postImageFile, setPostImageFile] = useState<File | null>(null);
+  const [postFormat, setPostFormat] = useState<'post' | 'story' | 'reel'>('post');
+  const [postAspectRatio, setPostAspectRatio] = useState<'1:1' | '4:5'>('4:5');
+  const [postImageFiles, setPostImageFiles] = useState<File[]>([]);
+  const [postVideoSourceType, setPostVideoSourceType] = useState<'youtube' | 'upload'>('youtube');
+  const [postVideoUrl, setPostVideoUrl] = useState('');
+  const [postVideoFile, setPostVideoFile] = useState<File | null>(null);
+  const [activeStoryIndex, setActiveStoryIndex] = useState<number | null>(null);
   const [posting, setPosting] = useState(false);
   const [feedNotice, setFeedNotice] = useState<string | null>(null);
   const [notifiedPostIds, setNotifiedPostIds] = useState<string[]>(() => {
@@ -174,16 +189,62 @@ export function KarmaFeedPage() {
     void loadFeed();
   }, [loadFeed]);
 
+  const { stories, feedPosts } = useMemo(
+    () => partitionKarmaFeedByFormat(posts, nowMs),
+    [posts, nowMs]
+  );
+
+  const handleAddPostImages = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const incoming = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    setPostImageFiles((prev) => {
+      const combined = [...prev, ...incoming];
+      if (combined.length > MAX_FEED_PHOTOS) {
+        setFeedNotice(
+          lang === 'hi'
+            ? `अधिकतम ${MAX_FEED_PHOTOS} फ़ोटो ही जोड़ी जा सकती हैं।`
+            : `Maximum ${MAX_FEED_PHOTOS} photos allowed per post.`
+        );
+      }
+      return combined.slice(0, MAX_FEED_PHOTOS);
+    });
+  };
+
+  const handleRemovePostImage = (idx: number) => {
+    setPostImageFiles((prev) => prev.filter((_, i) => i !== idx));
+  };
+
   const handlePublishPost = async (e: FormEvent) => {
     e.preventDefault();
     if (!user || !postTitle.trim() || !postBody.trim()) return;
+    if (postFormat === 'reel') {
+      if (postVideoSourceType === 'youtube' && !postVideoUrl.trim()) return;
+      if (postVideoSourceType === 'upload' && !postVideoFile) return;
+    }
     setPosting(true);
     setFeedNotice(null);
     try {
-      let imageUrl: string | undefined;
-      if (postImageFile) {
-        imageUrl = await fileToUploadUrl(postImageFile, `karma/feed/${Date.now()}_${postImageFile.name}`);
+      let uploadedImageUrls: string[] = [];
+      if (postFormat !== 'reel' && postImageFiles.length > 0) {
+        uploadedImageUrls = await Promise.all(
+          postImageFiles.slice(0, MAX_FEED_PHOTOS).map((file, idx) =>
+            fileToUploadUrl(file, `karma/feed/${Date.now()}_${idx}_${file.name}`)
+          )
+        );
       }
+
+      let finalVideoUrl: string | undefined;
+      if (postFormat === 'reel') {
+        if (postVideoSourceType === 'upload' && postVideoFile) {
+          finalVideoUrl = await fileToUploadUrl(
+            postVideoFile,
+            `karma/feed/reels/${Date.now()}_${postVideoFile.name}`
+          );
+        } else if (postVideoUrl.trim()) {
+          finalVideoUrl = postVideoUrl.trim();
+        }
+      }
+
       const cleanTitle = postTitle.trim();
       const cleanBody = postBody.trim();
       await createKarmaFeedPost({
@@ -194,7 +255,12 @@ export function KarmaFeedPage() {
         tag: postTag,
         location: postLocation.trim() || undefined,
         pinned: postPinned,
-        imageUrl,
+        imageUrl: uploadedImageUrls[0],
+        imageUrls: uploadedImageUrls.length > 0 ? uploadedImageUrls : undefined,
+        postFormat,
+        aspectRatio: postFormat === 'reel' ? '9:16' : postAspectRatio,
+        videoUrl: finalVideoUrl,
+        videoSourceType: postFormat === 'reel' ? postVideoSourceType : undefined,
         authorName: user.displayName,
         programId: postTag === 'event' && selectedProgram ? selectedProgram.id : undefined,
         programTitleHi:
@@ -211,11 +277,19 @@ export function KarmaFeedPage() {
       setPostLocation('');
       setPostPinned(false);
       setPostNotifyEnabled(true);
-      setPostImageFile(null);
+      setPostFormat('post');
+      setPostAspectRatio('4:5');
+      setPostImageFiles([]);
+      setPostVideoUrl('');
+      setPostVideoFile(null);
       setComposerOpen(false);
       setFeedNotice(
         lang === 'hi'
-          ? 'नई पोस्ट सीधे होम फीड पर लाइव प्रकाशित हो गई!'
+          ? postFormat === 'story'
+            ? 'नई स्टोरी होम फीड के शीर्ष पर लाइव हो गई!'
+            : postFormat === 'reel'
+              ? 'नई रील वीडियो होम फीड पर लाइव प्रकाशित हो गई!'
+              : 'नई पोस्ट सीधे होम फीड पर लाइव प्रकाशित हो गई!'
           : 'New post published live to Home Feed!'
       );
       await loadFeed();
@@ -569,27 +643,176 @@ export function KarmaFeedPage() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900">
-              <Upload className="h-4 w-4" />
-              <span>{postImageFile ? postImageFile.name : 'फोटो जोड़ें'}</span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => setPostImageFile(e.target.files?.[0] || null)}
-              />
-            </label>
+          <div className="space-y-3 rounded-2xl border border-amber-200 bg-slate-50/70 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-[#0b2c5d]">
+                पोस्ट फॉर्मेट (सोशल मीडिया स्टाइल)
+              </span>
+              {postFormat !== 'reel' && (
+                <div className="inline-flex rounded-xl border border-amber-200 bg-white p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setPostAspectRatio('1:1')}
+                    className={`rounded-lg px-2.5 py-1 transition ${
+                      postAspectRatio === '1:1'
+                        ? 'bg-amber-600 text-white'
+                        : 'text-slate-600 hover:bg-amber-50'
+                    }`}
+                  >
+                    स्क्वायर (1:1)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPostAspectRatio('4:5')}
+                    className={`rounded-lg px-2.5 py-1 transition ${
+                      postAspectRatio === '4:5'
+                        ? 'bg-amber-600 text-white'
+                        : 'text-slate-600 hover:bg-amber-50'
+                    }`}
+                  >
+                    पोर्ट्रेट (4:5)
+                  </button>
+                </div>
+              )}
+            </div>
 
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
-              <input
-                type="checkbox"
-                checked={postPinned}
-                onChange={(e) => setPostPinned(e.target.checked)}
-                className="h-4 w-4 accent-amber-600"
-              />
-              <span>ऊपर पिन करें</span>
-            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  ['post', 'फ़ोटो पोस्ट (1–8)', Images],
+                  ['story', 'स्टोरी (ऊपर फिक्स)', Sparkles],
+                  ['reel', 'रील वीडियो (9:16)', Film],
+                ] as const
+              ).map(([fmt, label, Icon]) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  onClick={() => setPostFormat(fmt)}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs font-extrabold transition ${
+                    postFormat === fmt
+                      ? 'border-amber-600 bg-amber-600 text-white shadow-xs'
+                      : 'border-amber-200 bg-white text-slate-700 hover:bg-amber-50'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              ))}
+            </div>
+
+            {postFormat !== 'reel' ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100">
+                    <Upload className="h-4 w-4" />
+                    <span>
+                      {postImageFiles.length > 0
+                        ? `और फ़ोटो जोड़ें (${postImageFiles.length}/${MAX_FEED_PHOTOS})`
+                        : `1 से ${MAX_FEED_PHOTOS} फ़ोटो चुनें (${postAspectRatio})`}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => handleAddPostImages(e.target.files)}
+                    />
+                  </label>
+
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={postPinned}
+                      onChange={(e) => setPostPinned(e.target.checked)}
+                      className="h-4 w-4 accent-amber-600"
+                    />
+                    <span>ऊपर पिन करें</span>
+                  </label>
+                </div>
+
+                {postImageFiles.length > 0 && (
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {postImageFiles.map((file, idx) => (
+                      <div
+                        key={`${file.name}-${idx}`}
+                        className="relative shrink-0 rounded-xl border border-amber-200 bg-white px-2.5 py-1.5 pr-7 text-[11px] font-bold text-slate-700"
+                      >
+                        <span className="block max-w-[140px] truncate">
+                          {idx + 1}. {file.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePostImage(idx)}
+                          aria-label="Remove photo"
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full bg-red-100 p-0.5 text-red-700 hover:bg-red-600 hover:text-white"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPostVideoSourceType('youtube')}
+                    className={`rounded-xl border py-2 text-xs font-bold ${
+                      postVideoSourceType === 'youtube'
+                        ? 'border-amber-600 bg-amber-50 text-amber-950'
+                        : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    YouTube Shorts / लिंक
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPostVideoSourceType('upload')}
+                    className={`rounded-xl border py-2 text-xs font-bold ${
+                      postVideoSourceType === 'upload'
+                        ? 'border-amber-600 bg-amber-50 text-amber-950'
+                        : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    डिवाइस से रील अपलोड
+                  </button>
+                </div>
+
+                {postVideoSourceType === 'youtube' ? (
+                  <input
+                    type="url"
+                    required={postFormat === 'reel'}
+                    value={postVideoUrl}
+                    onChange={(e) => setPostVideoUrl(e.target.value)}
+                    placeholder="https://www.youtube.com/shorts/... या MP4 लिंक"
+                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
+                  />
+                ) : (
+                  <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/70 px-3 py-2 text-xs font-bold text-amber-900">
+                    <Upload className="h-4 w-4" />
+                    <span>{postVideoFile ? postVideoFile.name : 'रील वीडियो (MP4/MOV 9:16) चुनें'}</span>
+                    <input
+                      type="file"
+                      accept="video/*"
+                      className="hidden"
+                      onChange={(e) => setPostVideoFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                )}
+
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={postPinned}
+                    onChange={(e) => setPostPinned(e.target.checked)}
+                    className="h-4 w-4 accent-amber-600"
+                  />
+                  <span>ऊपर पिन करें</span>
+                </label>
+              </div>
+            )}
           </div>
 
           <button
@@ -602,6 +825,189 @@ export function KarmaFeedPage() {
         </form>
       )}
 
+      {/* Fixed Top Story Strip (Left-to-Right Scrollable Social Stories) */}
+      {!loading && stories.length > 0 && (
+        <section
+          aria-label={lang === 'hi' ? 'कार्यक्रम स्टोरीज़' : 'Program Stories'}
+          data-testid="karma-story-strip"
+          className="rounded-3xl border border-amber-200 bg-white p-3.5 shadow-sm"
+        >
+          <div className="mb-2.5 flex items-center justify-between gap-2 px-1">
+            <span className="inline-flex items-center gap-1.5 text-xs font-black text-[#0b2c5d]">
+              <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+              {lang === 'hi' ? 'कार्यक्रम स्टोरीज़ (लाइव अपडेट)' : 'Program Stories'}
+            </span>
+            <span className="text-[11px] font-semibold text-slate-400">
+              {lang === 'hi' ? 'बाएँ से दाएँ स्क्रॉल करें →' : 'Scroll left to right →'}
+            </span>
+          </div>
+
+          <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1">
+            {stories.map((story, idx) => {
+              const storyCd = getEventCountdown(story.eventDateIso, nowMs);
+              const storyMedia = clampFeedImages(story.imageUrls, story.imageUrl)[0];
+              const storyLabel =
+                (lang === 'hi' ? story.programTitleHi : story.programTitleEn) ||
+                (lang === 'hi' ? story.titleHi : story.titleEn);
+              return (
+                <button
+                  key={story.id}
+                  type="button"
+                  onClick={() => setActiveStoryIndex(idx)}
+                  className="group flex w-24 shrink-0 snap-start flex-col items-center text-center"
+                >
+                  <div className="relative rounded-2xl bg-gradient-to-tr from-amber-500 via-red-600 to-rose-600 p-0.5 shadow-sm transition group-hover:scale-[1.03]">
+                    <div className="aspect-[4/5] w-20 overflow-hidden rounded-[14px] bg-amber-50">
+                      {storyMedia ? (
+                        <img
+                          src={storyMedia}
+                          alt={storyLabel}
+                          className="h-full w-full object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0b2c5d] to-[#7f1d1d] p-1 text-[10px] font-black text-amber-200">
+                          {storyLabel.slice(0, 20)}
+                        </div>
+                      )}
+                    </div>
+                    {storyCd && (
+                      <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-red-600 px-2 py-0.5 text-[9px] font-black text-white shadow">
+                        {lang === 'hi' ? storyCd.badgeTextHi : storyCd.badgeTextEn}
+                      </span>
+                    )}
+                  </div>
+                  <span className="mt-2.5 line-clamp-2 text-[10px] font-bold leading-tight text-slate-800">
+                    {storyLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Full-Screen Story Viewer Modal */}
+      {activeStoryIndex !== null && stories[activeStoryIndex] && (() => {
+        const story = stories[activeStoryIndex];
+        const storyCd = getEventCountdown(story.eventDateIso, nowMs);
+        const storyImages = clampFeedImages(story.imageUrls, story.imageUrl);
+        const storyTitle =
+          (lang === 'hi' ? story.programTitleHi : story.programTitleEn) ||
+          (lang === 'hi' ? story.titleHi : story.titleEn);
+        const storyShareUrl = buildFeedWhatsAppShareUrl(
+          story,
+          storyCd,
+          lang,
+          typeof window !== 'undefined' ? window.location.href : 'https://suryapunj.org/karma/feed'
+        );
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 backdrop-blur-xs"
+          >
+            <div className="relative flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-amber-400/50 bg-slate-950 text-white shadow-2xl">
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-black text-amber-300">{storyTitle}</p>
+                  {storyCd && (
+                    <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-black text-white">
+                      <Clock className="h-2.5 w-2.5" />
+                      {lang === 'hi' ? storyCd.badgeTextHi : storyCd.badgeTextEn}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1">
+                  {canManageFeed && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleDeletePost(story);
+                        setActiveStoryIndex(null);
+                      }}
+                      className="rounded-full bg-red-600/80 p-2 text-white hover:bg-red-600"
+                      aria-label="Delete story"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveStoryIndex(null)}
+                    className="rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+                    aria-label="Close story"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative flex-1 overflow-y-auto bg-black">
+                {storyImages.length > 0 && (
+                  <div className="flex snap-x snap-mandatory overflow-x-auto">
+                    {storyImages.map((imgUrl, i) => (
+                      <div
+                        key={`${story.id}-simg-${i}`}
+                        className={`w-full shrink-0 snap-center ${
+                          story.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[4/5]'
+                        } bg-black`}
+                      >
+                        <img
+                          src={imgUrl}
+                          alt={storyTitle}
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {activeStoryIndex > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveStoryIndex(activeStoryIndex - 1)}
+                    className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/60 p-2 text-white hover:bg-black/80"
+                    aria-label="Previous story"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                )}
+                {activeStoryIndex < stories.length - 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveStoryIndex(activeStoryIndex + 1)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/60 p-2 text-white hover:bg-black/80"
+                    aria-label="Next story"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2 border-t border-white/10 bg-slate-900 p-4">
+                <p className="text-xs font-extrabold text-white">
+                  {lang === 'hi' ? story.titleHi : story.titleEn}
+                </p>
+                <p className="text-xs leading-relaxed text-slate-300">
+                  {lang === 'hi' ? story.bodyHi : story.bodyEn}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <a
+                    href={storyShareUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#16a34a] px-3 py-2 text-xs font-extrabold text-white"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span>{lang === 'hi' ? 'WhatsApp पर शेयर करें' : 'Share on WhatsApp'}</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Social Feed List */}
       {loading ? (
         <div className="space-y-3">
@@ -611,8 +1017,14 @@ export function KarmaFeedPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {posts.map((post) => {
+          {feedPosts.map((post) => {
             const countdown = getEventCountdown(post.eventDateIso, nowMs);
+            const mediaUrls = clampFeedImages(post.imageUrls, post.imageUrl);
+            const ytEmbed =
+              post.postFormat === 'reel' && post.videoUrl && post.videoSourceType !== 'upload'
+                ? getYoutubeEmbedUrl(post.videoUrl)
+                : null;
+            const aspectClass = post.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[4/5]';
             const programHeadline =
               (lang === 'hi' ? post.programTitleHi : post.programTitleEn) ||
               (post.tag === 'event' ? (lang === 'hi' ? post.titleHi : post.titleEn) : '');
@@ -678,19 +1090,76 @@ export function KarmaFeedPage() {
                   )}
                 </div>
 
-                {/* 2. MIDDLE: Post Visual / Image */}
-                {post.imageUrl && (
+                {/* 2. MIDDLE: Post Visual — Reel (9:16), Multi-Photo Left-to-Right Scroll (1-8), or Single Photo (1:1 / 4:5) */}
+                {post.postFormat === 'reel' && post.videoUrl ? (
+                  <div className="border-b border-amber-100 bg-slate-950 p-3">
+                    <div className="mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-2xl border border-amber-400/50 bg-black shadow-lg">
+                      {ytEmbed ? (
+                        <iframe
+                          src={ytEmbed}
+                          title={postCaption}
+                          className="h-full w-full"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                        />
+                      ) : (
+                        <video src={post.videoUrl} controls className="h-full w-full object-contain" />
+                      )}
+                    </div>
+                  </div>
+                ) : mediaUrls.length > 1 ? (
                   <div className="border-b border-amber-100 bg-amber-50/40 p-3">
-                    <div className="overflow-hidden rounded-2xl border border-amber-100 bg-white">
+                    <div className="mb-2 flex items-center justify-between px-1 text-[11px] font-bold text-amber-900">
+                      <span className="inline-flex items-center gap-1">
+                        <Images className="h-3.5 w-3.5" />
+                        {mediaUrls.length} {lang === 'hi' ? 'फ़ोटो • बाएँ से दाएँ स्क्रॉल करें' : 'Photos • Swipe left/right'}
+                      </span>
+                      <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-black">
+                        {post.aspectRatio === '1:1' ? '1:1' : '4:5'}
+                      </span>
+                    </div>
+                    <div
+                      data-testid={`carousel-${post.id}`}
+                      className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1.5"
+                    >
+                      {mediaUrls.map((url, imgIdx) => (
+                        <div
+                          key={`${post.id}-img-${imgIdx}`}
+                          className={`relative w-[82%] shrink-0 snap-center overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-xs sm:w-[68%] ${aspectClass}`}
+                        >
+                          <img
+                            src={url}
+                            alt={`${postCaption} (${imgIdx + 1}/${mediaUrls.length})`}
+                            className="h-full w-full object-cover"
+                            loading="lazy"
+                          />
+                          <span className="absolute right-2 top-2 rounded-full bg-black/70 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                            {imgIdx + 1} / {mediaUrls.length}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : mediaUrls.length === 1 ? (
+                  <div className="border-b border-amber-100 bg-amber-50/40 p-3">
+                    <div
+                      className={`mx-auto max-w-md overflow-hidden rounded-2xl border border-amber-100 bg-white ${
+                        post.aspectRatio ? aspectClass : ''
+                      }`}
+                    >
                       <img
-                        src={post.imageUrl}
+                        src={mediaUrls[0]}
                         alt={postCaption}
-                        className="max-h-96 w-full object-contain"
+                        className={
+                          post.aspectRatio
+                            ? 'h-full w-full object-cover'
+                            : 'max-h-96 w-full object-contain'
+                        }
                         loading="lazy"
                       />
                     </div>
                   </div>
-                )}
+                ) : null}
 
                 {/* 3. BOTTOM: Caption, Description, Venue, Notify & WhatsApp Share */}
                 <div className="p-4">

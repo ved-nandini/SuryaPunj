@@ -24,7 +24,7 @@ import {
   normalizeMaxTwoPhones,
   NOT_AVAILABLE_TEXT,
 } from './biodataCompleteness';
-import { sortKarmaFeedPosts } from './karmaFeedCountdown';
+import { clampFeedImages, sortKarmaFeedPosts } from './karmaFeedCountdown';
 import type {
   AdminRoleAssignment,
   AppKarmaConfig,
@@ -70,10 +70,16 @@ const DRAWABLE_MEDIA_MAP: Record<string, string> = {
 function mapFeedDoc(id: string, raw: Record<string, unknown>): KarmaFeedPost {
   const drawableKey = typeof raw.drawableKey === 'string' ? raw.drawableKey : undefined;
   const rawImage = typeof raw.imageUrl === 'string' && raw.imageUrl ? raw.imageUrl : undefined;
+  const resolvedSingle = rawImage ?? (drawableKey ? DRAWABLE_MEDIA_MAP[drawableKey] : undefined);
+  const rawImageUrls = Array.isArray(raw.imageUrls)
+    ? raw.imageUrls.filter((u): u is string => typeof u === 'string' && Boolean(u))
+    : undefined;
+  const imageUrls = clampFeedImages(rawImageUrls, resolvedSingle);
   return {
     ...(raw as unknown as Omit<KarmaFeedPost, 'id'>),
     id,
-    imageUrl: rawImage ?? (drawableKey ? DRAWABLE_MEDIA_MAP[drawableKey] : undefined),
+    imageUrl: imageUrls[0] ?? resolvedSingle,
+    imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
     drawableKey,
     createdAt: toIsoString(raw.createdAt),
   };
@@ -153,6 +159,27 @@ const SEED_FEED: KarmaFeedPost[] = [
     pinned: true,
     authorName: 'महेश सिंह सूर्यकांत सिंह चौहान',
     createdAt: '2026-11-20T10:00:00+05:30',
+    programId: 'sammelan-2026',
+    programTitleHi: 'क्षत्रिय राजपूत एकता सम्मेलन 2026',
+    programTitleEn: 'Kshatriya Rajput Ekta Sammelan 2026',
+    eventDateIso: '2026-12-13T08:00:00+05:30',
+    notifyEnabled: true,
+  },
+  {
+    id: 'seed-story-1',
+    titleHi: 'आमंत्रण स्टोरी — 13 दिसंबर 2026',
+    titleEn: 'Invitation Story — 13 Dec 2026',
+    bodyHi: 'स्वास्तिक मंगल परिसर, शाहपुर में सपरिवार पधारने का स्नेहभरा आमंत्रण।',
+    bodyEn: 'Warm invitation to join with family at Swastik Mangal Parisar, Shahpur.',
+    imageUrl: sammelanPoster,
+    imageUrls: [sammelanPoster, sammelanFlyer],
+    postFormat: 'story',
+    aspectRatio: '4:5',
+    tag: 'event',
+    location: 'स्वास्तिक मंगल परिसर, शाहपुर',
+    pinned: true,
+    authorName: 'महेश सिंह चौहान',
+    createdAt: '2026-12-09T10:00:00+05:30',
     programId: 'sammelan-2026',
     programTitleHi: 'क्षत्रिय राजपूत एकता सम्मेलन 2026',
     programTitleEn: 'Kshatriya Rajput Ekta Sammelan 2026',
@@ -635,21 +662,27 @@ export async function listKarmaFeed(): Promise<KarmaFeedPost[]> {
 
 export async function createKarmaFeedPost(post: Omit<KarmaFeedPost, 'id' | 'createdAt'>): Promise<KarmaFeedPost> {
   const createdAt = new Date().toISOString();
+  const clampedUrls = clampFeedImages(post.imageUrls, post.imageUrl);
+  const normalizedPost: Omit<KarmaFeedPost, 'id' | 'createdAt'> = {
+    ...post,
+    imageUrl: clampedUrls[0] || post.imageUrl || undefined,
+    imageUrls: clampedUrls.length > 0 ? clampedUrls : undefined,
+    videoUrl: post.videoUrl || undefined,
+    location: post.location || undefined,
+    pinned: Boolean(post.pinned),
+  };
   if (isFirebaseConfigured && db) {
     const firestore = db;
     const payload = stripUndefined({
-      ...post,
-      imageUrl: post.imageUrl || undefined,
-      location: post.location || undefined,
-      pinned: Boolean(post.pinned),
+      ...normalizedPost,
       createdAt: serverTimestamp(),
     });
     const docRef = await runFirestoreWrite(() => addDoc(collection(firestore, 'karmaFeed'), payload));
     invalidateReadCache('feed:');
-    return { id: docRef.id, ...post, createdAt };
+    return { id: docRef.id, ...normalizedPost, createdAt };
   }
   const list = readLocal<KarmaFeedPost[]>(LOCAL_KEYS.feed, SEED_FEED);
-  const item: KarmaFeedPost = { id: `feed-${Date.now()}`, ...post, createdAt };
+  const item: KarmaFeedPost = { id: `feed-${Date.now()}`, ...normalizedPost, createdAt };
   writeLocal(LOCAL_KEYS.feed, [item, ...list]);
   return item;
 }

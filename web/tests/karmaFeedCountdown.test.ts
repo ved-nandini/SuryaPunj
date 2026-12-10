@@ -3,7 +3,10 @@ import { describe, it } from 'node:test';
 import {
   buildFeedWhatsAppMessage,
   buildFeedWhatsAppShareUrl,
+  clampFeedImages,
   getEventCountdown,
+  MAX_FEED_PHOTOS,
+  partitionKarmaFeedByFormat,
   sortKarmaFeedPosts,
 } from '../src/lib/karmaFeedCountdown.ts';
 import type { KarmaFeedPost } from '../src/types/models.ts';
@@ -124,5 +127,50 @@ describe('karmaFeedCountdown', () => {
 
     const url = buildFeedWhatsAppShareUrl(post, cd, 'hi', 'https://suryapunj.org/karma/feed');
     assert.ok(url.startsWith('https://wa.me/?text='));
+  });
+
+  it('clamps multi-photo arrays to max 8 photos and partitions stories from main feed', () => {
+    const tenUrls = Array.from({ length: 10 }, (_, i) => `https://example.com/${i + 1}.jpg`);
+    const clamped = clampFeedImages(tenUrls);
+    assert.equal(clamped.length, MAX_FEED_PHOTOS);
+    assert.equal(clamped[7], 'https://example.com/8.jpg');
+
+    const now = Date.parse('2026-12-10T10:00:00+05:30');
+    const { stories, feedPosts } = partitionKarmaFeedByFormat(
+      [
+        {
+          id: 'story-1',
+          titleHi: 'स्टोरी',
+          titleEn: 'Story',
+          bodyHi: 'विवरण',
+          bodyEn: 'Body',
+          tag: 'event',
+          postFormat: 'story',
+          authorName: 'Admin',
+          createdAt: '2026-12-10T09:00:00+05:30',
+        },
+        {
+          id: 'reel-1',
+          titleHi: 'रील',
+          titleEn: 'Reel',
+          bodyHi: 'विवरण',
+          bodyEn: 'Body',
+          tag: 'event',
+          postFormat: 'reel',
+          authorName: 'Admin',
+          createdAt: '2026-12-10T08:00:00+05:30',
+        },
+      ],
+      now
+    );
+
+    assert.deepEqual(
+      stories.map((s) => s.id),
+      ['story-1']
+    );
+    assert.deepEqual(
+      feedPosts.map((p) => p.id),
+      ['reel-1']
+    );
   });
 });
