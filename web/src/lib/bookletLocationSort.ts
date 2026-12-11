@@ -48,10 +48,10 @@ export function isTrailingBookletSurname(
 }
 
 /**
- * Core Booklet Ordering Rule:
- * 1. Profiles WITH a valid photo (0) come before "फ़ोटो उपलब्ध नहीं" profiles (1)
- * 2. Location tier: Burhanpur (1) -> Other Madhya Pradesh (2) -> Maharashtra & Other States (3)
- * 3. Father's / Candidate's Surname priority: all other surnames (0) -> Kushwaha / Patil / Dhanore(Ghanore) (1)
+ * Core Booklet Ordering Rule (Score Rule):
+ * 1. Profiles WITH a valid photo (0) come before "फ़ोटो उपलब्ध नहीं" profiles (1) — Very Last
+ * 2. Father's / Candidate's Surname priority: normal surnames (0) -> Kushwaha / Patil / Dhanore(Ghanore) (1) — Second Last
+ * 3. Location tier within each group: Burhanpur (1) -> Other Madhya Pradesh (2) -> Maharashtra & Other States (3)
  */
 export function sortBookletByLocationAndSurname(items: KarmaSubmission[]): KarmaSubmission[] {
   return items
@@ -64,13 +64,13 @@ export function sortBookletByLocationAndSurname(items: KarmaSubmission[]): Karma
       const photoMissingB = hasBookletProfilePhoto(mb?.photoUrl) ? 0 : 1;
       if (photoMissingA !== photoMissingB) return photoMissingA - photoMissingB;
 
-      const tierA = classifyBookletLocationTier(ma?.cityState);
-      const tierB = classifyBookletLocationTier(mb?.cityState);
-      if (tierA !== tierB) return tierA - tierB;
-
       const surA = isTrailingBookletSurname(ma?.candidateName, ma?.fatherName, ma?.gotraOrKul) ? 1 : 0;
       const surB = isTrailingBookletSurname(mb?.candidateName, mb?.fatherName, mb?.gotraOrKul) ? 1 : 0;
       if (surA !== surB) return surA - surB;
+
+      const tierA = classifyBookletLocationTier(ma?.cityState);
+      const tierB = classifyBookletLocationTier(mb?.cityState);
+      if (tierA !== tierB) return tierA - tierB;
 
       return a.idx - b.idx;
     })

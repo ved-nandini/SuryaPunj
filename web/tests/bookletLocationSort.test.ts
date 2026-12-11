@@ -58,7 +58,7 @@ describe('bookletLocationSort — Burhanpur -> MP -> MH/Other + trailing surname
     assert.equal(isTrailingBookletSurname('नीरज सिंह', 'श्री मोहन सिंह ठाकुर'), false);
   });
 
-  it('sorts Burhanpur -> Other MP -> Maharashtra, placing Kushwaha/Patil/Dhanore last within each city tier', () => {
+  it('sorts Normal (Burhanpur -> MP -> MH) -> Second-Last Kushwaha/Patil/Dhanore -> Very-Last Missing Photo', () => {
     const list = [
       makeSub('mh-normal', 'नीरज सिंह', 'श्री मोहन सिंह ठाकुर', 'वाशिम (महाराष्ट्र)'),
       makeSub('bnp-kushwah', 'मोहित कुशवाह', 'श्री संतोष कुशवाह', 'जैनाबाद, बुरहानपुर'),
@@ -72,16 +72,16 @@ describe('bookletLocationSort — Burhanpur -> MP -> MH/Other + trailing surname
     const sortedIds = sortBookletByLocationAndSurname(list).map((x) => x.id);
     assert.deepEqual(sortedIds, [
       'bnp-normal',
+      'mp-normal',
+      'mh-normal',
       'bnp-kushwah',
       'bnp-dhanore',
-      'mp-normal',
       'mp-patil',
-      'mh-normal',
       'mh-patil',
     ]);
   });
 
-  it('places missing-photo profiles last and detects Kushwaha/Patil in fatherName even when candidateName ends with सिंह', () => {
+  it('places missing-photo profiles very last and Kushwaha/Patil in fatherName second last', () => {
     assert.equal(hasBookletProfilePhoto(''), false);
     assert.equal(hasBookletProfilePhoto('उपलब्ध नहीं है'), false);
     assert.equal(hasBookletProfilePhoto('https://example.com/a.jpg'), true);
@@ -95,8 +95,8 @@ describe('bookletLocationSort — Burhanpur -> MP -> MH/Other + trailing surname
 
     const sortedIds = sortBookletByLocationAndSurname(list).map((x) => x.id);
     assert.deepEqual(sortedIds, [
-      'bnp-father-kushwaha',
       'mh-photo',
+      'bnp-father-kushwaha',
       'bnp-no-photo',
       'bnp-na-photo',
     ]);

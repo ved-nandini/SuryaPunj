@@ -1205,7 +1205,7 @@ export function BookletExportModal({
                   ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white'
                   : 'border-sky-300 bg-sky-50 text-[#0b2c5d]'
               }`}
-              title="फ़ोटो वाले पहले (फ़ोटो उपलब्ध नहीं अंत में), बुरहानपुर → मप्र → अन्य, तथा पिता/नाम में कुशवाहा/पाटिल/धनोरे अंत में"
+              title="कोर स्कोर नियम: फ़ोटो वाले सामान्य (बुरहानपुर → मप्र → अन्य) → कुशवाहा/पाटिल सेकंड लास्ट → फ़ोटो उपलब्ध नहीं सबसे अंत में"
             >
               <input
                 type="checkbox"
@@ -1216,7 +1216,7 @@ export function BookletExportModal({
                 }}
                 className="h-3.5 w-3.5 accent-amber-400"
               />
-              <span>कोर क्रम (फ़ोटो + लोकेशन + सरनेम)</span>
+              <span>कोर स्कोर क्रम (फ़ोटो + कुशवाहा/पाटिल सेकंड लास्ट)</span>
             </label>
 
             <select
