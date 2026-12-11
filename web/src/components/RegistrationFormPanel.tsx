@@ -49,10 +49,17 @@ export function RegistrationFormPanel({
   const [relation, setRelation] = useState<SubmitterRelation>('father');
   const [gender, setGender] = useState<'groom' | 'bride'>('groom');
   const [candidateName, setCandidateName] = useState('');
-  const [dobIso, setDobIso] = useState('');
-  const [birthTime, setBirthTime] = useState('');
+  const [dobDay, setDobDay] = useState('');
+  const [dobMonth, setDobMonth] = useState('');
+  const [dobYear, setDobYear] = useState('');
+  const dobIso = dobYear && dobMonth && dobDay ? `${dobYear}-${dobMonth}-${dobDay}` : '';
+  const [birthHour, setBirthHour] = useState('');
+  const [birthMinute, setBirthMinute] = useState('00');
+  const [birthAmPm, setBirthAmPm] = useState<'AM' | 'PM'>('AM');
+  const birthTime = birthHour ? `${birthHour}:${birthMinute || '00'} ${birthAmPm}` : '';
   const [birthPlace, setBirthPlace] = useState('');
   const [height, setHeight] = useState('');
+  const [heightUnit, setHeightUnit] = useState<'inch' | 'feet'>('inch');
   const [complexion, setComplexion] = useState('गोरा');
   const [education, setEducation] = useState('');
   const [occupation, setOccupation] = useState('');
@@ -221,21 +228,15 @@ export function RegistrationFormPanel({
         const formattedDob = dobIso.includes('-')
           ? dobIso.split('-').reverse().join('/')
           : dobIso.trim();
-        const formatTime12Hr = (t24: string) => {
-          const [hhStr, mmStr] = t24.split(':');
-          const hh = Number(hhStr);
-          if (Number.isNaN(hh) || !mmStr) return t24;
-          const ampm = hh >= 12 ? 'PM' : 'AM';
-          const h12 = hh % 12 || 12;
-          return `${String(h12).padStart(2, '0')}:${mmStr} ${ampm}`;
-        };
         const dobWithTime = birthTime.trim()
-          ? `${formattedDob} (${formatTime12Hr(birthTime.trim())})`
+          ? `${formattedDob} (${birthTime.trim()})`
           : formattedDob;
         const heightFormatted = height.trim()
-          ? /फीट|ft/i.test(height)
+          ? /फीट|ft|इंच|inch/i.test(height)
             ? height.trim()
-            : `${height.trim()} फीट`
+            : heightUnit === 'inch'
+              ? `${height.trim()} इंच`
+              : `${height.trim()} फीट`
           : '';
         const combinedAbout = [
           birthPlace.trim() ? `जन्म स्थान: ${birthPlace.trim()}` : '',
@@ -283,10 +284,15 @@ export function RegistrationFormPanel({
         setSuccessRef(res.refCode);
         await onSubmitted?.();
         setCandidateName('');
-        setDobIso('');
-        setBirthTime('');
+        setDobDay('');
+        setDobMonth('');
+        setDobYear('');
+        setBirthHour('');
+        setBirthMinute('00');
+        setBirthAmPm('AM');
         setBirthPlace('');
         setHeight('');
+        setHeightUnit('inch');
         setEducation('');
         setOccupation('');
         setMonthlyIncome('');
@@ -607,44 +613,115 @@ export function RegistrationFormPanel({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'जन्मतिथि (कैलेंडर से चुनें) *' : 'Date of Birth (Calendar) *'}
+                  {lang === 'hi' ? 'जन्मतिथि (दिन / महीना / साल) *' : 'Date of Birth *'}
                 </label>
-                <input
-                  required
-                  type="date"
-                  value={dobIso}
-                  min="1975-01-01"
-                  max={new Date().toISOString().split('T')[0]}
-                  onClick={(e) => {
-                    try {
-                      e.currentTarget.showPicker?.();
-                    } catch {
-                      // Ignore if browser blocks programmatic showPicker
-                    }
-                  }}
-                  onFocus={(e) => {
-                    try {
-                      e.currentTarget.showPicker?.();
-                    } catch {
-                      // Ignore if browser blocks programmatic showPicker
-                    }
-                  }}
-                  onKeyDown={(e) => e.preventDefault()}
-                  onChange={(e) => setDobIso(e.target.value)}
-                  className="min-h-11 w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
-                />
+                <div className="grid grid-cols-3 gap-1.5">
+                  <select
+                    required
+                    aria-label={lang === 'hi' ? 'जन्म दिन' : 'Birth Day'}
+                    value={dobDay}
+                    onChange={(e) => setDobDay(e.target.value)}
+                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold outline-none focus:border-amber-500"
+                  >
+                    <option value="">{lang === 'hi' ? 'दिन' : 'Day'}</option>
+                    {Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0')).map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    required
+                    aria-label={lang === 'hi' ? 'जन्म महीना' : 'Birth Month'}
+                    value={dobMonth}
+                    onChange={(e) => setDobMonth(e.target.value)}
+                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold outline-none focus:border-amber-500"
+                  >
+                    <option value="">{lang === 'hi' ? 'महीना' : 'Month'}</option>
+                    {[
+                      ['01', 'जनवरी (01)', 'Jan (01)'],
+                      ['02', 'फ़रवरी (02)', 'Feb (02)'],
+                      ['03', 'मार्च (03)', 'Mar (03)'],
+                      ['04', 'अप्रैल (04)', 'Apr (04)'],
+                      ['05', 'मई (05)', 'May (05)'],
+                      ['06', 'जून (06)', 'Jun (06)'],
+                      ['07', 'जुलाई (07)', 'Jul (07)'],
+                      ['08', 'अगस्त (08)', 'Aug (08)'],
+                      ['09', 'सितंबर (09)', 'Sep (09)'],
+                      ['10', 'अक्टूबर (10)', 'Oct (10)'],
+                      ['11', 'नवंबर (11)', 'Nov (11)'],
+                      ['12', 'दिसंबर (12)', 'Dec (12)'],
+                    ].map(([val, hiLabel, enLabel]) => (
+                      <option key={val} value={val}>
+                        {lang === 'hi' ? hiLabel : enLabel}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    required
+                    aria-label={lang === 'hi' ? 'जन्म साल' : 'Birth Year'}
+                    value={dobYear}
+                    onChange={(e) => setDobYear(e.target.value)}
+                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold outline-none focus:border-amber-500"
+                  >
+                    <option value="">{lang === 'hi' ? 'साल' : 'Year'}</option>
+                    {Array.from({ length: 39 }, (_, i) => String(2008 - i)).map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'जन्म का समय (Birth Time) *' : 'Birth Time *'}
+                  {lang === 'hi' ? 'जन्म का समय (AM / PM) *' : 'Birth Time (AM / PM) *'}
                 </label>
-                <input
-                  required
-                  type="time"
-                  value={birthTime}
-                  onChange={(e) => setBirthTime(e.target.value)}
-                  className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-500"
-                />
+                <div className="flex items-center gap-1.5">
+                  <select
+                    required
+                    aria-label={lang === 'hi' ? 'जन्म घंटा' : 'Birth Hour'}
+                    value={birthHour}
+                    onChange={(e) => setBirthHour(e.target.value)}
+                    className="min-h-11 flex-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold outline-none focus:border-amber-500"
+                  >
+                    <option value="">{lang === 'hi' ? 'घंटा' : 'Hr'}</option>
+                    {Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0')).map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-sm font-black text-slate-500">:</span>
+                  <select
+                    aria-label={lang === 'hi' ? 'जन्म मिनट' : 'Birth Minute'}
+                    value={birthMinute}
+                    onChange={(e) => setBirthMinute(e.target.value)}
+                    className="min-h-11 flex-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold outline-none focus:border-amber-500"
+                  >
+                    {Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0')).map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="inline-flex shrink-0 rounded-xl border border-amber-300 bg-amber-50 p-0.5 text-xs font-extrabold">
+                    {(['AM', 'PM'] as const).map((period) => (
+                      <button
+                        key={period}
+                        type="button"
+                        onClick={() => setBirthAmPm(period)}
+                        className={`min-h-9 rounded-lg px-2.5 py-1 transition ${
+                          birthAmPm === period
+                            ? 'bg-[#0b2c5d] text-white shadow-xs'
+                            : 'text-slate-700 hover:bg-amber-100'
+                        }`}
+                      >
+                        {period}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
@@ -661,24 +738,51 @@ export function RegistrationFormPanel({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
-                  {lang === 'hi' ? 'कद / ऊंचाई (नंबर्स में, जैसे 5.8) *' : 'Height (Numbers, e.g. 5.8) *'}
+                  {lang === 'hi'
+                    ? heightUnit === 'inch'
+                      ? 'कद / ऊंचाई (इंच में, जैसे 68) *'
+                      : 'कद / ऊंचाई (फीट में, जैसे 5.8) *'
+                    : heightUnit === 'inch'
+                      ? 'Height (in Inches, e.g. 68) *'
+                      : 'Height (in Feet, e.g. 5.8) *'}
                 </label>
-                <div className="relative flex items-center">
+                <div className="flex items-center gap-1.5">
                   <input
                     required
                     type="number"
                     inputMode="decimal"
-                    step="0.1"
-                    min="4.0"
-                    max="7.5"
+                    step={heightUnit === 'inch' ? '1' : '0.1'}
+                    min={heightUnit === 'inch' ? '40' : '4.0'}
+                    max={heightUnit === 'inch' ? '96' : '7.5'}
                     value={height}
                     onChange={(e) => setHeight(e.target.value)}
-                    placeholder="5.8"
-                    className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 pr-14 text-sm outline-none focus:border-amber-500"
+                    placeholder={heightUnit === 'inch' ? '68' : '5.8'}
+                    className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
                   />
-                  <span className="pointer-events-none absolute right-3 text-xs font-extrabold text-slate-500">
-                    {lang === 'hi' ? 'फीट' : 'ft'}
-                  </span>
+                  <div className="inline-flex shrink-0 rounded-xl border border-amber-300 bg-amber-50 p-0.5 text-xs font-extrabold">
+                    <button
+                      type="button"
+                      onClick={() => setHeightUnit('inch')}
+                      className={`min-h-9 rounded-lg px-2.5 py-1 transition ${
+                        heightUnit === 'inch'
+                          ? 'bg-amber-600 text-white shadow-xs'
+                          : 'text-slate-700 hover:bg-amber-100'
+                      }`}
+                    >
+                      {lang === 'hi' ? 'इंच' : 'Inch'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHeightUnit('feet')}
+                      className={`min-h-9 rounded-lg px-2.5 py-1 transition ${
+                        heightUnit === 'feet'
+                          ? 'bg-amber-600 text-white shadow-xs'
+                          : 'text-slate-700 hover:bg-amber-100'
+                      }`}
+                    >
+                      {lang === 'hi' ? 'फीट' : 'Feet'}
+                    </button>
+                  </div>
                 </div>
               </div>
               <div>
