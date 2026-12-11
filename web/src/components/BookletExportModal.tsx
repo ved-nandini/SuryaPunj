@@ -184,10 +184,42 @@ type BookletExportQuality = 'standard' | 'print';
 
 const EXPORT_IMAGE_CACHE = new Map<string, string>();
 
+async function canvasDataUrlFallback(url: string): Promise<string | null> {
+  if (typeof document === 'undefined') return null;
+  return await new Promise<string | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const timer = window.setTimeout(() => resolve(null), 7000);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      try {
+        const w = img.naturalWidth || 400;
+        const h = img.naturalHeight || 500;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(null);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.92));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
+
 async function fetchAsDataUrl(url: string): Promise<string | null> {
   const tryFetch = async (target: string): Promise<string | null> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8000);
     try {
-      const res = await fetch(target, { mode: 'cors' });
+      const res = await fetch(target, { mode: 'cors', signal: controller.signal });
       if (!res.ok) return null;
       const blob = await res.blob();
       return await new Promise<string>((resolve, reject) => {
@@ -198,12 +230,33 @@ async function fetchAsDataUrl(url: string): Promise<string | null> {
       });
     } catch {
       return null;
+    } finally {
+      window.clearTimeout(timer);
     }
   };
   return (
     (await tryFetch(url)) ||
-    (await tryFetch(`https://images.weserv.nl/?url=${encodeURIComponent(url)}&w=600&output=jpg`))
+    (await tryFetch(`https://wsrv.nl/?url=${encodeURIComponent(url)}&w=700&output=jpg`)) ||
+    (await tryFetch(`https://images.weserv.nl/?url=${encodeURIComponent(url)}&w=700&output=jpg`)) ||
+    (await canvasDataUrlFallback(url))
   );
+}
+
+async function waitForImgElementReady(img: HTMLImageElement): Promise<void> {
+  if (!img.complete) {
+    await new Promise<void>((resolve) => {
+      const timer = window.setTimeout(resolve, 5000);
+      const done = () => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+      img.addEventListener('load', done, { once: true });
+      img.addEventListener('error', done, { once: true });
+    });
+  }
+  if (typeof img.decode === 'function') {
+    await img.decode().catch(() => undefined);
+  }
 }
 
 async function inlineExternalImagesTemporarily(node: HTMLDivElement): Promise<() => void> {
@@ -215,9 +268,7 @@ async function inlineExternalImagesTemporarily(node: HTMLDivElement): Promise<()
     imgs.map(async (img) => {
       const origSrc = img.getAttribute('src') || '';
       if (!origSrc || origSrc.startsWith('data:') || origSrc.startsWith('blob:')) {
-        if (typeof img.decode === 'function') {
-          await img.decode().catch(() => undefined);
-        }
+        await waitForImgElementReady(img);
         return;
       }
 
@@ -256,9 +307,7 @@ async function inlineExternalImagesTemporarily(node: HTMLDivElement): Promise<()
         img.setAttribute('src', cached);
         restorers.push(() => img.setAttribute('src', origSrc));
       }
-      if (typeof img.decode === 'function') {
-        await img.decode().catch(() => undefined);
-      }
+      await waitForImgElementReady(img);
     })
   );
 
@@ -479,6 +528,8 @@ function RoyalHeritageBookletCard({
             <img
               src={resolvedPhotoUrl}
               alt={displayName}
+              loading="eager"
+              decoding="async"
               className="h-full w-full object-cover object-top"
             />
           ) : (
@@ -626,7 +677,7 @@ export function BookletExportModal({
 
   const [onlyComplete100, setOnlyComplete100] = useState(true);
   const [includePending, setIncludePending] = useState(false);
-  const [locationSortEnabled, setLocationSortEnabled] = useState(false);
+  const [locationSortEnabled, setLocationSortEnabled] = useState(true);
   const [regionFilter, setRegionFilter] = useState<BookletRegionFilter>('all');
   const [checklistStatusFilter, setChecklistStatusFilter] = useState<
     'all' | 'complete' | 'incomplete' | 'pending'
@@ -1154,7 +1205,7 @@ export function BookletExportModal({
                   ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white'
                   : 'border-sky-300 bg-sky-50 text-[#0b2c5d]'
               }`}
-              title="बुरहानपुर → अन्य मप्र → महाराष्ट्र/अन्य (प्रत्येक शहर में कुशवाहा/पाटिल/धनोरे अंत में)"
+              title="फ़ोटो वाले पहले (फ़ोटो उपलब्ध नहीं अंत में), बुरहानपुर → मप्र → अन्य, तथा पिता/नाम में कुशवाहा/पाटिल/धनोरे अंत में"
             >
               <input
                 type="checkbox"
@@ -1165,7 +1216,7 @@ export function BookletExportModal({
                 }}
                 className="h-3.5 w-3.5 accent-amber-400"
               />
-              <span>लोकेशन क्रम (बुरहानपुर → मप्र → अन्य)</span>
+              <span>कोर क्रम (फ़ोटो + लोकेशन + सरनेम)</span>
             </label>
 
             <select

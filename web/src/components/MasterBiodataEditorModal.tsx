@@ -177,8 +177,18 @@ function MasterBiodataEditorForm({
   });
   const [status, setStatus] = useState<ModerationStatus>(submission.status);
   const [adminNote, setAdminNote] = useState<string>(submission.adminNote || '');
+  const origPhotoStorageKey = `suryapunj_orig_photo_${submission.id}`;
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | undefined>(initialDetails.photoUrl);
+  const [originalPhotoUrl, setOriginalPhotoUrl] = useState<string | undefined>(() => {
+    try {
+      const savedOrig = localStorage.getItem(`suryapunj_orig_photo_${submission.id}`);
+      if (savedOrig && !isFieldMissingValue(savedOrig)) return savedOrig;
+    } catch {
+      // ignore storage errors
+    }
+    return initialDetails.photoUrl;
+  });
   const [cropOpen, setCropOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -214,7 +224,19 @@ function MasterBiodataEditorForm({
     setPhotoFile(file);
     if (file) {
       const reader = new FileReader();
-      reader.onload = () => setPreviewUrl(String(reader.result));
+      reader.onload = () => {
+        const dataUrl = String(reader.result);
+        setOriginalPhotoUrl(dataUrl);
+        setPreviewUrl(dataUrl);
+        try {
+          if (dataUrl.length < 1_500_000) {
+            localStorage.setItem(origPhotoStorageKey, dataUrl);
+          }
+        } catch {
+          // ignore storage quota errors
+        }
+        setCropOpen(true);
+      };
       reader.readAsDataURL(file);
     }
   };
@@ -415,6 +437,12 @@ function MasterBiodataEditorForm({
                     onClick={() => {
                       setPhotoFile(null);
                       setPreviewUrl(undefined);
+                      setOriginalPhotoUrl(undefined);
+                      try {
+                        localStorage.removeItem(origPhotoStorageKey);
+                      } catch {
+                        // ignore
+                      }
                     }}
                     className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
                   >
@@ -690,10 +718,15 @@ function MasterBiodataEditorForm({
           </div>
         </div>
       </div>
-      {previewUrl && !isFieldMissingValue(previewUrl) && (
+      {(originalPhotoUrl || previewUrl) && !isFieldMissingValue(originalPhotoUrl || previewUrl) && (
         <PhotoCropModal
           open={cropOpen}
-          imageUrl={resolveDirectoryPhotoUrl(previewUrl) || previewUrl}
+          imageUrl={
+            resolveDirectoryPhotoUrl(originalPhotoUrl || previewUrl) ||
+            originalPhotoUrl ||
+            previewUrl ||
+            ''
+          }
           lang={lang}
           onClose={() => setCropOpen(false)}
           onApply={(file, dataUrl) => {

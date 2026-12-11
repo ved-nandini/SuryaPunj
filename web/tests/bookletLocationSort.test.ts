@@ -2,12 +2,19 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifyBookletLocationTier,
+  hasBookletProfilePhoto,
   isTrailingBookletSurname,
   sortBookletByLocationAndSurname,
 } from '../src/lib/bookletLocationSort.ts';
 import type { KarmaSubmission } from '../src/types/models.ts';
 
-function makeSub(id: string, candidateName: string, fatherName: string, cityState: string): KarmaSubmission {
+function makeSub(
+  id: string,
+  candidateName: string,
+  fatherName: string,
+  cityState: string,
+  photoUrl: string | undefined = 'https://example.com/photo.jpg'
+): KarmaSubmission {
   return {
     id,
     refCode: id,
@@ -30,6 +37,7 @@ function makeSub(id: string, candidateName: string, fatherName: string, cityStat
       occupation: 'नौकरी',
       cityState,
       contactPhone: '9999999999',
+      photoUrl,
     },
   };
 }
@@ -70,6 +78,27 @@ describe('bookletLocationSort — Burhanpur -> MP -> MH/Other + trailing surname
       'mp-patil',
       'mh-normal',
       'mh-patil',
+    ]);
+  });
+
+  it('places missing-photo profiles last and detects Kushwaha/Patil in fatherName even when candidateName ends with सिंह', () => {
+    assert.equal(hasBookletProfilePhoto(''), false);
+    assert.equal(hasBookletProfilePhoto('उपलब्ध नहीं है'), false);
+    assert.equal(hasBookletProfilePhoto('https://example.com/a.jpg'), true);
+
+    const list = [
+      makeSub('bnp-no-photo', 'राहुल सिंह', 'श्री मोहन सिंह ठाकुर', 'बुरहानपुर', ''),
+      makeSub('bnp-father-kushwaha', 'गौरव सिंह', 'श्री रमेश सिंह कुशवाहा', 'बुरहानपुर', 'https://example.com/1.jpg'),
+      makeSub('mh-photo', 'अभिषेक सिंह', 'श्री विजय सिंह चौहान', 'पुणे (महाराष्ट्र)', 'https://example.com/2.jpg'),
+      makeSub('bnp-na-photo', 'विकास सिंह', 'श्री सुरेश पाटिल', 'शाहपुर, बुरहानपुर', 'उपलब्ध नहीं है'),
+    ];
+
+    const sortedIds = sortBookletByLocationAndSurname(list).map((x) => x.id);
+    assert.deepEqual(sortedIds, [
+      'bnp-father-kushwaha',
+      'mh-photo',
+      'bnp-no-photo',
+      'bnp-na-photo',
     ]);
   });
 });

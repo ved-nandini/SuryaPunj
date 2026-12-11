@@ -12,6 +12,13 @@ const OTHER_MP_RE =
 const TRAILING_SURNAME_RE =
   /कुशवाहा|कुशवाह|kushwaha?|पाटिल|पाटील|patil|धनोरे|घनोरे|dhanore|ghanore/i;
 
+export function hasBookletProfilePhoto(photoUrl?: string | null): boolean {
+  const val = (photoUrl || '').trim();
+  if (!val) return false;
+  if (/^(उपलब्ध\s*नहीं\s*है|n\/?a|none|null|undefined|-+)$/i.test(val)) return false;
+  return true;
+}
+
 export function classifyBookletLocationTier(cityState?: string | null): BookletLocationTier {
   const text = (cityState || '').trim();
   if (!text) return 3;
@@ -33,16 +40,18 @@ export function matchesBookletRegionFilter(
 
 export function isTrailingBookletSurname(
   candidateName?: string | null,
-  fatherName?: string | null
+  fatherName?: string | null,
+  gotraOrKul?: string | null
 ): boolean {
-  const combined = `${candidateName || ''} ${fatherName || ''}`.trim();
+  const combined = `${fatherName || ''} ${candidateName || ''} ${gotraOrKul || ''}`.trim();
   return TRAILING_SURNAME_RE.test(combined);
 }
 
 /**
- * Sorts profiles by:
- * 1. Location tier: Burhanpur (1) -> Other Madhya Pradesh (2) -> Maharashtra & Other States (3)
- * 2. Surname priority within each location tier: all other surnames (0) -> Kushwaha / Patil / Dhanore(Ghanore) (1)
+ * Core Booklet Ordering Rule:
+ * 1. Profiles WITH a valid photo (0) come before "फ़ोटो उपलब्ध नहीं" profiles (1)
+ * 2. Location tier: Burhanpur (1) -> Other Madhya Pradesh (2) -> Maharashtra & Other States (3)
+ * 3. Father's / Candidate's Surname priority: all other surnames (0) -> Kushwaha / Patil / Dhanore(Ghanore) (1)
  */
 export function sortBookletByLocationAndSurname(items: KarmaSubmission[]): KarmaSubmission[] {
   return items
@@ -50,12 +59,17 @@ export function sortBookletByLocationAndSurname(items: KarmaSubmission[]): Karma
     .sort((a, b) => {
       const ma = a.item.matrimonial;
       const mb = b.item.matrimonial;
+
+      const photoMissingA = hasBookletProfilePhoto(ma?.photoUrl) ? 0 : 1;
+      const photoMissingB = hasBookletProfilePhoto(mb?.photoUrl) ? 0 : 1;
+      if (photoMissingA !== photoMissingB) return photoMissingA - photoMissingB;
+
       const tierA = classifyBookletLocationTier(ma?.cityState);
       const tierB = classifyBookletLocationTier(mb?.cityState);
       if (tierA !== tierB) return tierA - tierB;
 
-      const surA = isTrailingBookletSurname(ma?.candidateName, ma?.fatherName) ? 1 : 0;
-      const surB = isTrailingBookletSurname(mb?.candidateName, mb?.fatherName) ? 1 : 0;
+      const surA = isTrailingBookletSurname(ma?.candidateName, ma?.fatherName, ma?.gotraOrKul) ? 1 : 0;
+      const surB = isTrailingBookletSurname(mb?.candidateName, mb?.fatherName, mb?.gotraOrKul) ? 1 : 0;
       if (surA !== surB) return surA - surB;
 
       return a.idx - b.idx;
