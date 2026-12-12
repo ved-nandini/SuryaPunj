@@ -1,6 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareMatrimonialPair, computeDirectoryDuplicates } from '../src/lib/duplicateDetector.ts';
+import {
+  buildDuplicateFingerprint,
+  checkSubmissionAgainstPool,
+  compareDuplicateFingerprints,
+  compareMatrimonialPair,
+  computeDirectoryDuplicates,
+} from '../src/lib/duplicateDetector.ts';
 import { doesWordMatchBilingualQuery, matchesBilingualSearch } from '../src/lib/biodataCompleteness.ts';
 import type { KarmaSubmission, MatrimonialDetails } from '../src/types/models.ts';
 
@@ -122,5 +128,112 @@ describe('bilingual search & word highlighting', () => {
     assert.equal(doesWordMatchBilingualQuery('विकास', 'VIKAS'), true);
     assert.equal(doesWordMatchBilingualQuery('सोनू', 'SONU'), true);
     assert.equal(doesWordMatchBilingualQuery('ठाकुर', 'VIKAS'), false);
+  });
+});
+
+describe('60%+ pre-submit duplicate blocking (cross-script Hindi/English & fingerprint)', () => {
+  it('blocks Asmita screenshot case: Hindi pending vs English resubmit, even with accidental groom gender', async () => {
+    const existingHindi = makeSub(
+      'asmita-1',
+      makeMat({
+        candidateName: 'अस्मिता सुरेन्द्रसिंह गहलोद',
+        fatherName: 'श्री सुरेन्द्रसिंह मनोहरसिंह गहलोत',
+        motherName: 'मनीषा',
+        dobOrAge: '07/11/2006 (07:07 PM)',
+        gotraOrKul: 'गौतम',
+        education: 'बीकॉम',
+        occupation: 'टीचिंग',
+        cityState: 'इच्छापुर वार्ड नं 18, बुरहानपुर (Burhanpur), मध्य प्रदेश',
+        contactPhone: '9827061965',
+        gender: 'bride',
+      }),
+      'pending'
+    );
+
+    const englishDuplicateMistakenGender = {
+      formType: 'matrimonial' as const,
+      matrimonial: makeMat({
+        candidateName: 'Asmita Surendra Singh Gehalod',
+        fatherName: 'श्री Surendra Singh Gehalod',
+        motherName: 'Manisha Gehalod',
+        dobOrAge: '07/11/2006 (07:07 PM)',
+        gotraOrKul: 'Goutam',
+        education: 'Bcom Computet',
+        occupation: 'Teaching',
+        cityState: 'Ichhapu Ward No18 Burhanpur, बुरहानपुर (Burhanpur), मध्य प्रदेश',
+        contactPhone: '9827061965, 9893255291',
+        gender: 'groom' as const,
+      }),
+    };
+
+    const poolHit = checkSubmissionAgainstPool(englishDuplicateMistakenGender, [existingHindi], 60);
+    assert.ok(poolHit, 'Expected >= 60% duplicate hit on pool');
+    assert.ok(poolHit.percent >= 60, `Expected >=60%, got ${poolHit.percent}%`);
+    assert.equal(poolHit.status, 'pending');
+
+    // Also verify privacy-safe SHA-256 fingerprint match works identically without plaintext PII
+    const fpExisting = await buildDuplicateFingerprint(existingHindi);
+    const fpCandidate = await buildDuplicateFingerprint({
+      id: 'cand-2',
+      refCode: 'JSP-MAT-9999',
+      status: 'pending',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      ...englishDuplicateMistakenGender,
+    });
+    const fpMatch = compareDuplicateFingerprints(fpCandidate, fpExisting);
+    assert.ok(fpMatch.percent >= 60, `Expected fingerprint >=60%, got ${fpMatch.percent}%`);
+  });
+
+  it('ignores rejected entries and blocks duplicate enquiry submissions', () => {
+    const existingEnq: KarmaSubmission = {
+      id: 'enq-1',
+      refCode: 'JSP-ENQ-1101',
+      formType: 'enquiry',
+      submittedByUid: 'public-guest',
+      submittedByEmail: 'guest-signup@suryapunj.org',
+      submittedByName: 'राहुल चौहान',
+      status: 'pending',
+      createdAt: '2026-12-10T00:00:00.000Z',
+      enquiry: {
+        fullName: 'राहुल सिंह चौहान',
+        phone: '9827012345',
+        city: 'शाहपुर, बुरहानपुर',
+        interest: 'स्वयंसेवक',
+        message: 'जुड़ना चाहता हूँ',
+      },
+    };
+
+    const dupHit = checkSubmissionAgainstPool(
+      {
+        formType: 'enquiry',
+        enquiry: {
+          fullName: 'Rahul Singh Chouhan',
+          phone: '9827012345',
+          city: 'Shahpur, Burhanpur',
+          interest: 'Volunteer',
+          message: 'Want to join',
+        },
+      },
+      [existingEnq],
+      60
+    );
+    assert.ok(dupHit);
+    assert.ok(dupHit.percent >= 60);
+
+    const rejectedHit = checkSubmissionAgainstPool(
+      {
+        formType: 'enquiry',
+        enquiry: {
+          fullName: 'Rahul Singh Chouhan',
+          phone: '9827012345',
+          city: 'Shahpur, Burhanpur',
+          interest: 'Volunteer',
+          message: 'Want to join',
+        },
+      },
+      [{ ...existingEnq, status: 'rejected' }],
+      60
+    );
+    assert.equal(rejectedHit, null);
   });
 });

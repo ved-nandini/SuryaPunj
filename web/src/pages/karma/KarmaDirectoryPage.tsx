@@ -53,6 +53,7 @@ import {
   listUserPayments,
   moderateSubmission,
   submitKarmaPayment,
+  syncDuplicateIndexForSubmissions,
 } from '../../lib/storeService';
 import type {
   AppKarmaConfig,
@@ -124,6 +125,9 @@ export function KarmaDirectoryPage() {
       if (user.karmaDirectoryPaid || canManageDirectory) {
         const dir = await listDirectorySubmissions(canManageDirectory, forceRefresh);
         setProfiles(dir);
+        if (canManageDirectory) {
+          void syncDuplicateIndexForSubmissions(dir);
+        }
         setShuffleRankMap((prev) =>
           Object.keys(prev).length > 0 ? prev : buildShuffleOrderMap(dir.map((item) => item.id))
         );
@@ -153,6 +157,9 @@ export function KarmaDirectoryPage() {
           if (active) {
             setProfiles(dir);
             applyShuffleSeed(dir);
+            if (canManageDirectory) {
+              void syncDuplicateIndexForSubmissions(dir);
+            }
           }
         }
       } catch (err) {
@@ -876,7 +883,7 @@ export function KarmaDirectoryPage() {
               >
                 <BookOpen className="h-3.5 w-3.5 text-amber-300" />
                 <span>
-                  {lang === 'hi' ? 'A4 बुकलेट (PDF / JPEG)' : 'A4 Booklet (PDF / JPEG)'}
+                  {lang === 'hi' ? 'बुकलेट स्टूडियो (A4 / 8×10)' : 'Booklet Studio (A4 / 8×10)'}
                 </span>
               </button>
             )}

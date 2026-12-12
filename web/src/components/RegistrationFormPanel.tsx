@@ -14,7 +14,11 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { INDIA_STATES_DISTRICTS } from '../data/indianLocations';
-import { submitKarmaForm, uploadPublicOrUserRegistrationMedia } from '../lib/storeService';
+import {
+  DuplicateSubmissionError,
+  submitKarmaForm,
+  uploadPublicOrUserRegistrationMedia,
+} from '../lib/storeService';
 import type { SubmissionType, SubmitterRelation } from '../types/models';
 
 export const PUBLIC_GUEST_UID = 'public-guest';
@@ -43,6 +47,7 @@ export function RegistrationFormPanel({
   const [lastWasDirectPublished, setLastWasDirectPublished] = useState(false);
   const [lastWasPendingSync, setLastWasPendingSync] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [duplicateBlocked, setDuplicateBlocked] = useState(false);
   const [copiedBackup, setCopiedBackup] = useState(false);
 
   // Matrimonial state
@@ -200,6 +205,7 @@ export function RegistrationFormPanel({
 
     setSubmitting(true);
     setSuccessRef(null);
+    setDuplicateBlocked(false);
     setLastWasDirectPublished(false);
 
     const effectiveUid = user?.uid || PUBLIC_GUEST_UID;
@@ -381,13 +387,27 @@ export function RegistrationFormPanel({
         setEnqMessage('');
       }
     } catch (err) {
-      setSubmitError(
-        err instanceof Error
-          ? err.message
-          : lang === 'hi'
-            ? 'पंजीयन सबमिट करने में समस्या आई। कृपया पुनः प्रयास करें।'
-            : 'Submission failed. Please retry.'
-      );
+      if (err instanceof DuplicateSubmissionError) {
+        setDuplicateBlocked(true);
+        const fieldsText = (lang === 'hi' ? err.matchedFieldsHi : err.matchedFieldsEn).join(', ');
+        setSubmitError(
+          err.matchedStatus === 'approved'
+            ? lang === 'hi'
+              ? `यह जानकारी पहले से ही डायरेक्टरी में दर्ज एवं स्वीकृत (Approved) है! (${err.percent}% मिलान${fieldsText ? `: ${fieldsText}` : ''} • संदर्भ क्र.: ${err.matchedRefCode})। कृपया दोबारा न भरें।`
+              : `This information is already registered and approved in the directory! (${err.percent}% match${fieldsText ? `: ${fieldsText}` : ''}, Ref: ${err.matchedRefCode}).`
+            : lang === 'hi'
+              ? `यह जानकारी पहले से ही भरी हुई है और अभी एडमिन स्वीकृति (Pending) में है! (${err.percent}% मिलान${fieldsText ? `: ${fieldsText}` : ''} • संदर्भ क्र.: ${err.matchedRefCode})। कृपया एक ही जानकारी दोबारा न भरें।`
+              : `This information is already filled and currently pending Admin approval! (${err.percent}% match${fieldsText ? `: ${fieldsText}` : ''}, Ref: ${err.matchedRefCode}).`
+        );
+      } else {
+        setSubmitError(
+          err instanceof Error
+            ? err.message
+            : lang === 'hi'
+              ? 'पंजीयन सबमिट करने में समस्या आई। कृपया पुनः प्रयास करें।'
+              : 'Submission failed. Please retry.'
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -423,6 +443,7 @@ export function RegistrationFormPanel({
                   setFormType(cat.id);
                   setSuccessRef(null);
                   setSubmitError(null);
+                  setDuplicateBlocked(false);
                   setPhotoMissingError(false);
                 }}
                 className={`flex min-h-14 items-start gap-2.5 rounded-2xl border-2 p-3 text-left transition ${
@@ -491,10 +512,24 @@ export function RegistrationFormPanel({
       {submitError && (
         <div
           role="alert"
-          data-testid={photoMissingError ? 'photo-required-error' : 'registration-error-banner'}
-          className="flex items-start gap-2.5 rounded-2xl border border-red-300 bg-red-50 p-3.5 text-xs font-bold text-red-900 shadow-xs"
+          data-testid={
+            duplicateBlocked
+              ? 'duplicate-blocked-banner'
+              : photoMissingError
+                ? 'photo-required-error'
+                : 'registration-error-banner'
+          }
+          className={`flex items-start gap-2.5 rounded-2xl border p-3.5 text-xs font-bold shadow-xs ${
+            duplicateBlocked
+              ? 'border-amber-500 bg-amber-50 text-amber-950'
+              : 'border-red-300 bg-red-50 text-red-900'
+          }`}
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+          <AlertCircle
+            className={`mt-0.5 h-4 w-4 shrink-0 ${
+              duplicateBlocked ? 'text-amber-700' : 'text-red-700'
+            }`}
+          />
           <span>{submitError}</span>
         </div>
       )}

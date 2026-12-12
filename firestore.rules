@@ -17,6 +17,7 @@ rules_version = '2';
 //   - /karmaFeed/{postId}
 //   - /karmaVideos/{videoId}
 //   - /karmaSubmissions/{submissionId}
+//   - /karmaDuplicateIndex/{docId}
 //   - /karmaPayments/{paymentId}
 // ===============================================================
 
@@ -524,6 +525,51 @@ service cloud.firestore {
         (!('reviewedAt' in data) || isValidTimestamp(data.reviewedAt));
     }
 
+    function isValidHexHash16(val) {
+      return val is string && val.matches('^[0-9a-f]{16}$');
+    }
+
+    function isValidLookupKeys(arr) {
+      return arr is list &&
+        arr.size() <= 10 &&
+        (arr.size() < 1 || isValidHexHash16(arr[0])) &&
+        (arr.size() < 2 || isValidHexHash16(arr[1])) &&
+        (arr.size() < 3 || isValidHexHash16(arr[2])) &&
+        (arr.size() < 4 || isValidHexHash16(arr[3])) &&
+        (arr.size() < 5 || isValidHexHash16(arr[4])) &&
+        (arr.size() < 6 || isValidHexHash16(arr[5])) &&
+        (arr.size() < 7 || isValidHexHash16(arr[6])) &&
+        (arr.size() < 8 || isValidHexHash16(arr[7])) &&
+        (arr.size() < 9 || isValidHexHash16(arr[8])) &&
+        (arr.size() < 10 || isValidHexHash16(arr[9]));
+    }
+
+    function isValidKarmaDuplicateIndex(data) {
+      let fields = [
+        'submissionId', 'refCode', 'formType', 'status', 'createdAt',
+        'lookupKeys', 'phoneHashes', 'nameHashes', 'fatherHashes',
+        'motherHashes', 'dobHash', 'gotraHashes', 'mamaGotraHashes',
+        'educationHashes', 'addressHashes'
+      ];
+      return hasOnlyAllowedFields(data, fields) &&
+        hasRequiredFields(data, fields) &&
+        isNonEmptyString(data.submissionId, 128) &&
+        isNonEmptyString(data.refCode, 40) &&
+        data.formType in ['matrimonial', 'meritorious_student', 'samaj_gaurav', 'enquiry'] &&
+        isValidStatus(data.status) &&
+        isNonEmptyString(data.createdAt, 64) &&
+        isValidLookupKeys(data.lookupKeys) &&
+        data.phoneHashes is list && data.phoneHashes.size() <= 10 &&
+        data.nameHashes is list && data.nameHashes.size() <= 24 &&
+        data.fatherHashes is list && data.fatherHashes.size() <= 24 &&
+        data.motherHashes is list && data.motherHashes.size() <= 24 &&
+        (data.dobHash == null || isNonEmptyString(data.dobHash, 64)) &&
+        data.gotraHashes is list && data.gotraHashes.size() <= 16 &&
+        data.mamaGotraHashes is list && data.mamaGotraHashes.size() <= 16 &&
+        data.educationHashes is list && data.educationHashes.size() <= 24 &&
+        data.addressHashes is list && data.addressHashes.size() <= 32;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -811,6 +857,34 @@ service cloud.firestore {
         request.resource.data.status in ['approved', 'rejected'];
 
       allow delete: if false;
+    }
+
+    // 9. Privacy-Safe Duplicate Fingerprint Index (zero PII; truncated SHA-256 hashes only)
+    match /karmaDuplicateIndex/{docId} {
+      allow get, list: if true;
+
+      allow create: if isValidId(docId) &&
+        isValidKarmaDuplicateIndex(request.resource.data) &&
+        (
+          (
+            request.auth == null &&
+            request.resource.data.status == 'pending'
+          ) ||
+          (
+            isSignedIn() &&
+            (
+              request.resource.data.status == 'pending' ||
+              isKarmaAdmin()
+            )
+          )
+        );
+
+      allow update: if isValidId(docId) &&
+        isKarmaAdmin() &&
+        isValidKarmaDuplicateIndex(request.resource.data) &&
+        areImmutableFieldsUnchanged(['submissionId', 'formType', 'createdAt']);
+
+      allow delete: if isValidId(docId) && isKarmaAdmin();
     }
   }
 }

@@ -23,7 +23,15 @@ import {
   isSameMatrimonialIdentity,
   normalizeMaxTwoPhones,
   NOT_AVAILABLE_TEXT,
+  parseRecycledAdminNote,
 } from './biodataCompleteness';
+import {
+  buildDuplicateFingerprint,
+  checkSubmissionAgainstPool,
+  compareDuplicateFingerprints,
+  type DuplicateCheckHit,
+  type DuplicateFingerprintDoc,
+} from './duplicateDetector';
 import {
   clampFeedImages,
   decodeLegacyFeedBody,
@@ -149,7 +157,31 @@ const LOCAL_KEYS = {
   payments: 'suryapunj_karma_payments',
   users: 'suryapunj_users',
   roleAssignments: 'suryapunj_role_assignments',
+  duplicateIndex: 'suryapunj_karma_dup_index_v1',
+  duplicateSyncedIds: 'suryapunj_karma_dup_synced_ids_v1',
 };
+
+export class DuplicateSubmissionError extends Error {
+  percent: number;
+  matchedStatus: ModerationStatus;
+  matchedRefCode: string;
+  matchedFieldsHi: string[];
+  matchedFieldsEn: string[];
+
+  constructor(hit: DuplicateCheckHit) {
+    super(
+      hit.status === 'approved'
+        ? `यह जानकारी पहले से ही डायरेक्टरी में दर्ज एवं स्वीकृत है (${hit.percent}% मिलान • ${hit.refCode})।`
+        : `यह जानकारी पहले से ही भरी हुई है और अभी एडमिन स्वीकृति (Pending) में है (${hit.percent}% मिलान • ${hit.refCode})।`
+    );
+    this.name = 'DuplicateSubmissionError';
+    this.percent = hit.percent;
+    this.matchedStatus = hit.status;
+    this.matchedRefCode = hit.refCode;
+    this.matchedFieldsHi = hit.matchedFieldsHi;
+    this.matchedFieldsEn = hit.matchedFieldsEn;
+  }
+}
 
 const SEED_CONFIG: AppKarmaConfig = {
   upiId: 'jayatusuryapunj@upi',
@@ -885,9 +917,148 @@ export async function deleteKarmaVideo(id: string): Promise<void> {
 }
 
 // --- Submissions (Enquiry / Matrimonial / Meritorious Student / Samaj Gaurav) ---
+function readLocalDuplicateIndex(): DuplicateFingerprintDoc[] {
+  return readLocal<DuplicateFingerprintDoc[]>(LOCAL_KEYS.duplicateIndex, []);
+}
+
+function upsertLocalDuplicateIndex(entry: DuplicateFingerprintDoc): void {
+  const existing = readLocalDuplicateIndex().filter((item) => item.submissionId !== entry.submissionId);
+  writeLocal(LOCAL_KEYS.duplicateIndex, [entry, ...existing].slice(0, 800));
+}
+
+function removeLocalDuplicateIndex(submissionId: string): void {
+  const existing = readLocalDuplicateIndex();
+  writeLocal(
+    LOCAL_KEYS.duplicateIndex,
+    existing.filter((item) => item.submissionId !== submissionId)
+  );
+}
+
+function collectLocalSubmissionPool(): KarmaSubmission[] {
+  const byId = new Map<string, KarmaSubmission>();
+  const addItems = (items: KarmaSubmission[]) => {
+    for (const item of items) {
+      if (!item || item.status === 'rejected') continue;
+      if (parseRecycledAdminNote(item.adminNote).isRecycled) continue;
+      byId.set(item.id, item);
+    }
+  };
+  addItems(SAMMELAN_DIRECTORY_2026);
+  addItems(readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS));
+  addItems(readLiveSnapshot<KarmaSubmission[]>('directory:approved', []));
+  addItems(readLiveSnapshot<KarmaSubmission[]>('directory:all', []));
+  addItems(readLiveSnapshot<KarmaSubmission[]>('submissions:admin', []));
+  for (const op of getPendingOutbox()) {
+    if (op.type === 'create_submission' && op.submission) {
+      addItems([op.submission]);
+    }
+  }
+  return Array.from(byId.values());
+}
+
+async function findDuplicateSubmission(
+  candidate: Omit<KarmaSubmission, 'id' | 'refCode' | 'status' | 'createdAt'>,
+  candidateFp: DuplicateFingerprintDoc
+): Promise<DuplicateCheckHit | null> {
+  // 1. Check all local/cached/seed submissions
+  const localPool = collectLocalSubmissionPool();
+  const poolHit = checkSubmissionAgainstPool(candidate, localPool, 60);
+  if (poolHit) return poolHit;
+
+  // 2. Check locally stored privacy-safe fingerprint cache
+  let bestFpHit: DuplicateCheckHit | null = null;
+  for (const existingFp of readLocalDuplicateIndex()) {
+    if (existingFp.status === 'rejected' || existingFp.formType !== candidate.formType) continue;
+    const cmp = compareDuplicateFingerprints(candidateFp, existingFp);
+    if (cmp.percent >= 60 && (!bestFpHit || cmp.percent > bestFpHit.percent)) {
+      bestFpHit = {
+        existingId: existingFp.submissionId,
+        refCode: existingFp.refCode,
+        status: existingFp.status,
+        percent: cmp.percent,
+        matchedFieldsHi: cmp.matchedFieldsHi,
+        matchedFieldsEn: cmp.matchedFieldsEn,
+      };
+    }
+  }
+  if (bestFpHit) return bestFpHit;
+
+  // 3. Query privacy-safe karmaDuplicateIndex in Firestore (single-field array index, works without composite index)
+  if (isFirebaseConfigured && db && candidateFp.lookupKeys.length > 0) {
+    try {
+      const q = query(
+        collection(db, 'karmaDuplicateIndex'),
+        where('lookupKeys', 'array-contains-any', candidateFp.lookupKeys.slice(0, 10))
+      );
+      const snap = await getDocs(q);
+      for (const d of snap.docs) {
+        const existingFp = d.data() as DuplicateFingerprintDoc;
+        if (existingFp.status === 'rejected') continue;
+        const cmp = compareDuplicateFingerprints(candidateFp, existingFp);
+        if (cmp.percent >= 60 && (!bestFpHit || cmp.percent > bestFpHit.percent)) {
+          bestFpHit = {
+            existingId: existingFp.submissionId || d.id,
+            refCode: existingFp.refCode,
+            status: existingFp.status,
+            percent: cmp.percent,
+            matchedFieldsHi: cmp.matchedFieldsHi,
+            matchedFieldsEn: cmp.matchedFieldsEn,
+          };
+        }
+      }
+    } catch {
+      // Non-blocking fallback if offline or rules not yet deployed
+    }
+  }
+
+  return bestFpHit;
+}
+
+export async function syncDuplicateIndexForSubmissions(submissions: KarmaSubmission[]): Promise<void> {
+  if (!isFirebaseConfigured || !db) return;
+  let syncedIds: Set<string>;
+  try {
+    const raw = localStorage.getItem(LOCAL_KEYS.duplicateSyncedIds);
+    syncedIds = new Set<string>(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    syncedIds = new Set<string>();
+  }
+
+  const pendingToSync = submissions
+    .filter(
+      (s) =>
+        s.id &&
+        !s.pendingSync &&
+        !s.id.startsWith('seed-') &&
+        !syncedIds.has(s.id) &&
+        s.status !== 'rejected' &&
+        !parseRecycledAdminNote(s.adminNote).isRecycled
+    )
+    .slice(0, 25);
+
+  if (pendingToSync.length === 0) return;
+
+  for (const sub of pendingToSync) {
+    try {
+      const fp = await buildDuplicateFingerprint(sub);
+      await setDoc(doc(db, 'karmaDuplicateIndex', sub.id), stripUndefined({ ...fp } as Record<string, unknown>));
+      upsertLocalDuplicateIndex(fp);
+      syncedIds.add(sub.id);
+    } catch {
+      break;
+    }
+  }
+
+  try {
+    localStorage.setItem(LOCAL_KEYS.duplicateSyncedIds, JSON.stringify(Array.from(syncedIds).slice(-1000)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export async function submitKarmaForm(
   payload: Omit<KarmaSubmission, 'id' | 'refCode' | 'status' | 'createdAt'>,
-  options?: { initialStatus?: ModerationStatus }
+  options?: { initialStatus?: ModerationStatus; skipDuplicateCheck?: boolean }
 ): Promise<KarmaSubmission> {
   const createdAt = new Date().toISOString();
   const prefix =
@@ -914,6 +1085,21 @@ export async function submitKarmaForm(
       }
     : payload;
 
+  const candidateFp = await buildDuplicateFingerprint({
+    id: `cand-${Date.now()}`,
+    refCode,
+    status,
+    createdAt,
+    ...normalizedPayload,
+  });
+
+  if (!options?.skipDuplicateCheck) {
+    const dupHit = await findDuplicateSubmission(normalizedPayload, candidateFp);
+    if (dupHit) {
+      throw new DuplicateSubmissionError(dupHit);
+    }
+  }
+
   if (isFirebaseConfigured && db) {
     const firestore = db;
     const cleanPayload = stripUndefined({
@@ -924,6 +1110,9 @@ export async function submitKarmaForm(
     });
     try {
       const docRef = await addDoc(collection(firestore, 'karmaSubmissions'), cleanPayload);
+      const savedFp: DuplicateFingerprintDoc = { ...candidateFp, submissionId: docRef.id };
+      upsertLocalDuplicateIndex(savedFp);
+      void setDoc(doc(firestore, 'karmaDuplicateIndex', docRef.id), stripUndefined({ ...savedFp } as Record<string, unknown>)).catch(() => undefined);
       invalidateReadCache('submissions:');
       invalidateReadCache('directory:');
       const created: KarmaSubmission = { id: docRef.id, ...normalizedPayload, refCode, status, createdAt };
@@ -940,6 +1129,7 @@ export async function submitKarmaForm(
           createdAt,
           pendingSync: true,
         };
+        upsertLocalDuplicateIndex({ ...candidateFp, submissionId: tempId });
         enqueueOutboxItem({
           id: `op-${tempId}`,
           type: 'create_submission',
@@ -958,13 +1148,16 @@ export async function submitKarmaForm(
   const list = readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS);
   const item: KarmaSubmission = { id: `sub-${Date.now()}`, ...normalizedPayload, refCode, status, createdAt };
   writeLocal(LOCAL_KEYS.submissions, [item, ...list]);
+  upsertLocalDuplicateIndex({ ...candidateFp, submissionId: item.id });
   return item;
 }
 
 export async function deleteKarmaSubmission(id: string): Promise<void> {
+  removeLocalDuplicateIndex(id);
   if (isFirebaseConfigured && db) {
     const firestore = db;
     await runFirestoreWrite(() => deleteDoc(doc(firestore, 'karmaSubmissions', id)));
+    void deleteDoc(doc(firestore, 'karmaDuplicateIndex', id)).catch(() => undefined);
     invalidateReadCache('submissions:');
     invalidateReadCache('directory:');
     return;
@@ -1102,10 +1295,13 @@ export async function listDirectorySubmissions(
 }
 
 export async function moderateSubmission(id: string, status: ModerationStatus, adminNote?: string): Promise<void> {
+  const indexStatus: ModerationStatus =
+    parseRecycledAdminNote(adminNote).isRecycled ? 'rejected' : status;
   if (isFirebaseConfigured && db) {
     const firestore = db;
     try {
       await updateDoc(doc(firestore, 'karmaSubmissions', id), { status, ...(adminNote ? { adminNote } : {}) });
+      void updateDoc(doc(firestore, 'karmaDuplicateIndex', id), { status: indexStatus }).catch(() => undefined);
       invalidateReadCache('submissions:');
       invalidateReadCache('directory:');
       optimisticallyPatchSubmissionSnapshots(id, { status, ...(adminNote ? { adminNote } : {}), pendingSync: false });

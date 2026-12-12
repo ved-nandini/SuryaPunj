@@ -20,6 +20,7 @@ import {
   Loader2,
   Lock,
   MapPin,
+  Maximize2,
   Palette,
   Phone,
   RotateCcw,
@@ -59,6 +60,13 @@ import {
 } from '../lib/bookletLocationSort';
 import { compactBookletAddress, compactBookletOccupation } from '../lib/bookletTextCompact';
 import { sortByManualPositions } from '../lib/directorySort';
+import {
+  BOOKLET_PAGE_SIZE_LIST,
+  getBookletPageSpec,
+  isBookletPageSize,
+  type BookletPageSize,
+  type BookletPageSpec,
+} from '../lib/bookletPageSizes';
 import type { KarmaSubmission, Language } from '../types/models';
 
 export type BookletCardsPerPage = 4 | 6 | 8;
@@ -148,6 +156,7 @@ interface SafeZoneMargins {
 
 const BG_ACTIVE_KEY = 'suryapunj_booklet_bg_active_v1';
 const BG_LOCKED_KEY = 'suryapunj_booklet_bg_locked_v1';
+const PAGE_SIZE_STORAGE_KEY = 'suryapunj_booklet_page_size_v1';
 
 interface BookletPageChunk {
   pageNumber: number;
@@ -319,7 +328,8 @@ async function inlineExternalImagesTemporarily(node: HTMLDivElement): Promise<()
 async function capturePageJpeg(
   node: HTMLDivElement,
   qualityMode: BookletExportQuality,
-  isMultiPage: boolean
+  isMultiPage: boolean,
+  pageSpec: BookletPageSpec
 ): Promise<string> {
   if ('fonts' in document && document.fonts?.ready) {
     await document.fonts.ready;
@@ -350,8 +360,8 @@ async function capturePageJpeg(
         const dataUrl = await toJpeg(node, {
           quality: opt.quality,
           pixelRatio: opt.pixelRatio,
-          width: 794,
-          height: 1123,
+          width: pageSpec.widthPx,
+          height: pageSpec.heightPx,
           style: { margin: '0', transform: 'none' },
           imagePlaceholder: TRANSPARENT_PIXEL_PNG,
           skipFonts: opt.skipFonts,
@@ -372,6 +382,7 @@ async function capturePageJpeg(
 function RoyalHeritageBookletCard({
   submission,
   cardsPerPage,
+  pageSize = 'a4',
   fields,
   design,
   showBoxSafeGuide = false,
@@ -379,6 +390,7 @@ function RoyalHeritageBookletCard({
 }: {
   submission: KarmaSubmission;
   cardsPerPage: BookletCardsPerPage;
+  pageSize?: BookletPageSize;
   fields: BookletFieldConfig;
   design: BookletCardDesignConfig;
   showBoxSafeGuide?: boolean;
@@ -390,6 +402,8 @@ function RoyalHeritageBookletCard({
   const isGroom = m.gender === 'groom';
   const isDense = cardsPerPage >= 6;
   const isEight = cardsPerPage === 8;
+  const isCompact8x10Eight = pageSize === '8x10' && isEight;
+  const isCompact8x10Six = pageSize === '8x10' && cardsPerPage === 6;
   const resolvedPhotoUrl = resolveDirectoryPhotoUrl(m.photoUrl);
   const displayName = formatCandidateDisplayName(m.candidateName) || m.candidateName;
   const displayFather = formatFatherDisplayName(m.fatherName);
@@ -416,9 +430,34 @@ function RoyalHeritageBookletCard({
       };
 
   const serialLabel = bookletSerial || extractSheetSerial(submission).padStart(2, '0');
-  const photoW = design.photoWidthPx > 0 ? design.photoWidthPx : isEight ? 82 : isDense ? 102 : 126;
-  const leftColW = Math.max(photoW + 10, isEight ? 96 : isDense ? 114 : 138);
-  const baseNameSize = design.nameSizePx > 0 ? design.nameSizePx : isEight ? 13 : isDense ? 14.5 : 16.5;
+  const photoW =
+    design.photoWidthPx > 0
+      ? design.photoWidthPx
+      : isCompact8x10Eight
+        ? 72
+        : isEight
+          ? 82
+          : isCompact8x10Six
+            ? 92
+            : isDense
+              ? 102
+              : 126;
+  const leftColW = Math.max(
+    photoW + 10,
+    isCompact8x10Eight ? 84 : isEight ? 96 : isCompact8x10Six ? 104 : isDense ? 114 : 138
+  );
+  const baseNameSize =
+    design.nameSizePx > 0
+      ? design.nameSizePx
+      : isCompact8x10Eight
+        ? 11.5
+        : isEight
+          ? 13
+          : isCompact8x10Six
+            ? 13.5
+            : isDense
+              ? 14.5
+              : 16.5;
   const nameSize =
     displayName.length > 22
       ? Math.max(10.5, baseNameSize - 2)
@@ -442,31 +481,45 @@ function RoyalHeritageBookletCard({
   const fatherSize =
     design.fatherSizePx > 0
       ? design.fatherSizePx
-      : isEight
+      : isCompact8x10Eight
         ? activeFieldCount >= 9
-          ? 9.6
-          : 10.6
-        : isDense
-          ? 12
-          : 13.5;
+          ? 8.8
+          : 9.6
+        : isEight
+          ? activeFieldCount >= 9
+            ? 9.6
+            : 10.6
+          : isCompact8x10Six
+            ? 11
+            : isDense
+              ? 12
+              : 13.5;
   const detailsSize =
     design.detailsSizePx > 0
       ? design.detailsSizePx
-      : isEight
+      : isCompact8x10Eight
         ? activeFieldCount >= 9
-          ? 8.3
-          : 9.1
-        : isDense
-          ? 10.5
-          : 12;
+          ? 7.7
+          : 8.4
+        : isEight
+          ? activeFieldCount >= 9
+            ? 8.3
+            : 9.1
+          : isCompact8x10Six
+            ? 9.5
+            : isDense
+              ? 10.5
+              : 12;
   const lineHeightClass =
     design.lineSpacing === 'tight'
-      ? 'leading-[1.22] space-y-[0.5px]'
+      ? 'leading-[1.18] space-y-0'
       : design.lineSpacing === 'relaxed'
         ? 'leading-[1.46] space-y-1'
-        : isEight && activeFieldCount >= 9
-          ? 'leading-[1.22] space-y-[0.5px]'
-          : 'leading-[1.34] space-y-[1.5px]';
+        : isCompact8x10Eight
+          ? 'leading-[1.16] space-y-0'
+          : isEight && activeFieldCount >= 9
+            ? 'leading-[1.22] space-y-[0.5px]'
+            : 'leading-[1.34] space-y-[1.5px]';
 
   const dobPart = hasVal(m.dobOrAge) ? `जन्म: ${clean(m.dobOrAge)}` : '';
   const heightPart = hasVal(m.height) ? `कद: ${clean(m.height)}` : '';
@@ -683,6 +736,17 @@ export function BookletExportModal({
     'all' | 'complete' | 'incomplete' | 'pending'
   >('all');
   const [cardsPerPage, setCardsPerPage] = useState<BookletCardsPerPage>(8);
+  const [pageSize, setPageSize] = useState<BookletPageSize>(() => {
+    try {
+      const raw = localStorage.getItem(PAGE_SIZE_STORAGE_KEY);
+      return isBookletPageSize(raw) ? raw : 'a4';
+    } catch {
+      return 'a4';
+    }
+  });
+  const [sizeChooserOpen, setSizeChooserOpen] = useState(false);
+  const wasModalOpenRef = useRef(false);
+  const pageSpec = useMemo(() => getBookletPageSpec(pageSize), [pageSize]);
   const [genderScope, setGenderScope] = useState<BookletGenderScope>('both');
   const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null);
   const [customOrderIds, setCustomOrderIds] = useState<string[]>(() => {
@@ -821,6 +885,21 @@ export function BookletExportModal({
       // ignore
     }
   }, [cardDesign]);
+
+  useEffect(() => {
+    if (open && !wasModalOpenRef.current) {
+      setSizeChooserOpen(true);
+    }
+    wasModalOpenRef.current = open;
+  }, [open]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PAGE_SIZE_STORAGE_KEY, pageSize);
+    } catch {
+      // ignore
+    }
+  }, [pageSize]);
 
   useEffect(() => {
     try {
@@ -1008,15 +1087,15 @@ export function BookletExportModal({
     setExportNotice(null);
     try {
       await waitFrame();
-      const dataUrl = await capturePageJpeg(node, qualityMode, false);
+      const dataUrl = await capturePageJpeg(node, qualityMode, false, pageSpec);
       const link = document.createElement('a');
-      link.download = `suryapunj-${page.gender}-page-${String(page.pageNumber).padStart(2, '0')}-${qualityMode}.jpg`;
+      link.download = `suryapunj-${pageSize}-${page.gender}-page-${String(page.pageNumber).padStart(2, '0')}-${qualityMode}.jpg`;
       link.href = dataUrl;
       link.click();
       setExportNotice(
         qualityMode === 'print'
-          ? `पेज #${page.pageNumber} की हाई प्रिंट क्वालिटी JPG डाउनलोड हो गई।`
-          : `पेज #${page.pageNumber} की स्टैंडर्ड (व्यूअर) JPG डाउनलोड हो गई।`
+          ? `${pageSpec.shortLabel} पेज #${page.pageNumber} की हाई प्रिंट क्वालिटी JPG डाउनलोड हो गई।`
+          : `${pageSpec.shortLabel} पेज #${page.pageNumber} की स्टैंडर्ड (व्यूअर) JPG डाउनलोड हो गई।`
       );
     } catch (err) {
       setExportNotice(err instanceof Error ? err.message : 'JPEG export failed');
@@ -1038,7 +1117,7 @@ export function BookletExportModal({
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
-        format: 'a4',
+        format: pageSpec.jsPdfFormat,
         compress: qualityMode === 'standard',
       });
       let addedPages = 0;
@@ -1047,15 +1126,15 @@ export function BookletExportModal({
         const node = pageRefs.current[page.pageNumber];
         if (!node) continue;
         setPdfProgress({ current: i + 1, total: pages.length });
-        const dataUrl = await capturePageJpeg(node, qualityMode, true);
-        if (addedPages > 0) pdf.addPage('a4', 'portrait');
+        const dataUrl = await capturePageJpeg(node, qualityMode, true, pageSpec);
+        if (addedPages > 0) pdf.addPage(pageSpec.jsPdfFormat, 'portrait');
         pdf.addImage(
           dataUrl,
           'JPEG',
           0,
           0,
-          210,
-          297,
+          pageSpec.widthMm,
+          pageSpec.heightMm,
           undefined,
           qualityMode === 'standard' ? 'MEDIUM' : 'FAST'
         );
@@ -1064,13 +1143,13 @@ export function BookletExportModal({
         await new Promise((r) => setTimeout(r, 40));
       }
       if (addedPages === 0) {
-        throw new Error('कोई भी A4 पेज रेंडर नहीं हो सका।');
+        throw new Error(`कोई भी ${pageSpec.shortLabel} पेज रेंडर नहीं हो सका।`);
       }
-      pdf.save(`suryapunj-parichay-booklet-${cardsPerPage}perpage-${qualityMode}.pdf`);
+      pdf.save(`suryapunj-parichay-booklet-${pageSize}-${cardsPerPage}perpage-${qualityMode}.pdf`);
       setExportNotice(
         qualityMode === 'print'
-          ? `प्रिंट-रेडी ${addedPages} A4 पेजों की हाई-क्वालिटी PDF डाउनलोड हो गई।`
-          : `स्टैंडर्ड (व्यूअर) क्वालिटी की ${addedPages} A4 पेजों की PDF डाउनलोड हो गई।`
+          ? `प्रिंट-रेडी ${addedPages} ${pageSpec.shortLabel} पेजों की हाई-क्वालिटी PDF डाउनलोड हो गई।`
+          : `स्टैंडर्ड (व्यूअर) क्वालिटी की ${addedPages} ${pageSpec.shortLabel} पेजों की PDF डाउनलोड हो गई।`
       );
     } catch (err) {
       setExportNotice(err instanceof Error ? err.message : 'PDF export failed');
@@ -1109,12 +1188,13 @@ export function BookletExportModal({
             <div>
               <h2 className="text-sm font-black sm:text-base">
                 {lang === 'hi'
-                  ? 'A4 परिचय बुकलेट स्टूडियो (Approved + 100% पूर्ण • प्रिंट क्वालिटी)'
-                  : 'A4 Matrimonial Booklet Studio (Print Quality)'}
+                  ? `परिचय बुकलेट स्टूडियो (${pageSpec.shortLabel} • Approved + 100% पूर्ण • प्रिंट क्वालिटी)`
+                  : `Matrimonial Booklet Studio (${pageSpec.shortLabel} • Print Quality)`}
               </h2>
               <p className="text-[11px] font-medium text-amber-200">
                 Approved: {approvedProfiles.length} | 100% पूर्ण: {completeApprovedCount} | Pending:{' '}
-                {pendingProfiles.length} | चयनित: {selectedProfiles.length} | A4 पेज: {pages.length}
+                {pendingProfiles.length} | चयनित: {selectedProfiles.length} | {pageSpec.shortLabel} पेज:{' '}
+                {pages.length} ({pageSpec.dimensionsText})
               </p>
             </div>
           </div>
@@ -1152,6 +1232,29 @@ export function BookletExportModal({
                   }`}
                 >
                   {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Page Size Switcher (A4 / 8×10) */}
+            <div
+              className="inline-flex rounded-xl border border-[#0b2c5d]/30 bg-sky-50/80 p-0.5 text-xs font-extrabold"
+              aria-label="पेज साइज चुनें"
+            >
+              {BOOKLET_PAGE_SIZE_LIST.map((spec) => (
+                <button
+                  key={spec.id}
+                  type="button"
+                  data-testid={`booklet-size-btn-${spec.id}`}
+                  onClick={() => setPageSize(spec.id)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition ${
+                    pageSize === spec.id
+                      ? 'bg-[#0b2c5d] text-white shadow-2xs'
+                      : 'text-[#0b2c5d] hover:bg-sky-100'
+                  }`}
+                >
+                  <Maximize2 className="h-3 w-3" />
+                  <span>{spec.shortLabel}</span>
                 </button>
               ))}
             </div>
@@ -1292,7 +1395,7 @@ export function BookletExportModal({
               <span>
                 {pdfProgress
                   ? `PDF तैयार (${pdfProgress.current}/${pdfProgress.total})...`
-                  : `A4 PDF डाउनलोड (${pages.length} पेज)`}
+                  : `${pageSpec.shortLabel} PDF डाउनलोड (${pages.length} पेज)`}
               </span>
             </button>
           </div>
@@ -1910,9 +2013,12 @@ export function BookletExportModal({
 
                   return (
                     <div key={page.pageNumber} className="flex flex-col items-center gap-2">
-                      <div className="flex w-full max-w-[794px] items-center justify-between rounded-xl bg-white px-4 py-2 shadow-xs">
+                      <div
+                        style={{ maxWidth: `${pageSpec.widthPx}px` }}
+                        className="flex w-full items-center justify-between rounded-xl bg-white px-4 py-2 shadow-xs"
+                      >
                         <span className="text-xs font-black text-slate-800">
-                          पेज #{page.pageNumber} —{' '}
+                          पेज #{page.pageNumber} ({pageSpec.shortLabel}) —{' '}
                           {isGroomPage ? 'युवक परिचय' : 'युवती परिचय'} ({page.items.length} कार्ड)
                         </span>
                         <button
@@ -1926,7 +2032,7 @@ export function BookletExportModal({
                           ) : (
                             <FileImage className="h-3.5 w-3.5 text-amber-300" />
                           )}
-                          <span>A4 JPEG डाउनलोड</span>
+                          <span>{pageSpec.shortLabel} JPEG डाउनलोड</span>
                           <Download className="h-3 w-3" />
                         </button>
                       </div>
@@ -1934,23 +2040,30 @@ export function BookletExportModal({
                       {/* Zoom Wrapper (never affects capture dimensions) */}
                       <div
                         style={{
-                          width: isExportingNow ? 794 : Math.round(794 * previewScale),
-                          height: isExportingNow ? 1123 : Math.round(1123 * previewScale),
+                          width: isExportingNow
+                            ? pageSpec.widthPx
+                            : Math.round(pageSpec.widthPx * previewScale),
+                          height: isExportingNow
+                            ? pageSpec.heightPx
+                            : Math.round(pageSpec.heightPx * previewScale),
                         }}
                         className="mx-auto shrink-0 overflow-hidden shadow-xl"
                       >
                         <div
                           style={{
+                            width: `${pageSpec.widthPx}px`,
+                            height: `${pageSpec.heightPx}px`,
                             transform: isExportingNow ? 'none' : `scale(${previewScale})`,
                             transformOrigin: 'top left',
                           }}
-                          className="h-[1123px] w-[794px]"
                         >
                           <div
                             ref={(el) => {
                               pageRefs.current[page.pageNumber] = el;
                             }}
                             style={{
+                              width: `${pageSpec.widthPx}px`,
+                              height: `${pageSpec.heightPx}px`,
                               fontFamily: `'${cardDesign.fontFamily}', 'Noto Sans Devanagari', sans-serif`,
                               backgroundImage: customBgUrl ? `url(${customBgUrl})` : undefined,
                               backgroundSize: '100% 100%',
@@ -1960,7 +2073,7 @@ export function BookletExportModal({
                               paddingLeft: `${safeZone.leftPct}%`,
                               paddingRight: `${safeZone.rightPct}%`,
                             }}
-                            className={`relative flex h-[1123px] w-[794px] flex-col justify-between ${
+                            className={`relative flex flex-col justify-between ${
                               customBgUrl
                                 ? 'bg-[#fbf4e2]'
                                 : isGroomPage
@@ -2003,6 +2116,7 @@ export function BookletExportModal({
                                     key={item.id}
                                     submission={item}
                                     cardsPerPage={cardsPerPage}
+                                    pageSize={pageSize}
                                     fields={fields}
                                     design={cardDesign}
                                     showBoxSafeGuide={showSafeZoneGuide && !isExportingNow}
@@ -2281,6 +2395,7 @@ export function BookletExportModal({
                         <RoyalHeritageBookletCard
                           submission={selectedProfiles[0] || approvedProfiles[0] || profiles[0]}
                           cardsPerPage={cardsPerPage}
+                          pageSize={pageSize}
                           fields={fields}
                           design={cardDesign}
                         />
@@ -2330,8 +2445,8 @@ export function BookletExportModal({
                 )}
                 <h4 className="text-sm font-black">
                   {qualityPrompt.mode === 'pdf'
-                    ? `A4 PDF डाउनलोड क्वालिटी चुनें (${pages.length} पेज)`
-                    : `पेज #${qualityPrompt.page.pageNumber} JPG क्वालिटी चुनें`}
+                    ? `${pageSpec.shortLabel} PDF डाउनलोड क्वालिटी चुनें (${pages.length} पेज)`
+                    : `${pageSpec.shortLabel} पेज #${qualityPrompt.page.pageNumber} JPG क्वालिटी चुनें`}
                 </h4>
               </div>
               <button
@@ -2405,6 +2520,95 @@ export function BookletExportModal({
                   </p>
                 </div>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* On-Open Page Size Chooser Modal (A4 vs 8×10) */}
+      {sizeChooserOpen && (
+        <div
+          data-testid="booklet-size-chooser-modal"
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-lg overflow-hidden rounded-3xl border-2 border-amber-400 bg-[#fdf8eb] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-amber-300 bg-gradient-to-r from-[#0b2c5d] to-[#133c7a] px-5 py-3.5 text-white">
+              <div className="flex items-center gap-2.5">
+                <Maximize2 className="h-5 w-5 text-amber-300" />
+                <div>
+                  <h3 className="text-sm font-black sm:text-base">
+                    {lang === 'hi' ? 'बुकलेट पेज साइज़ चुनें' : 'Choose Booklet Page Size'}
+                  </h3>
+                  <p className="text-[11px] text-amber-200">
+                    {lang === 'hi'
+                      ? 'सभी कार्ड लेआउट (4/6/8), बैकग्राउंड व हाई-क्वालिटी PDF/JPG दोनों में समान रहेंगे'
+                      : 'All card layouts (4/6/8), backgrounds, and HD exports work identically'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSizeChooserOpen(false)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white/15 text-white hover:bg-white/25"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid gap-3 p-5 sm:grid-cols-2">
+              {BOOKLET_PAGE_SIZE_LIST.map((spec) => {
+                const isSelected = pageSize === spec.id;
+                return (
+                  <button
+                    key={spec.id}
+                    type="button"
+                    data-testid={`choose-size-${spec.id}`}
+                    onClick={() => {
+                      setPageSize(spec.id);
+                      setSizeChooserOpen(false);
+                    }}
+                    className={`group flex flex-col items-center rounded-2xl border-2 p-4 text-center transition hover:-translate-y-0.5 hover:shadow-md ${
+                      isSelected
+                        ? 'border-[#0b2c5d] bg-white shadow-sm ring-2 ring-amber-400/60'
+                        : 'border-amber-300 bg-white/90 hover:border-[#0b2c5d]'
+                    }`}
+                  >
+                    {/* Visual Paper Aspect Ratio Preview */}
+                    <div className="mb-3 flex h-24 items-center justify-center">
+                      <div
+                        style={{
+                          width: spec.id === 'a4' ? 54 : 60,
+                          height: spec.id === 'a4' ? 76 : 75,
+                        }}
+                        className={`flex flex-col items-center justify-center rounded-lg border-2 shadow-xs transition ${
+                          isSelected
+                            ? 'border-[#0b2c5d] bg-sky-50 text-[#0b2c5d]'
+                            : 'border-amber-400 bg-amber-50/70 text-amber-900 group-hover:border-[#0b2c5d]'
+                        }`}
+                      >
+                        <span className="text-xs font-black">{spec.shortLabel}</span>
+                      </div>
+                    </div>
+
+                    <span className="text-sm font-black text-slate-900">
+                      {lang === 'hi' ? spec.labelHi : spec.labelEn}
+                    </span>
+                    <span className="mt-1 text-[11px] font-bold text-slate-600">
+                      {spec.dimensionsText}
+                    </span>
+                    <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-0.5 text-[10px] font-extrabold text-amber-950">
+                      {isSelected
+                        ? lang === 'hi'
+                          ? 'चयनित • स्टूडियो खोलें'
+                          : 'Selected • Open'
+                        : lang === 'hi'
+                          ? 'इस साइज़ में खोलें'
+                          : 'Open in this size'}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
