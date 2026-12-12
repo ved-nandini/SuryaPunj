@@ -883,7 +883,7 @@ export function KarmaDirectoryPage() {
               >
                 <BookOpen className="h-3.5 w-3.5 text-amber-300" />
                 <span>
-                  {lang === 'hi' ? 'बुकलेट स्टूडियो (A4 / 8×10)' : 'Booklet Studio (A4 / 8×10)'}
+                  {lang === 'hi' ? 'बुकलेट / LED स्टूडियो (A4 / 8×10)' : 'Booklet / LED Studio (A4 / 8×10)'}
                 </span>
               </button>
             )}

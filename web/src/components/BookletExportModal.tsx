@@ -402,6 +402,9 @@ function RoyalHeritageBookletCard({
   const isGroom = m.gender === 'groom';
   const isDense = cardsPerPage >= 6;
   const isEight = cardsPerPage === 8;
+  const isLandscape = pageSize === '8x10-landscape';
+  const isCompactLandscape8 = isLandscape && isEight;
+  const isCompactLandscape6 = isLandscape && cardsPerPage === 6;
   const isCompact8x10Eight = pageSize === '8x10' && isEight;
   const isCompact8x10Six = pageSize === '8x10' && cardsPerPage === 6;
   const resolvedPhotoUrl = resolveDirectoryPhotoUrl(m.photoUrl);
@@ -433,31 +436,51 @@ function RoyalHeritageBookletCard({
   const photoW =
     design.photoWidthPx > 0
       ? design.photoWidthPx
-      : isCompact8x10Eight
-        ? 72
-        : isEight
-          ? 82
-          : isCompact8x10Six
-            ? 92
-            : isDense
-              ? 102
-              : 126;
+      : isCompactLandscape8
+        ? 62
+        : isCompact8x10Eight
+          ? 72
+          : isEight
+            ? 82
+            : isCompactLandscape6
+              ? 84
+              : isCompact8x10Six
+                ? 92
+                : isDense
+                  ? 102
+                  : 126;
   const leftColW = Math.max(
     photoW + 10,
-    isCompact8x10Eight ? 84 : isEight ? 96 : isCompact8x10Six ? 104 : isDense ? 114 : 138
+    isCompactLandscape8
+      ? 72
+      : isCompact8x10Eight
+        ? 84
+        : isEight
+          ? 96
+          : isCompactLandscape6
+            ? 94
+            : isCompact8x10Six
+              ? 104
+              : isDense
+                ? 114
+                : 138
   );
   const baseNameSize =
     design.nameSizePx > 0
       ? design.nameSizePx
-      : isCompact8x10Eight
-        ? 11.5
-        : isEight
-          ? 13
-          : isCompact8x10Six
-            ? 13.5
-            : isDense
-              ? 14.5
-              : 16.5;
+      : isCompactLandscape8
+        ? 10.5
+        : isCompact8x10Eight
+          ? 11.5
+          : isEight
+            ? 13
+            : isCompactLandscape6
+              ? 13
+              : isCompact8x10Six
+                ? 13.5
+                : isDense
+                  ? 14.5
+                  : 16.5;
   const nameSize =
     displayName.length > 22
       ? Math.max(10.5, baseNameSize - 2)
@@ -481,45 +504,55 @@ function RoyalHeritageBookletCard({
   const fatherSize =
     design.fatherSizePx > 0
       ? design.fatherSizePx
-      : isCompact8x10Eight
-        ? activeFieldCount >= 9
-          ? 8.8
-          : 9.6
-        : isEight
+      : isCompactLandscape8
+        ? 8.2
+        : isCompact8x10Eight
           ? activeFieldCount >= 9
-            ? 9.6
-            : 10.6
-          : isCompact8x10Six
-            ? 11
-            : isDense
-              ? 12
-              : 13.5;
+            ? 8.8
+            : 9.6
+          : isEight
+            ? activeFieldCount >= 9
+              ? 9.6
+              : 10.6
+            : isCompactLandscape6
+              ? 10.8
+              : isCompact8x10Six
+                ? 11
+                : isDense
+                  ? 12
+                  : 13.5;
   const detailsSize =
     design.detailsSizePx > 0
       ? design.detailsSizePx
-      : isCompact8x10Eight
-        ? activeFieldCount >= 9
-          ? 7.7
-          : 8.4
-        : isEight
+      : isCompactLandscape8
+        ? 7.2
+        : isCompact8x10Eight
           ? activeFieldCount >= 9
-            ? 8.3
-            : 9.1
-          : isCompact8x10Six
-            ? 9.5
-            : isDense
-              ? 10.5
-              : 12;
+            ? 7.7
+            : 8.4
+          : isEight
+            ? activeFieldCount >= 9
+              ? 8.3
+              : 9.1
+            : isCompactLandscape6
+              ? 9.2
+              : isCompact8x10Six
+                ? 9.5
+                : isDense
+                  ? 10.5
+                  : 12;
   const lineHeightClass =
     design.lineSpacing === 'tight'
       ? 'leading-[1.18] space-y-0'
       : design.lineSpacing === 'relaxed'
         ? 'leading-[1.46] space-y-1'
-        : isCompact8x10Eight
-          ? 'leading-[1.16] space-y-0'
-          : isEight && activeFieldCount >= 9
-            ? 'leading-[1.22] space-y-[0.5px]'
-            : 'leading-[1.34] space-y-[1.5px]';
+        : isCompactLandscape8
+          ? 'leading-[1.12] space-y-0'
+          : isCompact8x10Eight
+            ? 'leading-[1.16] space-y-0'
+            : isEight && activeFieldCount >= 9
+              ? 'leading-[1.22] space-y-[0.5px]'
+              : 'leading-[1.34] space-y-[1.5px]';
 
   const dobPart = hasVal(m.dobOrAge) ? `जन्म: ${clean(m.dobOrAge)}` : '';
   const heightPart = hasVal(m.height) ? `कद: ${clean(m.height)}` : '';
@@ -1115,7 +1148,7 @@ export function BookletExportModal({
     try {
       await waitFrame();
       const pdf = new jsPDF({
-        orientation: 'portrait',
+        orientation: pageSpec.orientation,
         unit: 'mm',
         format: pageSpec.jsPdfFormat,
         compress: qualityMode === 'standard',
@@ -1127,7 +1160,7 @@ export function BookletExportModal({
         if (!node) continue;
         setPdfProgress({ current: i + 1, total: pages.length });
         const dataUrl = await capturePageJpeg(node, qualityMode, true, pageSpec);
-        if (addedPages > 0) pdf.addPage(pageSpec.jsPdfFormat, 'portrait');
+        if (addedPages > 0) pdf.addPage(pageSpec.jsPdfFormat, pageSpec.orientation);
         pdf.addImage(
           dataUrl,
           'JPEG',
@@ -2004,11 +2037,15 @@ export function BookletExportModal({
               <div className="space-y-8">
                 {pages.map((page) => {
                   const isGroomPage = page.gender === 'groom';
+                  const isLandscapePage = pageSpec.orientation === 'landscape';
+                  const gridCols = isLandscapePage && cardsPerPage === 6 ? 'grid-cols-3' : 'grid-cols-2';
                   const gridRows =
                     cardsPerPage === 4
                       ? 'grid-rows-2'
                       : cardsPerPage === 6
-                        ? 'grid-rows-3'
+                        ? isLandscapePage
+                          ? 'grid-rows-2'
+                          : 'grid-rows-3'
                         : 'grid-rows-4';
 
                   return (
@@ -2068,10 +2105,10 @@ export function BookletExportModal({
                               backgroundImage: customBgUrl ? `url(${customBgUrl})` : undefined,
                               backgroundSize: '100% 100%',
                               backgroundPosition: 'center',
-                              paddingTop: `${safeZone.topPct}%`,
-                              paddingBottom: `${safeZone.bottomPct}%`,
-                              paddingLeft: `${safeZone.leftPct}%`,
-                              paddingRight: `${safeZone.rightPct}%`,
+                              paddingTop: `${Math.round((pageSpec.heightPx * safeZone.topPct) / 100)}px`,
+                              paddingBottom: `${Math.round((pageSpec.heightPx * safeZone.bottomPct) / 100)}px`,
+                              paddingLeft: `${Math.round((pageSpec.widthPx * safeZone.leftPct) / 100)}px`,
+                              paddingRight: `${Math.round((pageSpec.widthPx * safeZone.rightPct) / 100)}px`,
                             }}
                             className={`relative flex flex-col justify-between ${
                               customBgUrl
@@ -2105,7 +2142,7 @@ export function BookletExportModal({
 
                             {/* Fixed-Row Safe-Zone Grid (locked cell heights) */}
                             <div
-                              className={`grid min-h-0 flex-1 grid-cols-2 gap-2.5 ${gridRows} ${
+                              className={`grid min-h-0 flex-1 ${gridCols} gap-2.5 ${gridRows} ${
                                 showSafeZoneGuide && !isExportingNow
                                   ? 'rounded-xl border-2 border-dashed border-amber-500/80 p-1.5'
                                   : ''
@@ -2531,7 +2568,7 @@ export function BookletExportModal({
           data-testid="booklet-size-chooser-modal"
           className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
         >
-          <div className="w-full max-w-lg overflow-hidden rounded-3xl border-2 border-amber-400 bg-[#fdf8eb] shadow-2xl">
+          <div className="w-full max-w-2xl overflow-hidden rounded-3xl border-2 border-amber-400 bg-[#fdf8eb] shadow-2xl">
             <div className="flex items-center justify-between border-b border-amber-300 bg-gradient-to-r from-[#0b2c5d] to-[#133c7a] px-5 py-3.5 text-white">
               <div className="flex items-center gap-2.5">
                 <Maximize2 className="h-5 w-5 text-amber-300" />
@@ -2556,9 +2593,11 @@ export function BookletExportModal({
               </button>
             </div>
 
-            <div className="grid gap-3 p-5 sm:grid-cols-2">
+            <div className="grid gap-3 p-5 sm:grid-cols-3">
               {BOOKLET_PAGE_SIZE_LIST.map((spec) => {
                 const isSelected = pageSize === spec.id;
+                const boxWidth = spec.id === '8x10-landscape' ? 80 : spec.id === '8x10' ? 60 : 54;
+                const boxHeight = spec.id === '8x10-landscape' ? 64 : spec.id === '8x10' ? 75 : 76;
                 return (
                   <button
                     key={spec.id}
@@ -2578,8 +2617,8 @@ export function BookletExportModal({
                     <div className="mb-3 flex h-24 items-center justify-center">
                       <div
                         style={{
-                          width: spec.id === 'a4' ? 54 : 60,
-                          height: spec.id === 'a4' ? 76 : 75,
+                          width: boxWidth,
+                          height: boxHeight,
                         }}
                         className={`flex flex-col items-center justify-center rounded-lg border-2 shadow-xs transition ${
                           isSelected
