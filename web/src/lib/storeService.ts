@@ -42,6 +42,7 @@ import type {
   AdminRoleAssignment,
   AppKarmaConfig,
   KarmaFeedPost,
+  KarmaHonourRecord,
   KarmaPayment,
   KarmaSubmission,
   KarmaVideo,
@@ -157,6 +158,8 @@ const LOCAL_KEYS = {
   payments: 'suryapunj_karma_payments',
   users: 'suryapunj_users',
   roleAssignments: 'suryapunj_role_assignments',
+  honours: 'suryapunj_karma_honours_v1',
+  likesPrefix: 'suryapunj_liked_profiles_',
   duplicateIndex: 'suryapunj_karma_dup_index_v1',
   duplicateSyncedIds: 'suryapunj_karma_dup_synced_ids_v1',
 };
@@ -736,11 +739,20 @@ export async function createKarmaFeedPost(post: Omit<KarmaFeedPost, 'id' | 'crea
       const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
       if (code === 'permission-denied' || msg.includes('permission') || msg.includes('insufficient')) {
         // Fallback to legacy 11-field schema so unpublished Firestore rules still accept the post
+        const fallbackTitle =
+          normalizedPost.titleHi.trim() ||
+          (normalizedPost.postFormat === 'library' ? 'कार्यक्रम फ़ोटो लाइब्रेरी' : 'सम्मेलन अपडेट');
+        const fallbackBody =
+          normalizedPost.bodyHi.trim() ||
+          (normalizedPost.postFormat === 'library' ? 'कार्यक्रम फ़ोटो एल्बम' : fallbackTitle);
         const legacyPayload = stripUndefined({
-          titleHi: normalizedPost.titleHi.slice(0, 200),
-          titleEn: normalizedPost.titleEn.slice(0, 200),
-          bodyHi: normalizedPost.bodyHi.slice(0, 5000),
-          bodyEn: encodeLegacyFeedBody(normalizedPost.bodyEn, normalizedPost).slice(0, 5000),
+          titleHi: fallbackTitle.slice(0, 200),
+          titleEn: (normalizedPost.titleEn.trim() || fallbackTitle).slice(0, 200),
+          bodyHi: fallbackBody.slice(0, 5000),
+          bodyEn: encodeLegacyFeedBody(
+            normalizedPost.bodyEn.trim() || fallbackBody,
+            normalizedPost
+          ).slice(0, 5000),
           imageUrl: normalizedPost.imageUrl,
           drawableKey: normalizedPost.drawableKey,
           tag: normalizedPost.tag,
@@ -1292,6 +1304,37 @@ export async function listDirectorySubmissions(
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
     .filter((s) => s.formType === 'matrimonial')
     .sort(compareSerialNumbers);
+}
+
+export async function listApprovedHonoursSubmissions(): Promise<KarmaSubmission[]> {
+  if (isFirebaseConfigured && db) {
+    const firestore = db;
+    return cachedFirestoreRead(
+      'honours:approved',
+      2 * 60_000,
+      async () => {
+        try {
+          const q = query(collection(firestore, 'karmaSubmissions'), orderBy('createdAt', 'desc'));
+          const snap = await getDocs(q);
+          return snap.docs
+            .map((d) => mapWithCreatedAt<KarmaSubmission>(d.id, d.data() as Record<string, unknown>))
+            .filter(
+              (s) =>
+                s.status === 'approved' &&
+                (s.formType === 'meritorious_student' || s.formType === 'samaj_gaurav')
+            );
+        } catch {
+          return [];
+        }
+      },
+      () => []
+    );
+  }
+  return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS).filter(
+    (s) =>
+      s.status === 'approved' &&
+      (s.formType === 'meritorious_student' || s.formType === 'samaj_gaurav')
+  );
 }
 
 export async function moderateSubmission(id: string, status: ModerationStatus, adminNote?: string): Promise<void> {
@@ -1895,4 +1938,132 @@ export async function deleteRoleAssignment(email: string): Promise<void> {
     LOCAL_KEYS.roleAssignments,
     list.filter((a) => a.email !== normalized)
   );
+}
+
+// --- Master Admin Honours Overrides & Multi-Year CRUD (2026, 2027, 2028...) ---
+export async function listKarmaHonours(): Promise<KarmaHonourRecord[]> {
+  if (isFirebaseConfigured && db) {
+    const firestore = db;
+    return cachedFirestoreRead(
+      'honours:overrides',
+      2 * 60_000,
+      async () => {
+        try {
+          const snap = await getDocs(collection(firestore, 'karmaHonours'));
+          const rows = snap.docs.map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              ...(raw as unknown as Omit<KarmaHonourRecord, 'id'>),
+              id: d.id,
+              updatedAt: toIsoString(raw.updatedAt),
+            };
+          });
+          writeLocal(LOCAL_KEYS.honours, rows);
+          return rows;
+        } catch {
+          return readLocal<KarmaHonourRecord[]>(LOCAL_KEYS.honours, []);
+        }
+      },
+      () => readLocal<KarmaHonourRecord[]>(LOCAL_KEYS.honours, [])
+    );
+  }
+  return readLocal<KarmaHonourRecord[]>(LOCAL_KEYS.honours, []);
+}
+
+export async function upsertKarmaHonourByMaster(
+  record: Omit<KarmaHonourRecord, 'updatedAt'>
+): Promise<KarmaHonourRecord> {
+  const nowIso = new Date().toISOString();
+  const saved: KarmaHonourRecord = {
+    ...record,
+    galleryUrls: (record.galleryUrls || []).slice(0, 5),
+    updatedAt: nowIso,
+  };
+
+  if (isFirebaseConfigured && db) {
+    const firestore = db;
+    try {
+      const { id: docId, ...docFields } = saved;
+      const payload = stripUndefined({
+        ...docFields,
+        updatedAt: serverTimestamp(),
+      });
+      await runFirestoreWrite(() => setDoc(doc(firestore, 'karmaHonours', docId), payload, { merge: true }));
+      invalidateReadCache('honours:');
+    } catch {
+      // Also persist locally so Master Admin edits never get lost if rules/offline fail
+    }
+  }
+
+  const localList = readLocal<KarmaHonourRecord[]>(LOCAL_KEYS.honours, []);
+  const nextList = [saved, ...localList.filter((item) => item.id !== saved.id)];
+  writeLocal(LOCAL_KEYS.honours, nextList);
+  return saved;
+}
+
+export async function deleteKarmaHonourByMaster(
+  record: KarmaHonourRecord,
+  isSeededCard: boolean
+): Promise<void> {
+  if (isSeededCard) {
+    await upsertKarmaHonourByMaster({ ...record, deleted: true });
+    return;
+  }
+  if (isFirebaseConfigured && db) {
+    const firestore = db;
+    try {
+      await runFirestoreWrite(() => deleteDoc(doc(firestore, 'karmaHonours', record.id)));
+      invalidateReadCache('honours:');
+    } catch {
+      // Ignore permission/offline error and remove locally
+    }
+  }
+  const localList = readLocal<KarmaHonourRecord[]>(LOCAL_KEYS.honours, []);
+  writeLocal(
+    LOCAL_KEYS.honours,
+    localList.filter((item) => item.id !== record.id)
+  );
+}
+
+// --- User Liked / Saved Matrimonial Profiles ---
+export async function getUserLikedProfileIds(uid?: string | null): Promise<string[]> {
+  if (!uid) return [];
+  const localKey = `${LOCAL_KEYS.likesPrefix}${uid}`;
+  const localIds = readLocal<string[]>(localKey, []);
+  if (isFirebaseConfigured && db) {
+    try {
+      const snap = await getDoc(doc(db, 'users', uid));
+      if (snap.exists()) {
+        const data = snap.data() as { likedProfileIds?: unknown };
+        if (Array.isArray(data.likedProfileIds)) {
+          const remoteIds = data.likedProfileIds.map(String);
+          writeLocal(localKey, remoteIds);
+          return remoteIds;
+        }
+      }
+    } catch {
+      // Fall back to local cache
+    }
+  }
+  return localIds;
+}
+
+export async function toggleUserLikedProfile(
+  uid: string,
+  profileId: string
+): Promise<string[]> {
+  const localKey = `${LOCAL_KEYS.likesPrefix}${uid}`;
+  const current = readLocal<string[]>(localKey, []);
+  const exists = current.includes(profileId);
+  const next = exists ? current.filter((id) => id !== profileId) : [profileId, ...current].slice(0, 500);
+  writeLocal(localKey, next);
+
+  if (isFirebaseConfigured && db) {
+    try {
+      await runFirestoreWrite(() => updateDoc(doc(db!, 'users', uid), { likedProfileIds: next }));
+    } catch {
+      // Local persistence already succeeded; safe fallback if offline or rules pending
+    }
+  }
+  return next;
 }

@@ -103,6 +103,7 @@ export function RegistrationFormPanel({
   const [parentName, setParentName] = useState('');
   const [studentPhone, setStudentPhone] = useState('');
   const [marksheetFile, setMarksheetFile] = useState<File | null>(null);
+  const [studentPhotoFile, setStudentPhotoFile] = useState<File | null>(null);
 
   // Samaj Gaurav state
   const [nomineeName, setNomineeName] = useState('');
@@ -110,6 +111,7 @@ export function RegistrationFormPanel({
   const [gauravDistrict, setGauravDistrict] = useState('बुरहानपुर');
   const [achievements, setAchievements] = useState('');
   const [gauravPhone, setGauravPhone] = useState('');
+  const [gauravPhotoFile, setGauravPhotoFile] = useState<File | null>(null);
 
   // General enquiry state
   const [enqName, setEnqName] = useState(user?.displayName || '');
@@ -278,6 +280,8 @@ export function RegistrationFormPanel({
               fatherName: fatherName.trim(),
               motherName: motherName.trim() || '—',
               cityState: combinedCityState,
+              state: selectedState.trim() || undefined,
+              district: effectiveDistrict || undefined,
               contactPhone: combinedPhones,
               about: combinedAbout,
               photoUrl,
@@ -314,11 +318,20 @@ export function RegistrationFormPanel({
         handlePhotoChange(null);
       } else if (formType === 'meritorious_student') {
         let marksheetUrl: string | undefined;
+        let studentPhotoUrl: string | undefined;
         if (marksheetFile) {
           marksheetUrl = await uploadPublicOrUserRegistrationMedia(
             marksheetFile,
             user
               ? `karma/uploads/${user.uid}/marksheet/${Date.now()}_${marksheetFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
+              : undefined
+          );
+        }
+        if (studentPhotoFile) {
+          studentPhotoUrl = await uploadPublicOrUserRegistrationMedia(
+            studentPhotoFile,
+            user
+              ? `karma/uploads/${user.uid}/student-photo/${Date.now()}_${studentPhotoFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
               : undefined
           );
         }
@@ -336,6 +349,7 @@ export function RegistrationFormPanel({
             parentName: parentName.trim(),
             contactPhone: studentPhone.trim(),
             marksheetUrl,
+            photoUrl: studentPhotoUrl,
           },
         });
         setLastWasPendingSync(Boolean(res.pendingSync));
@@ -346,7 +360,17 @@ export function RegistrationFormPanel({
         setParentName('');
         setStudentPhone('');
         setMarksheetFile(null);
+        setStudentPhotoFile(null);
       } else if (formType === 'samaj_gaurav') {
+        let gauravPhotoUrl: string | undefined;
+        if (gauravPhotoFile) {
+          gauravPhotoUrl = await uploadPublicOrUserRegistrationMedia(
+            gauravPhotoFile,
+            user
+              ? `karma/uploads/${user.uid}/gaurav-photo/${Date.now()}_${gauravPhotoFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
+              : undefined
+          );
+        }
         const res = await submitKarmaForm({
           formType,
           submittedByUid: effectiveUid,
@@ -358,6 +382,7 @@ export function RegistrationFormPanel({
             district: gauravDistrict.trim(),
             achievements: achievements.trim(),
             contactPhone: gauravPhone.trim(),
+            photoUrl: gauravPhotoUrl,
           },
         });
         setLastWasPendingSync(Boolean(res.pendingSync));
@@ -366,6 +391,7 @@ export function RegistrationFormPanel({
         setGauravField('');
         setAchievements('');
         setGauravPhone('');
+        setGauravPhotoFile(null);
       } else {
         const res = await submitKarmaForm({
           formType,
@@ -1155,22 +1181,41 @@ export function RegistrationFormPanel({
               />
             </div>
 
-            <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-3 text-xs font-bold text-amber-900">
-              <Upload className="h-4 w-4" />
-              <span>
-                {marksheetFile
-                  ? marksheetFile.name
-                  : lang === 'hi'
-                    ? 'अंकसूची (Marksheet) फोटो अपलोड करें'
-                    : 'Upload Marksheet Photo'}
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => setMarksheetFile(e.target.files?.[0] || null)}
-              />
-            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-3 text-xs font-bold text-amber-900">
+                <Camera className="h-4 w-4" />
+                <span>
+                  {studentPhotoFile
+                    ? studentPhotoFile.name
+                    : lang === 'hi'
+                      ? 'विद्यार्थी की पासपोर्ट फ़ोटो अपलोड करें'
+                      : 'Upload Student Portrait Photo'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => setStudentPhotoFile(e.target.files?.[0] || null)}
+                />
+              </label>
+
+              <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-3 text-xs font-bold text-amber-900">
+                <Upload className="h-4 w-4" />
+                <span>
+                  {marksheetFile
+                    ? marksheetFile.name
+                    : lang === 'hi'
+                      ? 'अंकसूची (Marksheet) फोटो अपलोड करें'
+                      : 'Upload Marksheet Photo'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => setMarksheetFile(e.target.files?.[0] || null)}
+                />
+              </label>
+            </div>
           </>
         )}
 
@@ -1240,6 +1285,23 @@ export function RegistrationFormPanel({
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
               />
             </div>
+
+            <label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 p-3 text-xs font-bold text-amber-900">
+              <Camera className="h-4 w-4" />
+              <span>
+                {gauravPhotoFile
+                  ? gauravPhotoFile.name
+                  : lang === 'hi'
+                    ? 'सम्माननीय व्यक्ति की फ़ोटो अपलोड करें (वैकल्पिक)'
+                    : 'Upload Nominee Photo (Optional)'}
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => setGauravPhotoFile(e.target.files?.[0] || null)}
+              />
+            </label>
           </>
         )}
 

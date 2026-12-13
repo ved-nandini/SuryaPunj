@@ -1,5 +1,6 @@
 import { toJpeg } from 'html-to-image';
 import {
+  Award,
   BookOpen,
   Camera,
   Check,
@@ -7,7 +8,11 @@ import {
   Clock,
   Copy,
   Download,
+  GraduationCap,
+  Heart,
+  HeartHandshake,
   Lock,
+  MapPin,
   Search,
   Share2,
   ShieldCheck,
@@ -21,13 +26,16 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { BookletExportModal } from '../../components/BookletExportModal';
 import { HeritageBiodataCard } from '../../components/HeritageBiodataCard';
+import { HonoursShowcaseSection } from '../../components/HonoursShowcaseSection';
 import { MasterBiodataEditorModal } from '../../components/MasterBiodataEditorModal';
 import { MasterSpreadsheetImportBox } from '../../components/MasterSpreadsheetImportBox';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
+  buildMarriedAdminNote,
   buildRecycledAdminNote,
   computeBiodataCompleteness,
   formatCandidateDisplayName,
@@ -35,9 +43,17 @@ import {
   isFieldMissingValue,
   markSeedIdDeleted,
   matchesDirectorySearchMode,
+  parseMarriedAdminNote,
   parseRecycledAdminNote,
   type DirectorySearchMode,
 } from '../../lib/biodataCompleteness';
+import { INDIA_STATES_DISTRICTS } from '../../data/indianLocations';
+import {
+  extractProfileStateDistrict,
+  matchesAgeGroup,
+  type AgeGroupFilter,
+} from '../../lib/locationMatcher';
+import { getMedhaviCounts } from '../../data/sammelanHonours2026';
 import { resolveDirectoryPhotoUrl } from '../../data/sammelanDirectory2026';
 import {
   buildShuffleOrderMap,
@@ -49,11 +65,13 @@ import {
   deleteKarmaSubmission,
   fileToUploadUrl,
   getKarmaConfig,
+  getUserLikedProfileIds,
   listDirectorySubmissions,
   listUserPayments,
   moderateSubmission,
   submitKarmaPayment,
   syncDuplicateIndexForSubmissions,
+  toggleUserLikedProfile,
 } from '../../lib/storeService';
 import type {
   AppKarmaConfig,
@@ -65,6 +83,31 @@ import type {
 export function KarmaDirectoryPage() {
   const { lang, t } = useLanguage();
   const { user, isKarmaAdmin, isMasterAdmin, realIsMasterAdmin, refreshUserProfile } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const canManageDirectory = Boolean(isKarmaAdmin || isMasterAdmin);
+  const canDeleteDirectory = Boolean(realIsMasterAdmin && isMasterAdmin);
+  const rawSection = canDeleteDirectory ? searchParams.get('section') || 'matrimonial' : 'matrimonial';
+  const activeSection: 'matrimonial' | 'medhavi' | 'samaj_gaurav' =
+    rawSection === 'samaj_gaurav'
+      ? 'samaj_gaurav'
+      : rawSection.startsWith('medhavi')
+        ? 'medhavi'
+        : 'matrimonial';
+  const initialMedhaviClass =
+    rawSection === 'medhavi_12' ? '12th' : rawSection === 'medhavi_10' ? '10th' : 'all';
+  const baseHonourCounts = useMemo(() => getMedhaviCounts(), []);
+  const [honourCounts, setHonourCounts] = useState({
+    medhavi: baseHonourCounts.total,
+    samajGaurav: baseHonourCounts.samajGaurav,
+  });
+
+  const switchSection = (next: 'matrimonial' | 'medhavi' | 'samaj_gaurav') => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'matrimonial') nextParams.delete('section');
+    else nextParams.set('section', next);
+    setSearchParams(nextParams, { replace: true });
+  };
+
   const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [userPayments, setUserPayments] = useState<KarmaPayment[]>([]);
   const [profiles, setProfiles] = useState<KarmaSubmission[]>([]);
@@ -81,8 +124,14 @@ export function KarmaDirectoryPage() {
   const [search, setSearch] = useState('');
   const [searchMode, setSearchMode] = useState<DirectorySearchMode>('all');
   const [genderFilter, setGenderFilter] = useState<'all' | 'groom' | 'bride'>('all');
+  const [stateFilter, setStateFilter] = useState<string>('all');
+  const [districtFilter, setDistrictFilter] = useState<string>('all');
+  const [ageFilter, setAgeFilter] = useState<AgeGroupFilter>('all');
+  const [likedOnly, setLikedOnly] = useState<boolean>(false);
+  const [withPhotoOnly, setWithPhotoOnly] = useState<boolean>(false);
+  const [likedIds, setLikedIds] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<
-    'all' | 'pending' | 'approved' | 'complete' | 'incomplete' | 'duplicate' | 'recycle_bin'
+    'all' | 'pending' | 'approved' | 'complete' | 'incomplete' | 'duplicate' | 'married' | 'recycle_bin'
   >('all');
   const [photoPendingOnly, setPhotoPendingOnly] = useState(false);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -101,8 +150,6 @@ export function KarmaDirectoryPage() {
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const cardPosterExportRef = useRef<HTMLDivElement>(null);
 
-  const canManageDirectory = Boolean(isKarmaAdmin || isMasterAdmin);
-  const canDeleteDirectory = Boolean(realIsMasterAdmin && isMasterAdmin);
   const isUnlocked = Boolean(user?.karmaDirectoryPaid || canManageDirectory);
   const effectiveSortMode: DirectorySortMode = hasCustomSort
     ? sortMode
@@ -148,10 +195,15 @@ export function KarmaDirectoryPage() {
     const paidOrAdmin = paidFlag || canManageDirectory;
     void (async () => {
       try {
-        const [cfg, pays] = await Promise.all([getKarmaConfig(), listUserPayments(currentUid)]);
+        const [cfg, pays, savedLikes] = await Promise.all([
+          getKarmaConfig(),
+          listUserPayments(currentUid),
+          getUserLikedProfileIds(currentUid),
+        ]);
         if (!active) return;
         setConfig(cfg);
         setUserPayments(pays);
+        setLikedIds(savedLikes);
         if (paidOrAdmin) {
           const dir = await listDirectorySubmissions(canManageDirectory);
           if (active) {
@@ -257,6 +309,50 @@ export function KarmaDirectoryPage() {
     }
   };
 
+  const handleToggleLike = async (sub: KarmaSubmission) => {
+    if (!user) return;
+    const nextLikes = await toggleUserLikedProfile(user.uid, sub.id);
+    setLikedIds(nextLikes);
+    const added = nextLikes.includes(sub.id);
+    const name = formatCandidateDisplayName(sub.matrimonial?.candidateName) || sub.refCode;
+    setActionNotice(
+      added
+        ? lang === 'hi'
+          ? `${name} आपकी पसंद सूची में सेव किया गया।`
+          : `${name} saved to your Likes.`
+        : lang === 'hi'
+          ? `${name} को पसंद सूची से हटाया गया।`
+          : `${name} removed from Likes.`
+    );
+  };
+
+  const handleToggleMarried = async (sub: KarmaSubmission, nextMarried: boolean) => {
+    if (!canDeleteDirectory) return;
+    setActionNotice(null);
+    try {
+      const nextStatus: ModerationStatus = nextMarried ? 'rejected' : 'approved';
+      const nextNote = nextMarried ? buildMarriedAdminNote(user?.email) : '';
+      await moderateSubmission(sub.id, nextStatus, nextNote);
+      setProfiles((prev) =>
+        prev.map((item) =>
+          item.id === sub.id ? { ...item, status: nextStatus, adminNote: nextNote } : item
+        )
+      );
+      const name = formatCandidateDisplayName(sub.matrimonial?.candidateName) || sub.refCode;
+      setActionNotice(
+        nextMarried
+          ? lang === 'hi'
+            ? `${name} को "विवाह हो गया" रिकॉर्ड में सुरक्षित किया गया (अब सामान्य यूज़र्स को नहीं दिखेगा)।`
+            : `${name} archived in Master Admin Married records.`
+          : lang === 'hi'
+            ? `${name} को विवाह-संपन्न रिकॉर्ड से वापस सक्रिय डायरेक्टरी में लाया गया।`
+            : `${name} restored to live Directory.`
+      );
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : 'Action failed');
+    }
+  };
+
   const handleRestoreFromRecycleBin = async (sub: KarmaSubmission) => {
     setActionNotice(null);
     try {
@@ -332,13 +428,79 @@ export function KarmaDirectoryPage() {
     [profiles]
   );
 
-  const activeProfiles = useMemo(
+  const marriedProfiles = useMemo(
     () =>
       profiles.filter(
-        (p) => !(p.status === 'rejected' && parseRecycledAdminNote(p.adminNote).isRecycled)
+        (p) => p.status === 'rejected' && parseMarriedAdminNote(p.adminNote).isMarried
       ),
     [profiles]
   );
+
+  const activeProfiles = useMemo(
+    () =>
+      profiles.filter(
+        (p) =>
+          !(
+            p.status === 'rejected' &&
+            (parseRecycledAdminNote(p.adminNote).isRecycled ||
+              parseMarriedAdminNote(p.adminNote).isMarried)
+          )
+      ),
+    [profiles]
+  );
+
+  const likedIdSet = useMemo(() => new Set(likedIds), [likedIds]);
+
+  const locationOptions = useMemo(() => {
+    const visiblePool = canManageDirectory
+      ? activeProfiles
+      : activeProfiles.filter((p) => p.status === 'approved');
+    const stateCounts = new Map<string, number>();
+    const districtsByState = new Map<string, Map<string, number>>();
+
+    for (const st of INDIA_STATES_DISTRICTS) {
+      stateCounts.set(st.stateHi, 0);
+      districtsByState.set(st.stateHi, new Map());
+    }
+
+    for (const p of visiblePool) {
+      const loc = extractProfileStateDistrict(p.matrimonial);
+      if (!loc.stateHi) continue;
+      stateCounts.set(loc.stateHi, (stateCounts.get(loc.stateHi) || 0) + 1);
+      if (loc.district) {
+        if (!districtsByState.has(loc.stateHi)) {
+          districtsByState.set(loc.stateHi, new Map());
+        }
+        const dMap = districtsByState.get(loc.stateHi)!;
+        dMap.set(loc.district, (dMap.get(loc.district) || 0) + 1);
+      }
+    }
+
+    const states = Array.from(stateCounts.entries())
+      .filter(([name, cnt]) => cnt > 0 || name === 'मध्य प्रदेश' || name === 'महाराष्ट्र')
+      .sort((a, b) => b[1] - a[1]);
+
+    const districtsMap = new Map<string, number>();
+    if (stateFilter !== 'all') {
+      const known = INDIA_STATES_DISTRICTS.find((s) => s.stateHi === stateFilter)?.districts || [];
+      for (const kd of known) districtsMap.set(kd, 0);
+      const fromData = districtsByState.get(stateFilter);
+      if (fromData) {
+        for (const [dName, dCnt] of fromData.entries()) {
+          districtsMap.set(dName, dCnt);
+        }
+      }
+    }
+
+    const districts = Array.from(districtsMap.entries())
+      .filter(([, cnt]) => cnt > 0 || stateFilter !== 'all')
+      .sort((a, b) => {
+        if (b[1] !== a[1]) return b[1] - a[1];
+        return a[0].localeCompare(b[0], 'hi');
+      });
+
+    return { states, districts };
+  }, [activeProfiles, canManageDirectory, stateFilter]);
 
   const duplicateMap = useMemo(() => {
     if (!canManageDirectory) return new Map();
@@ -347,12 +509,16 @@ export function KarmaDirectoryPage() {
 
   const filteredProfiles = useMemo(() => {
     const sourcePool =
-      canManageDirectory && statusFilter === 'recycle_bin' ? recycledProfiles : activeProfiles;
+      canManageDirectory && statusFilter === 'recycle_bin'
+        ? recycledProfiles
+        : canDeleteDirectory && statusFilter === 'married'
+          ? marriedProfiles
+          : activeProfiles;
     const matching = sourcePool.filter((p) => {
       const m = p.matrimonial;
       if (!m) return false;
       if (!canManageDirectory && p.status !== 'approved') return false;
-      if (canManageDirectory && statusFilter !== 'recycle_bin') {
+      if (canManageDirectory && statusFilter !== 'recycle_bin' && statusFilter !== 'married') {
         if (statusFilter === 'pending' && p.status !== 'pending') return false;
         if (statusFilter === 'approved' && p.status !== 'approved') return false;
         if (statusFilter === 'complete' && !computeBiodataCompleteness(m).isComplete) return false;
@@ -360,6 +526,14 @@ export function KarmaDirectoryPage() {
         if (statusFilter === 'duplicate' && !duplicateMap.has(p.id)) return false;
       }
       if (genderFilter !== 'all' && m.gender !== genderFilter) return false;
+      if (stateFilter !== 'all') {
+        const loc = extractProfileStateDistrict(m);
+        if (loc.stateHi !== stateFilter) return false;
+        if (districtFilter !== 'all' && loc.district !== districtFilter) return false;
+      }
+      if (ageFilter !== 'all' && !matchesAgeGroup(m.dobOrAge, ageFilter)) return false;
+      if (likedOnly && !likedIdSet.has(p.id)) return false;
+      if (withPhotoOnly && !m.photoUrl) return false;
       if (photoPendingOnly && m.photoUrl) return false;
       if (!search.trim()) return true;
       return matchesDirectorySearchMode(p, search, searchMode, canManageDirectory);
@@ -368,9 +542,17 @@ export function KarmaDirectoryPage() {
   }, [
     activeProfiles,
     recycledProfiles,
+    marriedProfiles,
     canManageDirectory,
+    canDeleteDirectory,
     statusFilter,
     genderFilter,
+    stateFilter,
+    districtFilter,
+    ageFilter,
+    likedOnly,
+    likedIdSet,
+    withPhotoOnly,
     photoPendingOnly,
     search,
     searchMode,
@@ -381,6 +563,11 @@ export function KarmaDirectoryPage() {
 
   const activeFilterCount =
     (genderFilter !== 'all' ? 1 : 0) +
+    (stateFilter !== 'all' ? 1 : 0) +
+    (districtFilter !== 'all' ? 1 : 0) +
+    (ageFilter !== 'all' ? 1 : 0) +
+    (likedOnly ? 1 : 0) +
+    (withPhotoOnly ? 1 : 0) +
     (effectiveSortMode !== (canManageDirectory ? 'newest_first' : 'shuffled') ? 1 : 0) +
     (canManageDirectory && statusFilter !== 'all' ? 1 : 0) +
     (canManageDirectory && photoPendingOnly ? 1 : 0);
@@ -393,10 +580,119 @@ export function KarmaDirectoryPage() {
   ).length;
   const incompleteCount = activeProfiles.length - complete100Count;
   const duplicateCount = duplicateMap.size;
+  const marriedCount = marriedProfiles.length;
   const recycleBinCount = recycledProfiles.length;
+  const likedCount = useMemo(
+    () => activeProfiles.filter((p) => likedIdSet.has(p.id)).length,
+    [activeProfiles, likedIdSet]
+  );
+
+  const sectionSwitcherBar = (
+    <nav
+      aria-label={lang === 'hi' ? 'निर्देशिका एवं सम्मान श्रेणियाँ' : 'Directory & Honours Categories'}
+      className="grid grid-cols-1 gap-2 rounded-3xl border border-amber-200 bg-white p-2 shadow-sm sm:grid-cols-3"
+    >
+      <button
+        type="button"
+        data-testid="dir-tab-matrimonial"
+        onClick={() => switchSection('matrimonial')}
+        className={`flex min-h-11 items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-left text-xs font-extrabold transition ${
+          activeSection === 'matrimonial'
+            ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white shadow-sm'
+            : 'border-amber-200 bg-[#fdf8eb] text-slate-900 hover:bg-amber-100'
+        }`}
+      >
+        <span className="flex items-center gap-2">
+          <HeartHandshake className="h-4 w-4 shrink-0" />
+          <span>{lang === 'hi' ? 'विवाह परिचय निर्देशिका' : 'Matrimonial Directory'}</span>
+        </span>
+        <span
+          className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+            activeSection === 'matrimonial'
+              ? 'bg-amber-300 text-[#0b2c5d]'
+              : 'bg-white text-slate-700'
+          }`}
+        >
+          {lang === 'hi' ? 'वर-वधू' : 'Vivah'}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        data-testid="dir-tab-medhavi"
+        onClick={() => switchSection('medhavi')}
+        className={`flex min-h-11 items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-left text-xs font-extrabold transition ${
+          activeSection === 'medhavi'
+            ? 'border-[#7c1218] bg-[#7c1218] text-white shadow-sm'
+            : 'border-amber-200 bg-[#fdf8eb] text-slate-900 hover:bg-amber-100'
+        }`}
+      >
+        <span className="flex items-center gap-2">
+          <GraduationCap className="h-4 w-4 shrink-0" />
+          <span>
+            {lang === 'hi' ? 'मेधावी छात्र (12वीं / 10वीं)' : 'Meritorious (12th / 10th)'}
+          </span>
+        </span>
+        <span
+          className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+            activeSection === 'medhavi'
+              ? 'bg-amber-300 text-red-950'
+              : 'bg-emerald-100 text-emerald-800'
+          }`}
+        >
+          {honourCounts.medhavi}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        data-testid="dir-tab-samaj-gaurav"
+        onClick={() => switchSection('samaj_gaurav')}
+        className={`flex min-h-11 items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-left text-xs font-extrabold transition ${
+          activeSection === 'samaj_gaurav'
+            ? 'border-[#581115] bg-[#581115] text-white shadow-sm'
+            : 'border-amber-200 bg-[#fdf8eb] text-slate-900 hover:bg-amber-100'
+        }`}
+      >
+        <span className="flex items-center gap-2">
+          <Award className="h-4 w-4 shrink-0" />
+          <span>{lang === 'hi' ? 'समाज गौरव सम्मान' : 'Samaj Gaurav Samman'}</span>
+        </span>
+        <span
+          className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+            activeSection === 'samaj_gaurav'
+              ? 'bg-amber-300 text-red-950'
+              : 'bg-emerald-100 text-emerald-800'
+          }`}
+        >
+          {honourCounts.samajGaurav}
+        </span>
+      </button>
+    </nav>
+  );
+
+  if (activeSection === 'medhavi' || activeSection === 'samaj_gaurav') {
+    return (
+      <div className="space-y-4">
+        {sectionSwitcherBar}
+        <HonoursShowcaseSection
+          key={`${activeSection}-${initialMedhaviClass}`}
+          mode={activeSection}
+          lang={lang}
+          initialClassFilter={initialMedhaviClass}
+          onCountsChanged={setHonourCounts}
+        />
+      </div>
+    );
+  }
 
   if (loading) {
-    return <div className="h-64 animate-pulse rounded-3xl bg-amber-100/60" />;
+    return (
+      <div className="space-y-4">
+        {canDeleteDirectory && sectionSwitcherBar}
+        <div className="h-64 animate-pulse rounded-3xl bg-amber-100/60" />
+      </div>
+    );
   }
 
   // LOCKED PAYWALL VIEW
@@ -407,6 +703,7 @@ export function KarmaDirectoryPage() {
 
     return (
       <div className="space-y-4">
+        {canDeleteDirectory && sectionSwitcherBar}
         <section className="overflow-hidden rounded-3xl border-2 border-amber-300 bg-white shadow-lg">
           <div className="bg-gradient-to-r from-red-900 via-red-800 to-amber-700 p-5 text-white">
             <div className="flex items-center gap-3">
@@ -543,6 +840,7 @@ export function KarmaDirectoryPage() {
   // UNLOCKED ROYAL CREAM HERITAGE DIRECTORY VIEW
   return (
     <div className="space-y-4">
+      {canDeleteDirectory && sectionSwitcherBar}
       {/* Official Royal Sammelan Nirdeshika Header */}
       <section className="overflow-hidden rounded-3xl border-2 border-amber-400/80 bg-gradient-to-br from-[#0b2c5d] via-[#133c7a] to-[#0b2c5d] p-5 text-white shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -668,6 +966,110 @@ export function KarmaDirectoryPage() {
             </button>
           </div>
 
+          {/* State & District Cascading Location Filters & Quick User Filters (Master Admin Only Preview) */}
+          {canDeleteDirectory && (
+            <>
+              <div className="grid grid-cols-1 gap-2 rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 flex items-center gap-1 text-[11px] font-black text-[#0b2c5d]">
+                    <MapPin className="h-3 w-3 text-amber-700" />
+                    <span>{lang === 'hi' ? '1. राज्य चुनें (State)' : '1. Select State'}</span>
+                  </label>
+                  <select
+                    data-testid="directory-state-filter"
+                    value={stateFilter}
+                    onChange={(e) => {
+                      setStateFilter(e.target.value);
+                      setDistrictFilter('all');
+                    }}
+                    className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-amber-600"
+                  >
+                    <option value="all">{lang === 'hi' ? 'सभी राज्य (All States)' : 'All States'}</option>
+                    {locationOptions.states.map(([sName, sCount]) => (
+                      <option key={sName} value={sName}>
+                        {sName} ({sCount})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 flex items-center gap-1 text-[11px] font-black text-[#0b2c5d]">
+                    <MapPin className="h-3 w-3 text-amber-700" />
+                    <span>{lang === 'hi' ? '2. जिला चुनें (District)' : '2. Select District'}</span>
+                  </label>
+                  <select
+                    data-testid="directory-district-filter"
+                    disabled={stateFilter === 'all'}
+                    value={districtFilter}
+                    onChange={(e) => setDistrictFilter(e.target.value)}
+                    className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-amber-600 disabled:bg-slate-100 disabled:text-slate-400"
+                  >
+                    <option value="all">
+                      {stateFilter === 'all'
+                        ? lang === 'hi'
+                          ? 'पहले राज्य चुनें...'
+                          : 'Select state first...'
+                        : lang === 'hi'
+                          ? 'सभी जिले (All Districts)'
+                          : 'All Districts'}
+                    </option>
+                    {locationOptions.districts.map(([dName, dCount]) => (
+                      <option key={dName} value={dName}>
+                        {dName} ({dCount})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="directory-liked-only-btn"
+                  onClick={() => setLikedOnly((prev) => !prev)}
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1 text-[11px] font-extrabold transition ${
+                    likedOnly
+                      ? 'border-rose-600 bg-rose-600 text-white shadow-xs'
+                      : 'border-rose-200 bg-rose-50/70 text-rose-900 hover:bg-rose-100'
+                  }`}
+                >
+                  <Heart className={`h-3.5 w-3.5 ${likedOnly ? 'fill-current' : ''}`} />
+                  <span>
+                    {lang === 'hi' ? `मेरी पसंद / सेव (${likedCount})` : `Saved / Liked (${likedCount})`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="directory-with-photo-btn"
+                  onClick={() => setWithPhotoOnly((prev) => !prev)}
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1 text-[11px] font-extrabold transition ${
+                    withPhotoOnly
+                      ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white shadow-xs'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-amber-50'
+                  }`}
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>{lang === 'hi' ? 'केवल फ़ोटो सहित' : 'With Photo Only'}</span>
+                </button>
+
+                <select
+                  aria-label={lang === 'hi' ? 'आयु वर्ग फ़िल्टर' : 'Age Group Filter'}
+                  data-testid="directory-age-filter"
+                  value={ageFilter}
+                  onChange={(e) => setAgeFilter(e.target.value as AgeGroupFilter)}
+                  className="min-h-9 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-extrabold text-slate-800 outline-none focus:border-amber-600"
+                >
+                  <option value="all">{lang === 'hi' ? 'आयु: सभी' : 'Age: All'}</option>
+                  <option value="18_24">{lang === 'hi' ? 'आयु: 18–24 वर्ष' : 'Age: 18–24 yrs'}</option>
+                  <option value="25_29">{lang === 'hi' ? 'आयु: 25–29 वर्ष' : 'Age: 25–29 yrs'}</option>
+                  <option value="30_plus">{lang === 'hi' ? 'आयु: 30+ वर्ष' : 'Age: 30+ yrs'}</option>
+                </select>
+              </div>
+            </>
+          )}
+
           {/* Search Mode Tabs: All | By Name | By Card No. (JSP-MAT) | By Serial No. */}
           <div className="flex flex-wrap items-center gap-1.5">
             {(
@@ -789,6 +1191,9 @@ export function KarmaDirectoryPage() {
                   ['complete', lang === 'hi' ? `पूर्ण 100% (${complete100Count})` : `100% (${complete100Count})`],
                   ['incomplete', lang === 'hi' ? `अपूर्ण <100% (${incompleteCount})` : `Incomplete (${incompleteCount})`],
                   ['duplicate', lang === 'hi' ? `डुप्लीकेट ≥50% (${duplicateCount})` : `Duplicates ≥50% (${duplicateCount})`],
+                  ...(canDeleteDirectory
+                    ? [['married', lang === 'hi' ? `विवाह हो गया / संपन्न (${marriedCount})` : `Married (${marriedCount})`] as const]
+                    : []),
                   ['recycle_bin', lang === 'hi' ? `रिसाइकिल बिन (${recycleBinCount})` : `Recycle Bin (${recycleBinCount})`],
                 ] as const
               ).map(([val, label]) => (
@@ -900,6 +1305,38 @@ export function KarmaDirectoryPage() {
         />
       )}
 
+      {canDeleteDirectory && statusFilter === 'married' && (
+        <div
+          data-testid="master-married-archive-banner"
+          className="rounded-3xl border-2 border-rose-300 bg-gradient-to-r from-rose-50 via-white to-amber-50 p-4 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <HeartHandshake className="h-5 w-5 text-rose-700" />
+              <div>
+                <h3 className="text-sm font-black text-rose-950">
+                  {lang === 'hi'
+                    ? `विवाह संपन्न रिकॉर्ड (केवल Master Admin) — कुल ${marriedCount}`
+                    : `Married Archive (Master Admin Only) — Total ${marriedCount}`}
+                </h3>
+                <p className="text-[11px] font-semibold text-rose-800">
+                  {lang === 'hi'
+                    ? 'ये प्रोफ़ाइल डेटाबेस में सुरक्षित हैं और सामान्य यूज़र्स को दिखाई नहीं देतीं।'
+                    : 'These records are preserved in the database and hidden from regular users.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('all')}
+              className="rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs font-extrabold text-rose-900 hover:bg-rose-100"
+            >
+              {lang === 'hi' ? 'सक्रिय निर्देशिका पर वापस जाएं' : 'Back to Active Directory'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {filteredProfiles.length === 0 ? (
         <div className="rounded-3xl border-2 border-amber-300 bg-[#fdf8eb] p-10 text-center text-sm font-bold text-slate-600">
           {t.directory.empty}
@@ -907,7 +1344,13 @@ export function KarmaDirectoryPage() {
       ) : (
         <>
           <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2">
-            {(search.trim() || photoPendingOnly || statusFilter !== 'all'
+            {(search.trim() ||
+            photoPendingOnly ||
+            stateFilter !== 'all' ||
+            ageFilter !== 'all' ||
+            likedOnly ||
+            withPhotoOnly ||
+            statusFilter !== 'all'
               ? filteredProfiles
               : filteredProfiles.slice(0, visibleCount)
             ).map((item, idx) => {
@@ -947,6 +1390,9 @@ export function KarmaDirectoryPage() {
                     searchQuery={search}
                     canMasterEdit={canManageDirectory}
                     canDelete={canDeleteDirectory}
+                    isLiked={likedIdSet.has(item.id)}
+                    onToggleLike={canDeleteDirectory ? (sub) => void handleToggleLike(sub) : undefined}
+                    onToggleMarried={(sub, nextMarried) => void handleToggleMarried(sub, nextMarried)}
                     onPreview={setSelectedProfile}
                     onEditByMaster={setEditingProfile}
                     onApproveByAdmin={(sub) => void handleQuickModerate(sub, 'approved')}
@@ -959,7 +1405,14 @@ export function KarmaDirectoryPage() {
             })}
           </div>
 
-          {!search.trim() && !photoPendingOnly && statusFilter === 'all' && visibleCount < filteredProfiles.length && (
+          {!search.trim() &&
+            !photoPendingOnly &&
+            stateFilter === 'all' &&
+            ageFilter === 'all' &&
+            !likedOnly &&
+            !withPhotoOnly &&
+            statusFilter === 'all' &&
+            visibleCount < filteredProfiles.length && (
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <button
                 type="button"
@@ -1087,6 +1540,12 @@ export function KarmaDirectoryPage() {
                 searchQuery={search}
                 canMasterEdit={canManageDirectory}
                 canDelete={canDeleteDirectory}
+                isLiked={likedIdSet.has(selectedProfile.id)}
+                onToggleLike={canDeleteDirectory ? (sub) => void handleToggleLike(sub) : undefined}
+                onToggleMarried={(sub, nextMarried) => {
+                  setSelectedProfile(null);
+                  void handleToggleMarried(sub, nextMarried);
+                }}
                 onEditByMaster={(sub) => {
                   setSelectedProfile(null);
                   setEditingProfile(sub);

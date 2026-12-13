@@ -196,6 +196,7 @@ export function formatFatherDisplayName(rawName?: string | null): string {
 }
 
 const RECYCLED_PREFIX = '__RECYCLED__|';
+const MARRIED_PREFIX = '__MARRIED__|';
 const DELETED_SEED_IDS_KEY = 'suryapunj_deleted_seed_ids_v1';
 
 export function buildRecycledAdminNote(deletedBy?: string | null): string {
@@ -216,6 +217,34 @@ export function parseRecycledAdminNote(adminNote?: string | null): {
     isRecycled: true,
     deletedAtIso: deletedAtIso || undefined,
     deletedBy: deletedBy || undefined,
+  };
+}
+
+export function buildMarriedAdminNote(
+  markedBy?: string | null,
+  marriedRemark?: string | null
+): string {
+  const cleanBy = (markedBy || 'master_admin').replace(/\|/g, ' ').trim();
+  const cleanRemark = (marriedRemark || '').replace(/\|/g, ' ').trim();
+  return `${MARRIED_PREFIX}${new Date().toISOString()}|${cleanBy}|${cleanRemark}`;
+}
+
+export function parseMarriedAdminNote(adminNote?: string | null): {
+  isMarried: boolean;
+  marriedAtIso?: string;
+  markedBy?: string;
+  remark?: string;
+} {
+  if (!adminNote || !adminNote.startsWith(MARRIED_PREFIX)) {
+    return { isMarried: false };
+  }
+  const rest = adminNote.slice(MARRIED_PREFIX.length);
+  const [marriedAtIso, markedBy, remark] = rest.split('|');
+  return {
+    isMarried: true,
+    marriedAtIso: marriedAtIso || undefined,
+    markedBy: markedBy || undefined,
+    remark: remark || undefined,
   };
 }
 

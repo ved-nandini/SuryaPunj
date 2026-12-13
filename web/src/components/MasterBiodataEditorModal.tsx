@@ -3,20 +3,25 @@ import {
   CheckCircle2,
   Clock,
   Crop,
+  HeartHandshake,
   MessageCircle,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
 import { PhotoCropModal } from './PhotoCropModal';
 import {
+  buildMarriedAdminNote,
   computeBiodataCompleteness,
   extractCallableTenDigitPhone,
   isFieldMissingValue,
   NOT_AVAILABLE_TEXT,
+  parseMarriedAdminNote,
 } from '../lib/biodataCompleteness';
+import { extractProfileStateDistrict } from '../lib/locationMatcher';
 import { fileToUploadUrl, updateMatrimonialEntryByAdmin } from '../lib/storeService';
 import type {
   KarmaSubmission,
@@ -160,7 +165,13 @@ function MasterBiodataEditorForm({
   onSaved: (updatedSubmission?: KarmaSubmission) => Promise<void> | void;
   onDelete?: (submission: KarmaSubmission) => void;
 }) {
+  const { user } = useAuth();
   const [form, setForm] = useState<MatrimonialDetails>(() => ({ ...initialDetails }));
+  const initialMarriedMeta = parseMarriedAdminNote(submission.adminNote);
+  const [isMarriedMarked, setIsMarriedMarked] = useState<boolean>(
+    submission.status === 'rejected' && initialMarriedMeta.isMarried
+  );
+  const [marriedRemark, setMarriedRemark] = useState<string>(initialMarriedMeta.remark || '');
   const [phone1, setPhone1] = useState<string>(() => {
     const parts = (initialDetails.contactPhone || '')
       .split(/[,/]/)
@@ -241,7 +252,7 @@ function MasterBiodataEditorForm({
     }
   };
 
-  const saveWithStatus = async (targetStatus: ModerationStatus) => {
+  const saveWithStatus = async (targetStatus: ModerationStatus, overrideNote?: string) => {
     setSaving(true);
     setError(null);
     try {
@@ -252,12 +263,20 @@ function MasterBiodataEditorForm({
           `karma/feed/directory/${submission.id}_${Date.now()}_${photoFile.name}`
         );
       }
+      const parsedLoc = extractProfileStateDistrict(form);
       const updatedMatrimonial: MatrimonialDetails = {
         ...form,
+        state: form.state || parsedLoc.stateHi || undefined,
+        district: form.district || parsedLoc.district || undefined,
         contactPhone: mergedContactPhone,
         photoUrl: nextPhotoUrl || undefined,
       };
-      const trimmedNote = adminNote.trim();
+      const trimmedNote =
+        overrideNote !== undefined
+          ? overrideNote
+          : isMarriedMarked && targetStatus === 'rejected'
+            ? buildMarriedAdminNote(user?.email, marriedRemark)
+            : adminNote.trim();
       await updateMatrimonialEntryByAdmin(
         submission.id,
         updatedMatrimonial,
@@ -664,6 +683,61 @@ function MasterBiodataEditorForm({
           </div>
         </div>
 
+        {/* Master Admin: Mark as Married ("विवाह हो गया") */}
+        {canDelete && (
+          <div className="rounded-2xl border-2 border-rose-300 bg-rose-50/70 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-black text-rose-950">
+                <input
+                  type="checkbox"
+                  data-testid="master-married-checkbox"
+                  checked={isMarriedMarked}
+                  onChange={(e) => setIsMarriedMarked(e.target.checked)}
+                  className="h-4 w-4 accent-rose-700"
+                />
+                <HeartHandshake className="h-4 w-4 text-rose-700" />
+                <span>
+                  {lang === 'hi'
+                    ? 'विवाह हो गया (Married — सामान्य यूज़र्स से छिपाकर Master Admin रिकॉर्ड में रखें)'
+                    : 'Married (Hide from users & archive in Master Admin Married tab)'}
+                </span>
+              </label>
+
+              {isMarriedMarked && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  data-testid="save-married-archive-btn"
+                  onClick={() =>
+                    void saveWithStatus(
+                      'rejected',
+                      buildMarriedAdminNote(user?.email, marriedRemark)
+                    )
+                  }
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 py-1.5 text-xs font-black text-white shadow hover:bg-rose-800 disabled:opacity-50"
+                >
+                  <HeartHandshake className="h-3.5 w-3.5" />
+                  <span>{lang === 'hi' ? 'विवाह संपन्न सेव करें' : 'Save as Married'}</span>
+                </button>
+              )}
+            </div>
+
+            {isMarriedMarked && (
+              <input
+                type="text"
+                value={marriedRemark}
+                onChange={(e) => setMarriedRemark(e.target.value)}
+                placeholder={
+                  lang === 'hi'
+                    ? 'विवाह संबंधी विवरण (वैकल्पिक — जैसे: दिसंबर 2026 / शाहपुर)'
+                    : 'Optional marriage remark (e.g. date / place)'
+                }
+                className="mt-2.5 min-h-10 w-full rounded-xl border border-rose-300 bg-white px-3 text-xs text-slate-900 outline-none focus:border-rose-600"
+              />
+            )}
+          </div>
+        )}
+
         {/* Simple Single-Row Footer Actions */}
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/95 px-5 py-3.5">
           <div>
@@ -692,7 +766,10 @@ function MasterBiodataEditorForm({
             <button
               type="button"
               disabled={saving}
-              onClick={() => void saveWithStatus('pending')}
+              onClick={() => {
+                setIsMarriedMarked(false);
+                void saveWithStatus('pending', isMarriedMarked ? '' : adminNote.trim());
+              }}
               className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-4 text-xs font-extrabold text-amber-950 transition hover:bg-amber-100 disabled:opacity-50"
             >
               <Clock className="h-3.5 w-3.5" />
@@ -701,7 +778,10 @@ function MasterBiodataEditorForm({
             <button
               type="button"
               disabled={saving}
-              onClick={() => void saveWithStatus('approved')}
+              onClick={() => {
+                setIsMarriedMarked(false);
+                void saveWithStatus('approved', isMarriedMarked ? '' : adminNote.trim());
+              }}
               className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-700 px-5 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-800 disabled:opacity-50"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />

@@ -19,6 +19,7 @@ rules_version = '2';
 //   - /karmaSubmissions/{submissionId}
 //   - /karmaDuplicateIndex/{docId}
 //   - /karmaPayments/{paymentId}
+//   - /karmaHonours/{honourId}
 // ===============================================================
 
 service cloud.firestore {
@@ -185,7 +186,7 @@ service cloud.firestore {
         'assignedSegments', 'segmentRoles', 'staffPermissions',
         'karmaDirectoryPaid', 'language', 'createdAt',
         'phone', 'state', 'district', 'city', 'fullAddress',
-        'interestedSegment', 'onboardingCompleted'
+        'interestedSegment', 'onboardingCompleted', 'likedProfileIds'
       ];
       let required = [
         'uid', 'email', 'displayName', 'role',
@@ -213,7 +214,8 @@ service cloud.firestore {
         (!('city' in data) || isNonEmptyString(data.city, 120)) &&
         (!('fullAddress' in data) || isNonEmptyString(data.fullAddress, 500)) &&
         (!('interestedSegment' in data) || isNonEmptyString(data.interestedSegment, 80)) &&
-        (!('onboardingCompleted' in data) || data.onboardingCompleted is bool);
+        (!('onboardingCompleted' in data) || data.onboardingCompleted is bool) &&
+        (!('likedProfileIds' in data) || (data.likedProfileIds is list && data.likedProfileIds.size() <= 500));
     }
 
     function hasMatchingRoleAssignment() {
@@ -300,10 +302,10 @@ service cloud.firestore {
       ];
       return hasOnlyAllowedFields(data, allowed) &&
         hasRequiredFields(data, required) &&
-        isNonEmptyString(data.titleHi, 200) &&
-        isNonEmptyString(data.titleEn, 200) &&
-        isNonEmptyString(data.bodyHi, 5000) &&
-        isNonEmptyString(data.bodyEn, 5000) &&
+        isBoundedString(data.titleHi, 0, 200) &&
+        isBoundedString(data.titleEn, 0, 200) &&
+        isBoundedString(data.bodyHi, 0, 5000) &&
+        isBoundedString(data.bodyEn, 0, 5000) &&
         isValidOptionalMediaUrlInMap(data, 'imageUrl') &&
         isValidOptionalStringInMap(data, 'drawableKey', 60) &&
         data.tag in ['meeting', 'event', 'announcement', 'discussion'] &&
@@ -311,7 +313,7 @@ service cloud.firestore {
         data.pinned is bool &&
         isNonEmptyString(data.authorName, 100) &&
         isValidTimestamp(data.createdAt) &&
-        (!('postFormat' in data) || data.postFormat in ['post', 'story', 'reel']) &&
+        (!('postFormat' in data) || data.postFormat in ['post', 'story', 'reel', 'library']) &&
         (!('aspectRatio' in data) || data.aspectRatio in ['1:1', '4:5', '9:16']) &&
         (!('imageUrls' in data) || (data.imageUrls is list && data.imageUrls.size() <= 8)) &&
         isValidOptionalMediaUrlInMap(data, 'videoUrl') &&
@@ -365,7 +367,7 @@ service cloud.firestore {
       let allowed = [
         'serialNo', 'submittedByRelation', 'gender', 'candidateName', 'dobOrAge', 'height',
         'complexion', 'education', 'occupation', 'gotraOrKul', 'mamaGotra', 'monthlyIncome',
-        'fatherName', 'motherName', 'cityState', 'contactPhone', 'about', 'photoUrl'
+        'fatherName', 'motherName', 'cityState', 'state', 'district', 'contactPhone', 'about', 'photoUrl'
       ];
       let required = [
         'submittedByRelation', 'gender', 'candidateName', 'dobOrAge', 'height',
@@ -390,6 +392,8 @@ service cloud.firestore {
         isNonEmptyString(m.fatherName, 120) &&
         m.motherName is string && m.motherName.size() <= 100 &&
         isNonEmptyString(m.cityState, 150) &&
+        isValidOptionalStringInMap(m, 'state', 80) &&
+        isValidOptionalStringInMap(m, 'district', 100) &&
         isNonEmptyString(m.contactPhone, 60) &&
         isValidOptionalStringInMap(m, 'about', 2000) &&
         (
@@ -570,6 +574,60 @@ service cloud.firestore {
         data.addressHashes is list && data.addressHashes.size() <= 32;
     }
 
+    function isValidHonourPhotoPath(url) {
+      return url is string &&
+        url.size() <= 200 &&
+        !url.matches(".*\\.\\..*") &&
+        url.matches("^honours-photos/[a-zA-Z0-9._/-]+\\.(jpg|jpeg|png|webp)$");
+    }
+
+    function isValidHonourGalleryItem(url) {
+      return isValidMediaUrl(url) || isValidHonourPhotoPath(url);
+    }
+
+    function isValidHonourGalleryUrls(urls) {
+      return urls is list &&
+        urls.size() <= 6 &&
+        (urls.size() < 1 || isValidHonourGalleryItem(urls[0])) &&
+        (urls.size() < 2 || isValidHonourGalleryItem(urls[1])) &&
+        (urls.size() < 3 || isValidHonourGalleryItem(urls[2])) &&
+        (urls.size() < 4 || isValidHonourGalleryItem(urls[3])) &&
+        (urls.size() < 5 || isValidHonourGalleryItem(urls[4])) &&
+        (urls.size() < 6 || isValidHonourGalleryItem(urls[5]));
+    }
+
+    function isValidKarmaHonour(data) {
+      let allowed = [
+        'category', 'year', 'bookletOrder', 'nameHi', 'nameEn', 'className',
+        'percentage', 'schoolOrFieldHi', 'district', 'designationHi', 'designationEn',
+        'isCouple', 'photoUrl', 'galleryUrls', 'deleted', 'updatedAt', 'updatedByUid'
+      ];
+      let required = ['category', 'year', 'bookletOrder', 'nameHi', 'nameEn', 'updatedAt'];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        data.category in ['medhavi', 'samaj_gaurav'] &&
+        data.year is int && data.year >= 2020 && data.year <= 2100 &&
+        data.bookletOrder is int && data.bookletOrder >= 0 && data.bookletOrder <= 10000 &&
+        isNonEmptyString(data.nameHi, 160) &&
+        isNonEmptyString(data.nameEn, 160) &&
+        (!('className' in data) || data.className in ['10th', '12th']) &&
+        (!('percentage' in data) || (data.percentage is number && data.percentage >= 0 && data.percentage <= 100)) &&
+        isValidOptionalStringInMap(data, 'schoolOrFieldHi', 200) &&
+        isValidOptionalStringInMap(data, 'district', 120) &&
+        isValidOptionalStringInMap(data, 'designationHi', 200) &&
+        isValidOptionalStringInMap(data, 'designationEn', 200) &&
+        (!('isCouple' in data) || data.isCouple is bool) &&
+        (
+          !('photoUrl' in data) ||
+          isValidMediaUrl(data.photoUrl) ||
+          isValidHonourPhotoPath(data.photoUrl)
+        ) &&
+        (!('galleryUrls' in data) || isValidHonourGalleryUrls(data.galleryUrls)) &&
+        (!('deleted' in data) || data.deleted is bool) &&
+        isValidTimestamp(data.updatedAt) &&
+        isValidOptionalStringInMap(data, 'updatedByUid', 128);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -609,7 +667,7 @@ service cloud.firestore {
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'displayName', 'photoURL', 'language',
               'phone', 'state', 'district', 'city', 'fullAddress',
-              'interestedSegment', 'onboardingCompleted'
+              'interestedSegment', 'onboardingCompleted', 'likedProfileIds'
             ])
           ) ||
           (
@@ -885,6 +943,17 @@ service cloud.firestore {
         areImmutableFieldsUnchanged(['submissionId', 'formType', 'createdAt']);
 
       allow delete: if isValidId(docId) && isKarmaAdmin();
+    }
+
+    // 10. Karma Honours Collection (Medhavi & Samaj Gaurav Directory Overrides/Additions)
+    match /karmaHonours/{honourId} {
+      allow get: if isValidId(honourId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create, update: if isValidId(honourId) && isMasterAdmin() &&
+        isValidKarmaHonour(request.resource.data);
+
+      allow delete: if isValidId(honourId) && isMasterAdmin();
     }
   }
 }

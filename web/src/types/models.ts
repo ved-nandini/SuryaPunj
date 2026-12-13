@@ -31,6 +31,7 @@ export interface UserProfile {
   fullAddress?: string;
   interestedSegment?: string;
   onboardingCompleted?: boolean;
+  likedProfileIds?: string[];
 }
 
 export interface OrganizationSegment {
@@ -60,7 +61,7 @@ export interface KarmaFeedPost {
   imageUrl?: string;
   imageUrls?: string[];
   drawableKey?: string;
-  postFormat?: 'post' | 'story' | 'reel';
+  postFormat?: 'post' | 'story' | 'reel' | 'library';
   aspectRatio?: '1:1' | '4:5' | '9:16';
   videoUrl?: string;
   videoSourceType?: 'youtube' | 'upload';
@@ -112,9 +113,32 @@ export interface MatrimonialDetails {
   fatherName: string;
   motherName: string;
   cityState: string;
+  state?: string;
+  district?: string;
   contactPhone: string;
   about?: string;
   photoUrl?: string;
+}
+
+export interface KarmaHonourRecord {
+  id: string;
+  category: 'medhavi' | 'samaj_gaurav';
+  year: number;
+  bookletOrder: number;
+  nameHi: string;
+  nameEn: string;
+  className?: '10th' | '12th';
+  percentage?: number;
+  schoolOrFieldHi?: string;
+  district?: string;
+  designationHi?: string;
+  designationEn?: string;
+  isCouple?: boolean;
+  photoUrl?: string;
+  galleryUrls?: string[];
+  deleted?: boolean;
+  updatedAt?: string;
+  updatedByUid?: string;
 }
 
 export interface StudentAwardDetails {
@@ -126,6 +150,7 @@ export interface StudentAwardDetails {
   parentName: string;
   contactPhone: string;
   marksheetUrl?: string;
+  photoUrl?: string;
 }
 
 export interface SamajGauravDetails {
@@ -134,6 +159,7 @@ export interface SamajGauravDetails {
   district: string;
   achievements: string;
   contactPhone: string;
+  photoUrl?: string;
 }
 
 export interface GeneralEnquiryDetails {

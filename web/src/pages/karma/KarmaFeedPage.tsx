@@ -4,6 +4,7 @@ import {
   BellRing,
   BookOpen,
   Calendar,
+  Camera,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -33,6 +34,12 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { buildKarmaPrograms, type KarmaProgramOption } from '../../data/karmaPrograms';
 import { SAMMELAN_DIRECTORY_2026 } from '../../data/sammelanDirectory2026';
+import {
+  getMedhaviCounts,
+  MEDHAVI_STUDENTS_2026,
+  resolveHonourPhotoUrl,
+  SAMAJ_GAURAV_2026,
+} from '../../data/sammelanHonours2026';
 import {
   buildFeedWhatsAppMessage,
   buildSocialShareLinks,
@@ -81,11 +88,16 @@ export function KarmaFeedPage() {
   const [postLocation, setPostLocation] = useState('');
   const [postPinned, setPostPinned] = useState(false);
   const [postNotifyEnabled, setPostNotifyEnabled] = useState(true);
-  const [postFormat, setPostFormat] = useState<'post' | 'story' | 'reel'>('post');
+  const [postFormat, setPostFormat] = useState<'post' | 'story' | 'reel' | 'library'>('post');
   const [postAspectRatio, setPostAspectRatio] = useState<'1:1' | '4:5'>('4:5');
   const [postImageFiles, setPostImageFiles] = useState<File[]>([]);
   const [postVideoUrl, setPostVideoUrl] = useState('');
   const [activeStoryIndex, setActiveStoryIndex] = useState<number | null>(null);
+  const [activeLibraryPhoto, setActiveLibraryPhoto] = useState<{
+    urls: string[];
+    index: number;
+    title: string;
+  } | null>(null);
   const [expandedPostIds, setExpandedPostIds] = useState<string[]>([]);
   const [openSharePostId, setOpenSharePostId] = useState<string | null>(null);
   const [copiedLinkPostId, setCopiedLinkPostId] = useState<string | null>(null);
@@ -215,6 +227,34 @@ export function KarmaFeedPage() {
     };
   }, [posts, nowMs, activeTagFilter]);
 
+  const libraryAlbums = useMemo(
+    () => (isMasterAdmin ? feedPosts.filter((p) => p.postFormat === 'library') : []),
+    [feedPosts, isMasterAdmin]
+  );
+
+  const visibleFeedPosts = useMemo(
+    () => (isMasterAdmin ? feedPosts : feedPosts.filter((p) => p.postFormat !== 'library')),
+    [feedPosts, isMasterAdmin]
+  );
+
+  const libraryPhotoEntries = useMemo(
+    () =>
+      libraryAlbums.flatMap((album) => {
+        const urls = clampFeedImages(album.imageUrls, album.imageUrl);
+        return urls.map((url, idx) => ({
+          albumId: album.id,
+          url,
+          idx,
+          urls,
+          title:
+            (lang === 'hi' ? album.titleHi : album.titleEn) ||
+            (lang === 'hi' ? 'कार्यक्रम फ़ोटो लाइब्रेरी' : 'Event Photo Library'),
+          album,
+        }));
+      }),
+    [libraryAlbums, lang]
+  );
+
   useEffect(() => {
     const targetPost = sharedPostId ? posts.find((p) => p.id === sharedPostId) : undefined;
     const allTags = Array.from(
@@ -328,7 +368,15 @@ export function KarmaFeedPage() {
       setFeedError(lang === 'hi' ? 'कृपया पहले लॉगिन करें।' : 'Please sign in first.');
       return;
     }
-    if (!postBody.trim()) {
+    if (postFormat === 'library' && postImageFiles.length === 0) {
+      setFeedError(
+        lang === 'hi'
+          ? 'फ़ोटो लाइब्रेरी में पब्लिश करने के लिए कम से कम 1 (या 4–5) फ़ोटो चुनें।'
+          : 'Please select at least 1 photo for the Event Photo Library.'
+      );
+      return;
+    }
+    if (postFormat !== 'library' && !postBody.trim()) {
       setFeedError(
         lang === 'hi' ? 'कृपया पोस्ट का कैप्शन लिखें।' : 'Please enter a post caption.'
       );
@@ -361,7 +409,9 @@ export function KarmaFeedPage() {
       const cleanBody = postBody.trim();
       const firstLine = cleanBody.split('\n').find((l) => l.trim())?.trim() || cleanBody;
       const derivedTitle = (
-        postTag === 'event' && selectedProgram ? selectedProgram.titleHi : firstLine
+        postTag === 'event' && selectedProgram
+          ? selectedProgram.titleHi
+          : firstLine || (postFormat === 'library' ? 'कार्यक्रम फ़ोटो लाइब्रेरी' : '')
       ).slice(0, 120);
 
       const createdPost = await createKarmaFeedPost({
@@ -406,11 +456,13 @@ export function KarmaFeedPage() {
       setComposerOpen(false);
       setFeedNotice(
         lang === 'hi'
-          ? publishedFormat === 'story'
-            ? 'नई स्टोरी होम फीड के शीर्ष पर लाइव हो गई!'
-            : publishedFormat === 'reel'
-              ? 'नई रील वीडियो होम फीड पर लाइव प्रकाशित हो गई!'
-              : 'नई पोस्ट सीधे होम फीड पर लाइव प्रकाशित हो गई!'
+          ? publishedFormat === 'library'
+            ? 'नई फ़ोटो लाइब्रेरी (बिना टेक्स्ट / एल्बम) होम फीड पर लाइव हो गई!'
+            : publishedFormat === 'story'
+              ? 'नई स्टोरी होम फीड के शीर्ष पर लाइव हो गई!'
+              : publishedFormat === 'reel'
+                ? 'नई रील वीडियो होम फीड पर लाइव प्रकाशित हो गई!'
+                : 'नई पोस्ट सीधे होम फीड पर लाइव प्रकाशित हो गई!'
           : 'New post published live to Home Feed!'
       );
       void loadFeed();
@@ -452,10 +504,17 @@ export function KarmaFeedPage() {
   const pendingDirectoryCount = SAMMELAN_DIRECTORY_2026.filter((s) => s.status === 'pending').length;
   const groomCount = approvedDirectory.filter((s) => s.matrimonial?.gender === 'groom').length;
   const brideCount = approvedDirectory.filter((s) => s.matrimonial?.gender === 'bride').length;
+  const honourCounts = useMemo(() => getMedhaviCounts(), []);
+  const previewStudents = useMemo(() => {
+    const top10 = MEDHAVI_STUDENTS_2026.filter((s) => s.className === '10th').slice(0, 4);
+    const top12 = MEDHAVI_STUDENTS_2026.filter((s) => s.className === '12th').slice(0, 4);
+    return [...top10, ...top12];
+  }, []);
 
   const sammelanPillars = [
     {
       id: 'vivah',
+      to: '/karma/directory',
       titleHi: 'विवाह परिचय सम्मेलन एवं निर्देशिका',
       titleEn: 'Matrimonial Introduction & Directory',
       descHi: isKarmaAdmin
@@ -464,28 +523,40 @@ export function KarmaFeedPage() {
       descEn: isKarmaAdmin
         ? `${approvedDirectory.length} live biodata (Grooms: ${groomCount}, Brides: ${brideCount}) + ${pendingDirectoryCount} pending verification.`
         : `${approvedDirectory.length} verified biodata profiles (Grooms: ${groomCount}, Brides: ${brideCount}) in our Cream Heritage Directory.`,
+      ctaHi: 'निर्देशिका खोलें →',
+      ctaEn: 'Open Directory →',
       icon: HeartHandshake,
       accent: 'border-rose-200 bg-rose-50/70 text-rose-900',
     },
     {
       id: 'student',
+      to: isMasterAdmin ? '/karma/directory?section=medhavi' : '',
       titleHi: 'मेधावी छात्र सम्मान समारोह',
       titleEn: 'Meritorious Student Felicitation',
-      descHi:
-        'कक्षा 10वीं एवं 12वीं बोर्ड परीक्षा में 75% या उससे अधिक अंक प्राप्त विद्यार्थियों का विशेष सम्मान।',
-      descEn:
-        'Honouring Class 10th & 12th board students who achieved 75%+ marks across communities.',
+      descHi: isMasterAdmin
+        ? `कक्षा 12वीं (${honourCounts.class12}) व कक्षा 10वीं (${honourCounts.class10}) के कुल ${honourCounts.total} मेधावी छात्र-छात्राओं की फ़ोटो व अंक सहित सम्मान सूची।`
+        : 'कक्षा 10वीं एवं 12वीं बोर्ड परीक्षा में 75% या उससे अधिक अंक प्राप्त विद्यार्थियों का विशेष सम्मान।',
+      descEn: isMasterAdmin
+        ? `Honouring ${honourCounts.class12} Class 12th & ${honourCounts.class10} Class 10th board achievers (${honourCounts.total} students) with photos & marks.`
+        : 'Honouring Class 10th & 12th board students who achieved 75%+ marks across communities.',
+      ctaHi: isMasterAdmin ? 'मेधावी छात्र देखें →' : '',
+      ctaEn: isMasterAdmin ? 'View Achievers →' : '',
       icon: GraduationCap,
       accent: 'border-amber-200 bg-amber-50/70 text-amber-950',
     },
     {
       id: 'gaurav',
+      to: isMasterAdmin ? '/karma/directory?section=samaj_gaurav' : '',
       titleHi: 'समाज गौरव सम्मान समारोह',
       titleEn: 'Samaj Gaurav Honour Awards',
-      descHi:
-        'शिक्षा, प्रशासन, समाज सेवा, उद्यम व कृषि में उल्लेखनीय योगदान देने वाली विभूतियों का अभिनंदन।',
-      descEn:
-        'Celebrating community leaders excelling in social welfare, education, public service & enterprise.',
+      descHi: isMasterAdmin
+        ? `शिक्षा, प्रशासन, पत्रकारिता, चिकित्सा, कला व समाज सेवा की ${honourCounts.samajGaurav} सम्माननीय विभूतियों का सचित्र अभिनंदन।`
+        : 'शिक्षा, प्रशासन, समाज सेवा, उद्यम व कृषि में उल्लेखनीय योगदान देने वाली विभूतियों का अभिनंदन।',
+      descEn: isMasterAdmin
+        ? `Celebrating ${honourCounts.samajGaurav} community leaders, educators, doctors, journalists & social contributors.`
+        : 'Celebrating community leaders excelling in social welfare, education, public service & enterprise.',
+      ctaHi: isMasterAdmin ? 'विभूतियाँ देखें →' : '',
+      ctaEn: isMasterAdmin ? 'View Honourees →' : '',
       icon: Award,
       accent: 'border-indigo-200 bg-indigo-50/70 text-indigo-950',
     },
@@ -531,6 +602,34 @@ export function KarmaFeedPage() {
             <BookOpen className="h-4 w-4" />
             <span>{lang === 'hi' ? 'विवाह परिचय निर्देशिका' : 'Vivah Directory'}</span>
           </button>
+          {isMasterAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => navigate('/karma/directory?section=medhavi')}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-300/70 bg-white/15 px-3.5 py-2 text-xs font-extrabold text-amber-100 transition hover:bg-white/25"
+              >
+                <GraduationCap className="h-4 w-4 text-amber-300" />
+                <span>
+                  {lang === 'hi'
+                    ? `मेधावी छात्र (${honourCounts.total})`
+                    : `Meritorious (${honourCounts.total})`}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/karma/directory?section=samaj_gaurav')}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-300/70 bg-white/15 px-3.5 py-2 text-xs font-extrabold text-amber-100 transition hover:bg-white/25"
+              >
+                <Award className="h-4 w-4 text-amber-300" />
+                <span>
+                  {lang === 'hi'
+                    ? `समाज गौरव (${honourCounts.samajGaurav})`
+                    : `Samaj Gaurav (${honourCounts.samajGaurav})`}
+                </span>
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => navigate('/karma/forms')}
@@ -571,24 +670,220 @@ export function KarmaFeedPage() {
       <section aria-label="Sammelan Programmes" className="grid gap-3 sm:grid-cols-3">
         {sammelanPillars.map((pillar) => {
           const Icon = pillar.icon;
-          return (
-            <div
-              key={pillar.id}
-              className={`rounded-3xl border p-4 shadow-xs ${pillar.accent}`}
-            >
-              <div className="flex items-center gap-2">
-                <Icon className="h-5 w-5 shrink-0" />
-                <h3 className="text-xs font-extrabold sm:text-sm">
-                  {lang === 'hi' ? pillar.titleHi : pillar.titleEn}
-                </h3>
+          if (!pillar.to) {
+            return (
+              <div
+                key={pillar.id}
+                className={`rounded-3xl border p-4 shadow-xs ${pillar.accent}`}
+              >
+                <div className="flex items-center gap-2">
+                  <Icon className="h-5 w-5 shrink-0" />
+                  <h3 className="text-xs font-extrabold sm:text-sm">
+                    {lang === 'hi' ? pillar.titleHi : pillar.titleEn}
+                  </h3>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed opacity-90">
+                  {lang === 'hi' ? pillar.descHi : pillar.descEn}
+                </p>
               </div>
-              <p className="mt-1.5 text-xs leading-relaxed opacity-90">
-                {lang === 'hi' ? pillar.descHi : pillar.descEn}
-              </p>
-            </div>
+            );
+          }
+          return (
+            <button
+              key={pillar.id}
+              type="button"
+              onClick={() => navigate(pillar.to)}
+              className={`flex flex-col justify-between rounded-3xl border p-4 text-left shadow-xs transition hover:-translate-y-0.5 hover:shadow-md ${pillar.accent}`}
+            >
+              <div>
+                <div className="flex items-center gap-2">
+                  <Icon className="h-5 w-5 shrink-0" />
+                  <h3 className="text-xs font-extrabold sm:text-sm">
+                    {lang === 'hi' ? pillar.titleHi : pillar.titleEn}
+                  </h3>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed opacity-90">
+                  {lang === 'hi' ? pillar.descHi : pillar.descEn}
+                </p>
+              </div>
+              {pillar.ctaHi && (
+                <span className="mt-2.5 inline-block text-[11px] font-black underline decoration-amber-500/60 underline-offset-4">
+                  {lang === 'hi' ? pillar.ctaHi : pillar.ctaEn}
+                </span>
+              )}
+            </button>
           );
         })}
       </section>
+
+      {/* Featured Medhavi Students & Samaj Gaurav Spotlight Strip (Master Admin Only Preview) */}
+      {isMasterAdmin && (
+      <section
+        aria-label={
+          lang === 'hi'
+            ? 'मेधावी छात्र-छात्राएं एवं समाज गौरव झलक'
+            : 'Meritorious Students & Samaj Gaurav Spotlight'
+        }
+        data-testid="feed-honours-spotlight"
+        className="rounded-3xl border-2 border-[#d4a353]/70 bg-gradient-to-b from-[#fffaf0] to-[#fff4dd] p-4 shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="flex items-center gap-1.5 text-sm font-black text-[#7c1218] sm:text-base">
+              <GraduationCap className="h-4 w-4 text-amber-700" />
+              <span>
+                {lang === 'hi'
+                  ? 'मेधावी छात्र सम्मान (12वीं व 10वीं) — झलक'
+                  : 'Meritorious Student Achievers (12th & 10th)'}
+              </span>
+            </h3>
+            <p className="text-[11px] font-semibold text-amber-900/80">
+              {lang === 'hi'
+                ? `कक्षा 12वीं (${honourCounts.class12}) व 10वीं (${honourCounts.class10}) के मेधावी बच्चे एवं ${SAMAJ_GAURAV_2026.length} समाज गौरव विभूतियाँ`
+                : `${honourCounts.class12} Class 12th, ${honourCounts.class10} Class 10th students & ${SAMAJ_GAURAV_2026.length} Samaj Gaurav honourees`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => navigate('/karma/directory?section=medhavi')}
+              className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-[#7c1218] px-3 py-1.5 text-[11px] font-black text-amber-200 shadow-xs hover:bg-[#5c0c11]"
+            >
+              <span>
+                {lang === 'hi'
+                  ? `सभी ${honourCounts.total} मेधावी देखें`
+                  : `View All ${honourCounts.total}`}
+              </span>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/karma/directory?section=samaj_gaurav')}
+              className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-[#7c1218]/40 bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#7c1218] shadow-xs hover:bg-amber-50"
+            >
+              <span>
+                {lang === 'hi'
+                  ? `समाज गौरव (${SAMAJ_GAURAV_2026.length})`
+                  : `Samaj Gaurav (${SAMAJ_GAURAV_2026.length})`}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1">
+          {previewStudents.map((st) => {
+            const imgSrc = resolveHonourPhotoUrl(st.photoUrl);
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() =>
+                  navigate(
+                    `/karma/directory?section=${st.className === '12th' ? 'medhavi_12' : 'medhavi_10'}`
+                  )
+                }
+                className="flex w-28 shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-[#d4a353] bg-white text-left shadow-xs transition hover:-translate-y-0.5 hover:shadow-md"
+              >
+                <div className="relative aspect-[4/5] w-full bg-[#642824] p-1">
+                  {imgSrc && (
+                    <img
+                      src={imgSrc}
+                      alt={lang === 'hi' ? st.studentNameHi : st.studentNameEn}
+                      loading="lazy"
+                      className="h-full w-full rounded-xl object-cover object-top"
+                    />
+                  )}
+                  <span className="absolute left-1.5 top-1.5 rounded-full bg-amber-300 px-1.5 py-0.5 text-[9px] font-black text-red-950 shadow">
+                    {st.className} • {st.percentage}%
+                  </span>
+                </div>
+                <div className="flex-1 bg-[#7c1218] px-1.5 py-1.5 text-center text-white">
+                  <p className="line-clamp-2 text-[10px] font-bold leading-tight">
+                    {lang === 'hi' ? st.studentNameHi : st.studentNameEn}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+      )}
+
+      {/* Event Photo Library Strip (Master Admin Only Preview) */}
+      {isMasterAdmin && (
+      <section
+        aria-label={lang === 'hi' ? 'कार्यक्रम फ़ोटो लाइब्रेरी' : 'Event Photo Library'}
+        data-testid="home-feed-photo-library"
+        className="rounded-3xl border-2 border-amber-300/80 bg-white p-4 shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="flex items-center gap-1.5 text-sm font-black text-[#0b2c5d] sm:text-base">
+              <Camera className="h-4 w-4 text-amber-700" />
+              <span>
+                {lang === 'hi'
+                  ? `कार्यक्रम फ़ोटो लाइब्रेरी (${libraryPhotoEntries.length} फ़ोटो)`
+                  : `Event Photo Library (${libraryPhotoEntries.length} Photos)`}
+              </span>
+            </h3>
+            <p className="text-[11px] font-medium text-slate-600">
+              {lang === 'hi'
+                ? 'कार्यक्रम की मंच व आयोजन स्मृतियाँ — बिना टेक्स्ट के भी 4–5+ फ़ोटो एल्बम में जोड़ी व देखी जा सकती हैं।'
+                : 'Event photo albums — upload 4-5+ memories directly with or without text.'}
+            </p>
+          </div>
+
+          {canManageFeed && (
+            <button
+              type="button"
+              data-testid="open-library-uploader-btn"
+              onClick={() => {
+                setPostFormat('library');
+                setComposerOpen(true);
+              }}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#0b2c5d] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#133c7a]"
+            >
+              <Images className="h-3.5 w-3.5 text-amber-300" />
+              <span>{lang === 'hi' ? '+ फ़ोटो लाइब्रेरी जोड़ें (4–5 फ़ोटो)' : '+ Add Photo Library'}</span>
+            </button>
+          )}
+        </div>
+
+        {libraryPhotoEntries.length > 0 ? (
+          <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+            {libraryPhotoEntries.slice(0, 15).map((entry, idx) => (
+              <button
+                key={`${entry.albumId}-lib-${idx}`}
+                type="button"
+                onClick={() =>
+                  setActiveLibraryPhoto({
+                    urls: entry.urls,
+                    index: entry.idx,
+                    title: entry.title,
+                  })
+                }
+                className="group relative aspect-square overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/40 shadow-2xs"
+              >
+                <img
+                  src={entry.url}
+                  alt={entry.title}
+                  loading="lazy"
+                  className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                />
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-3 rounded-2xl border border-dashed border-amber-300 bg-amber-50/40 px-4 py-4 text-center text-xs font-semibold text-amber-900">
+            {lang === 'hi'
+              ? canManageFeed
+                ? 'अभी कोई लाइब्रेरी फ़ोटो अपलोड नहीं हुई है। ऊपर "+ फ़ोटो लाइब्रेरी जोड़ें" दबाकर एक साथ 4–5 फ़ोटो अपलोड करें।'
+                : 'संपन्न कार्यक्रम की फ़ोटो लाइब्रेरी शीघ्र यहाँ दिखाई देगी।'
+              : 'Event photo library albums will appear here.'}
+          </div>
+        )}
+      </section>
+      )}
 
       {/* Feed Header */}
       <div className="flex items-center justify-between gap-2 px-1">
@@ -641,14 +936,20 @@ export function KarmaFeedPage() {
 
           <div>
             <label className="mb-1 block text-xs font-bold text-slate-700">
-              कैप्शन * (SEO हैशटैग # सहित)
+              {postFormat === 'library'
+                ? 'कैप्शन / शीर्षक (वैकल्पिक — बिना टेक्स्ट के भी फ़ोटो पब्लिश कर सकते हैं)'
+                : 'कैप्शन * (SEO हैशटैग # सहित)'}
             </label>
             <textarea
-              required
-              rows={3}
+              required={postFormat !== 'library'}
+              rows={postFormat === 'library' ? 2 : 3}
               value={postBody}
               onChange={(e) => setPostBody(e.target.value)}
-              placeholder="पोस्ट का कैप्शन और विवरण हिंदी में लिखें... #क्षत्रिय_राजपूत_एकता_सम्मेलन_2026 #सूर्यपुंज"
+              placeholder={
+                postFormat === 'library'
+                  ? 'वैकल्पिक: एल्बम का नाम या खाली छोड़ दें...'
+                  : 'पोस्ट का कैप्शन और विवरण हिंदी में लिखें... #क्षत्रिय_राजपूत_एकता_सम्मेलन_2026 #सूर्यपुंज'
+              }
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-amber-500"
             />
             <div className="mt-1.5 flex flex-wrap gap-1">
@@ -816,10 +1117,11 @@ export function KarmaFeedPage() {
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className={`grid gap-2 ${isMasterAdmin ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
               {(
                 [
                   ['post', 'फ़ोटो पोस्ट (1–8)', Images],
+                  ...(isMasterAdmin ? ([['library', 'फ़ोटो लाइब्रेरी (बिना टेक्स्ट)', Camera]] as const) : []),
                   ['story', 'स्टोरी (ऊपर फिक्स)', Sparkles],
                   ['reel', 'रील वीडियो (9:16)', Film],
                 ] as const
@@ -827,6 +1129,7 @@ export function KarmaFeedPage() {
                 <button
                   key={fmt}
                   type="button"
+                  data-testid={`composer-format-${fmt}`}
                   onClick={() => setPostFormat(fmt)}
                   className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs font-extrabold transition ${
                     postFormat === fmt
@@ -1175,7 +1478,7 @@ export function KarmaFeedPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {feedPosts.map((post) => {
+          {visibleFeedPosts.map((post) => {
             const countdown = getEventCountdown(post.eventDateIso, nowMs);
             const mediaUrls = clampFeedImages(post.imageUrls, post.imageUrl);
             const socialVideo =
@@ -1257,7 +1560,34 @@ export function KarmaFeedPage() {
                   )}
                 </div>
 
-                {/* 2. COMPACT BODY: Left = Photo/Carousel/Video, Right = Caption + Venue + Share Buttons */}
+                {/* 2. COMPACT BODY: Library Grid OR Left Media + Right Caption */}
+                {post.postFormat === 'library' && mediaUrls.length > 0 && !postDescription.trim() ? (
+                  <div className="p-4">
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                      {mediaUrls.map((url, imgIdx) => (
+                        <button
+                          key={`${post.id}-lib-card-${imgIdx}`}
+                          type="button"
+                          onClick={() =>
+                            setActiveLibraryPhoto({
+                              urls: mediaUrls,
+                              index: imgIdx,
+                              title: postCaption || (lang === 'hi' ? 'कार्यक्रम फ़ोटो लाइब्रेरी' : 'Photo Library'),
+                            })
+                          }
+                          className={`group relative overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/40 shadow-2xs ${aspectClass}`}
+                        >
+                          <img
+                            src={url}
+                            alt={`${postCaption} (${imgIdx + 1})`}
+                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            loading="lazy"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
                 <div
                   className={
                     hasVisualMedia
@@ -1572,9 +1902,97 @@ export function KarmaFeedPage() {
                   </div>
                 </div>
                 </div>
+                )}
+
+                {post.postFormat === 'library' && mediaUrls.length > 0 && !postDescription.trim() && canManageFeed && (
+                  <div className="flex items-center justify-between border-t border-amber-100 bg-amber-50/40 px-4 py-2 text-[11px] font-medium text-slate-500">
+                    <span>{post.authorName}</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleTogglePin(post)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                      >
+                        <Pin className="h-3 w-3" />
+                        <span>{post.pinned ? 'अनपिन' : 'पिन'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeletePost(post)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-800 hover:bg-red-600 hover:text-white"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>डिलीट</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </article>
             );
           })}
+        </div>
+      )}
+
+      {/* Full-Screen Event Photo Library Lightbox */}
+      {activeLibraryPhoto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setActiveLibraryPhoto(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 backdrop-blur-xs"
+        >
+          <div className="relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-amber-400/50 bg-slate-950 text-white shadow-2xl">
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
+              <p className="truncate text-xs font-black text-amber-300">
+                {activeLibraryPhoto.title} ({activeLibraryPhoto.index + 1}/{activeLibraryPhoto.urls.length})
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveLibraryPhoto(null)}
+                aria-label="Close library viewer"
+                className="rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="relative flex flex-1 items-center justify-center bg-black p-2">
+              <img
+                src={activeLibraryPhoto.urls[activeLibraryPhoto.index]}
+                alt={activeLibraryPhoto.title}
+                className="max-h-[70dvh] w-auto max-w-full rounded-xl object-contain"
+              />
+              {activeLibraryPhoto.index > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveLibraryPhoto((prev) =>
+                      prev ? { ...prev, index: prev.index - 1 } : null
+                    )
+                  }
+                  aria-label="Previous photo"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/65 p-2 text-white hover:bg-black/85"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+              )}
+              {activeLibraryPhoto.index < activeLibraryPhoto.urls.length - 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveLibraryPhoto((prev) =>
+                      prev ? { ...prev, index: prev.index + 1 } : null
+                    )
+                  }
+                  aria-label="Next photo"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/65 p-2 text-white hover:bg-black/85"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -6,6 +6,8 @@ import {
   Clock,
   Eye,
   GraduationCap,
+  Heart,
+  HeartHandshake,
   Home,
   IndianRupee,
   MapPin,
@@ -27,6 +29,7 @@ import {
   formatFatherDisplayName,
   isFieldMissingValue,
   NOT_AVAILABLE_TEXT,
+  parseMarriedAdminNote,
   parseRecycledAdminNote,
 } from '../lib/biodataCompleteness';
 import type { KarmaSubmission, Language } from '../types/models';
@@ -61,6 +64,9 @@ export interface HeritageBiodataCardProps {
   searchQuery?: string;
   canMasterEdit?: boolean;
   canDelete?: boolean;
+  isLiked?: boolean;
+  onToggleLike?: (submission: KarmaSubmission) => void;
+  onToggleMarried?: (submission: KarmaSubmission, nextMarried: boolean) => void;
   onPreview?: (submission: KarmaSubmission) => void;
   onEditByMaster?: (submission: KarmaSubmission) => void;
   onApproveByAdmin?: (submission: KarmaSubmission) => void;
@@ -77,6 +83,9 @@ export function HeritageBiodataCard({
   searchQuery,
   canMasterEdit = false,
   canDelete = false,
+  isLiked = false,
+  onToggleLike,
+  onToggleMarried,
   onPreview,
   onEditByMaster,
   onApproveByAdmin,
@@ -126,7 +135,9 @@ export function HeritageBiodataCard({
     m.serialNo?.trim() || (indexNumber !== undefined ? String(indexNumber + 1).padStart(2, '0') : '01');
   const adminSheetSerial = extractAdminSheetSerial(submission);
   const recycleMeta = parseRecycledAdminNote(submission.adminNote);
+  const marriedMeta = parseMarriedAdminNote(submission.adminNote);
   const isRecycledCard = submission.status === 'rejected' && recycleMeta.isRecycled;
+  const isMarriedCard = submission.status === 'rejected' && marriedMeta.isMarried;
   const categoryLabel =
     lang === 'hi' ? (isGroom ? 'युवक परिचय' : 'युवती परिचय') : isGroom ? 'Groom Profile' : 'Bride Profile';
 
@@ -276,37 +287,73 @@ export function HeritageBiodataCard({
                 className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
                   submission.status === 'approved'
                     ? 'bg-emerald-700 text-white'
-                    : submission.status === 'rejected'
-                      ? 'bg-red-700 text-white'
-                      : 'bg-amber-400 text-amber-950'
+                    : isMarriedCard
+                      ? 'bg-rose-700 text-white'
+                      : submission.status === 'rejected'
+                        ? 'bg-red-700 text-white'
+                        : 'bg-amber-400 text-amber-950'
                 }`}
               >
                 {submission.status === 'approved'
                   ? lang === 'hi'
                     ? 'स्वीकृत / लाइव'
                     : 'Approved'
-                  : isRecycledCard
+                  : isMarriedCard
                     ? lang === 'hi'
-                      ? 'रिसाइकिल बिन'
-                      : 'Recycled'
-                    : submission.status === 'rejected'
+                      ? 'विवाह हो गया (संपन्न)'
+                      : 'Married'
+                    : isRecycledCard
                       ? lang === 'hi'
-                        ? 'अस्वीकृत'
-                        : 'Rejected'
-                      : lang === 'hi'
-                        ? 'अप्रूवल लंबित'
-                        : 'Pending'}
+                        ? 'रिसाइकिल बिन'
+                        : 'Recycled'
+                      : submission.status === 'rejected'
+                        ? lang === 'hi'
+                          ? 'अस्वीकृत'
+                          : 'Rejected'
+                        : lang === 'hi'
+                          ? 'अप्रूवल लंबित'
+                          : 'Pending'}
               </span>
             )}
           </div>
-          {canMasterEdit && (
-            <span
-              data-testid="card-ref-code"
-              className={`text-[10px] font-bold tracking-wide ${palette.refColor}`}
-            >
-              {submission.refCode}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {onToggleLike && !isRecycledCard && (
+              <button
+                type="button"
+                data-testid={`like-profile-btn-${submission.id}`}
+                aria-pressed={isLiked}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleLike(submission);
+                }}
+                title={
+                  isLiked
+                    ? lang === 'hi'
+                      ? 'पसंद से हटाएं'
+                      : 'Remove from Liked'
+                    : lang === 'hi'
+                      ? 'पसंद / सेव करें'
+                      : 'Like / Save Profile'
+                }
+                className={`inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-extrabold transition ${
+                  isLiked
+                    ? 'border-rose-500 bg-rose-600 text-white shadow-xs'
+                    : 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50'
+                }`}
+              >
+                <Heart className={`h-3.5 w-3.5 ${isLiked ? 'fill-current' : ''}`} />
+                <span>{isLiked ? (lang === 'hi' ? 'सेव्ड' : 'Saved') : lang === 'hi' ? 'पसंद' : 'Like'}</span>
+              </button>
+            )}
+            {canMasterEdit && (
+              <span
+                data-testid="card-ref-code"
+                className={`text-[10px] font-bold tracking-wide ${palette.refColor}`}
+              >
+                {submission.refCode}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -484,10 +531,19 @@ export function HeritageBiodataCard({
               style={{ width: `${completeness.percent}%` }}
             />
           </div>
-          {submission.adminNote && (
+          {submission.adminNote && !isRecycledCard && !isMarriedCard && (
             <p className="mt-1.5 text-[11px] font-semibold text-red-800">
               {lang === 'hi' ? 'सत्यापन नोट: ' : 'Note: '}
               {submission.adminNote}
+            </p>
+          )}
+          {isMarriedCard && (
+            <p className="mt-1.5 text-[11px] font-bold text-rose-800">
+              {lang === 'hi' ? 'विवाह स्थिति: विवाह संपन्न' : 'Marriage Status: Married'}
+              {marriedMeta.marriedAtIso
+                ? ` • ${new Date(marriedMeta.marriedAtIso).toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN')}`
+                : ''}
+              {marriedMeta.remark ? ` (${marriedMeta.remark})` : ''}
             </p>
           )}
         </div>
@@ -540,7 +596,7 @@ export function HeritageBiodataCard({
                 </button>
               )}
 
-              {canMasterEdit && !isRecycledCard && submission.status !== 'approved' && onApproveByAdmin && (
+              {canMasterEdit && !isRecycledCard && !isMarriedCard && submission.status !== 'approved' && onApproveByAdmin && (
                 <button
                   type="button"
                   data-testid="admin-approve-card-btn"
@@ -552,6 +608,33 @@ export function HeritageBiodataCard({
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span>{lang === 'hi' ? 'अप्रूव कर लाइव करें' : 'Approve & Publish'}</span>
+                </button>
+              )}
+
+              {canDelete && !isRecycledCard && onToggleMarried && (
+                <button
+                  type="button"
+                  data-testid={`master-married-btn-${submission.id}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleMarried(submission, !isMarriedCard);
+                  }}
+                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold shadow-xs transition ${
+                    isMarriedCard
+                      ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                      : 'border border-rose-300 bg-rose-50 text-rose-900 hover:bg-rose-600 hover:text-white'
+                  }`}
+                >
+                  <HeartHandshake className="h-3.5 w-3.5" />
+                  <span>
+                    {isMarriedCard
+                      ? lang === 'hi'
+                        ? 'विवाह से वापस लाइव करें'
+                        : 'Restore from Married'
+                      : lang === 'hi'
+                        ? 'विवाह हो गया'
+                        : 'Mark Married'}
+                  </span>
                 </button>
               )}
 
