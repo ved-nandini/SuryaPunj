@@ -29,7 +29,9 @@ import {
   PROFILE_UPDATE_MAX_PHOTOS,
   buildProfileUpdateShareUrl,
   computeFieldChangesSummary,
+  copyTextToClipboard,
   extractInitialProfilePhotos,
+  generateUpdateToken,
   mergeUpdatedPhotosWithPrimary,
 } from '../lib/profileUpdateLinks';
 import {
@@ -244,18 +246,19 @@ function MasterBiodataEditorForm({
     if (!user) return;
     setCopyingLink(true);
     setError(null);
+    const token = generateUpdateToken(24);
+    const url = buildProfileUpdateShareUrl(token);
+    copyTextToClipboard(url);
+    setGeneratedLinkUrl(url);
     try {
-      const link = await createProfileUpdateLink(submission, {
-        uid: user.uid,
-        displayName: user.displayName,
-      });
-      const url = buildProfileUpdateShareUrl(link.token);
-      setGeneratedLinkUrl(url);
-      try {
-        await navigator.clipboard?.writeText(url);
-      } catch {
-        // clipboard optional
-      }
+      await createProfileUpdateLink(
+        submission,
+        {
+          uid: user.uid,
+          displayName: user.displayName,
+        },
+        token
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to generate link');
     } finally {

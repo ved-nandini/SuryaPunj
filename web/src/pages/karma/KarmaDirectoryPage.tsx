@@ -63,7 +63,10 @@ import {
 import { computeDirectoryDuplicates } from '../../lib/duplicateDetector';
 import {
   buildProfileUpdateShareUrl,
+  copyTextToClipboard,
   extractInitialProfilePhotos,
+  generateUpdateToken,
+  resolveShareableHttpsOrigin,
 } from '../../lib/profileUpdateLinks';
 import {
   createProfileUpdateLink,
@@ -296,11 +299,8 @@ export function KarmaDirectoryPage() {
   const hasPendingPayment = latestPayment?.status === 'pending';
 
   const handleCopyRegisterLink = () => {
-    const shareUrl =
-      typeof window !== 'undefined' && window.location.origin
-        ? `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/+$/, '')}/register`
-        : 'https://suryapunj.org/register';
-    navigator.clipboard.writeText(shareUrl);
+    const shareUrl = `${resolveShareableHttpsOrigin()}/register`;
+    copyTextToClipboard(shareUrl);
     setCopiedRegisterLink(true);
     setTimeout(() => setCopiedRegisterLink(false), 2000);
   };
@@ -331,23 +331,24 @@ export function KarmaDirectoryPage() {
   const handleCopyUpdateLink = async (sub: KarmaSubmission) => {
     if (!user || !canManageDirectory || !sub.matrimonial) return;
     setActionNotice(null);
+    const token = generateUpdateToken(24);
+    const shareUrl = buildProfileUpdateShareUrl(token);
+    copyTextToClipboard(shareUrl);
+    setLastShareUrl(shareUrl);
+    const name = formatCandidateDisplayName(sub.matrimonial.candidateName) || sub.refCode;
+    setActionNotice(
+      lang === 'hi'
+        ? `${name} की नई 2-ओपन अपडेट लिंक कॉपी हो गई! अब आप इसे आसानी से कहीं भी पेस्ट कर भेज सकते हैं।`
+        : `Fresh 2-open update link copied for ${name}!`
+    );
     try {
-      const link = await createProfileUpdateLink(sub, {
-        uid: user.uid,
-        displayName: user.displayName,
-      });
-      const shareUrl = buildProfileUpdateShareUrl(link.token);
-      setLastShareUrl(shareUrl);
-      try {
-        await navigator.clipboard?.writeText(shareUrl);
-      } catch {
-        // Clipboard permission optional
-      }
-      const name = formatCandidateDisplayName(sub.matrimonial.candidateName) || sub.refCode;
-      setActionNotice(
-        lang === 'hi'
-          ? `${name} की नई 2-ओपन अपडेट लिंक कॉपी हो गई! अब आप इसे आसानी से कहीं भी पेस्ट कर भेज सकते हैं।`
-          : `Fresh 2-open update link copied for ${name}!`
+      await createProfileUpdateLink(
+        sub,
+        {
+          uid: user.uid,
+          displayName: user.displayName,
+        },
+        token
       );
     } catch (err) {
       setActionNotice(err instanceof Error ? err.message : 'Failed to create update link');

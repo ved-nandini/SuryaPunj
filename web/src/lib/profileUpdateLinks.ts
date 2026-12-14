@@ -2,6 +2,7 @@ import type { KarmaProfileUpdateLink, Language, MatrimonialDetails } from '../ty
 
 export const PROFILE_UPDATE_MAX_OPENS = 2;
 export const PROFILE_UPDATE_MAX_PHOTOS = 3;
+export const CANONICAL_PUBLIC_ORIGIN = 'https://suryapunj.org';
 
 const TOKEN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 
@@ -19,11 +20,75 @@ export function generateUpdateToken(length = 24): string {
   return out;
 }
 
-/** Builds the standalone zero-login magic update link URL. */
+/**
+ * Normalizes any origin so shared profile links ALWAYS use HTTPS and resolve
+ * local dev/preview origins (`127.0.0.1`, `localhost`, `http://`) to the live
+ * `https://suryapunj.org` domain so WhatsApp and Chrome make links clickable.
+ */
+export function resolveShareableHttpsOrigin(explicitOrigin?: string): string {
+  const candidate =
+    (explicitOrigin ?? (typeof window !== 'undefined' ? window.location.origin : '')).trim();
+  if (!candidate) return CANONICAL_PUBLIC_ORIGIN;
+
+  try {
+    const parsed = new URL(candidate);
+    const host = parsed.hostname.toLowerCase();
+    const isLocalHost =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.startsWith('192.168.') ||
+      host.startsWith('10.') ||
+      parsed.protocol === 'file:';
+    if (isLocalHost) {
+      return CANONICAL_PUBLIC_ORIGIN;
+    }
+    parsed.protocol = 'https:';
+    return parsed.origin.replace(/\/+$/, '');
+  } catch {
+    const upgraded = candidate.replace(/^http:\/\//i, 'https://').replace(/\/+$/, '');
+    return /^https:\/\//i.test(upgraded) ? upgraded : CANONICAL_PUBLIC_ORIGIN;
+  }
+}
+
+/** Builds the standalone zero-login clickable HTTPS magic update link URL. */
 export function buildProfileUpdateShareUrl(token: string, origin?: string): string {
-  const cleanOrigin =
-    (origin ?? (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
-  return `${cleanOrigin}/profile-update/${encodeURIComponent(token)}`;
+  const cleanOrigin = resolveShareableHttpsOrigin(origin);
+  return `${cleanOrigin}/profile-update/${encodeURIComponent(token.trim())}`;
+}
+
+/**
+ * Copies text reliably across desktop, mobile WebViews, HTTPS and HTTP dev origins
+ * by invoking `document.execCommand('copy')` synchronously during user activation
+ * plus `navigator.clipboard.writeText` when permitted.
+ */
+export function copyTextToClipboard(text: string): boolean {
+  let copied = false;
+  if (typeof document !== 'undefined') {
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.top = '-9999px';
+      textarea.style.left = '-9999px';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      textarea.setSelectionRange(0, text.length);
+      copied = document.execCommand('copy');
+      document.body.removeChild(textarea);
+    } catch {
+      copied = false;
+    }
+  }
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    void navigator.clipboard.writeText(text).catch(() => undefined);
+    copied = true;
+  }
+  return copied;
 }
 
 /** Builds a WhatsApp share message with instructions and 2-open warning. */

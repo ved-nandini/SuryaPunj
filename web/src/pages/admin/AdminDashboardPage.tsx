@@ -23,7 +23,11 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { OTHER_SEGMENTS } from '../../data/organizations';
 import { computeBiodataCompleteness } from '../../lib/biodataCompleteness';
-import { buildProfileUpdateShareUrl } from '../../lib/profileUpdateLinks';
+import {
+  buildProfileUpdateShareUrl,
+  copyTextToClipboard,
+  generateUpdateToken,
+} from '../../lib/profileUpdateLinks';
 import {
   createKarmaFeedPost,
   createProfileUpdateLink,
@@ -593,20 +597,21 @@ export function AdminDashboardPage() {
                             <button
                               type="button"
                               onClick={async () => {
-                                const link = await createProfileUpdateLink(sub, {
-                                  uid: user.uid,
-                                  displayName: user.displayName,
-                                });
-                                const shareUrl = buildProfileUpdateShareUrl(link.token);
-                                try {
-                                  await navigator.clipboard?.writeText(shareUrl);
-                                } catch {
-                                  // clipboard optional
-                                }
+                                const token = generateUpdateToken(24);
+                                const shareUrl = buildProfileUpdateShareUrl(token);
+                                copyTextToClipboard(shareUrl);
                                 setBannerMsg(
                                   lang === 'hi'
                                     ? `${sub.matrimonial?.candidateName} की नई 2-ओपन अपडेट लिंक कॉपी हुई: ${shareUrl}`
                                     : `Fresh 2-open link copied: ${shareUrl}`
+                                );
+                                await createProfileUpdateLink(
+                                  sub,
+                                  {
+                                    uid: user.uid,
+                                    displayName: user.displayName,
+                                  },
+                                  token
                                 );
                               }}
                               className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-3.5 py-2 text-xs font-extrabold text-[#0b2c5d] hover:bg-amber-100"

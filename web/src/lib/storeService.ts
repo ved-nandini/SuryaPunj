@@ -2151,12 +2151,13 @@ function sanitizeMatrimonialForRuleValidation(mat: MatrimonialDetails): Matrimon
 
 export async function createProfileUpdateLink(
   submission: KarmaSubmission,
-  createdBy: { uid: string; displayName: string }
+  createdBy: { uid: string; displayName: string },
+  preGeneratedToken?: string
 ): Promise<KarmaProfileUpdateLink> {
   if (!submission.matrimonial) {
     throw new Error('Only matrimonial profiles support update links.');
   }
-  const token = generateUpdateToken(24);
+  const token = (preGeneratedToken || '').trim() || generateUpdateToken(24);
   const createdAt = new Date().toISOString();
   const snapshot = sanitizeMatrimonialForRuleValidation(submission.matrimonial);
   const linkRecord: KarmaProfileUpdateLink = {

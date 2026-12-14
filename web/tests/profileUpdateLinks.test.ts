@@ -28,6 +28,19 @@ describe('profileUpdateLinks — unique token, 2-open expiry, 3-photo primary sw
     const url = buildProfileUpdateShareUrl('TestTok1234567890123456', 'https://surya-punj.web.app');
     assert.equal(url, 'https://surya-punj.web.app/profile-update/TestTok1234567890123456');
 
+    assert.equal(
+      buildProfileUpdateShareUrl('TestTok1234567890123456', 'http://127.0.0.1:4177'),
+      'https://suryapunj.org/profile-update/TestTok1234567890123456'
+    );
+    assert.equal(
+      buildProfileUpdateShareUrl('TestTok1234567890123456', 'http://localhost:5173'),
+      'https://suryapunj.org/profile-update/TestTok1234567890123456'
+    );
+    assert.equal(
+      buildProfileUpdateShareUrl('TestTok1234567890123456', 'http://suryapunj.org'),
+      'https://suryapunj.org/profile-update/TestTok1234567890123456'
+    );
+
     const msg = buildProfileUpdateWhatsAppMessage('राहुल सिंह', 'JSP-MAT-101', url, 'hi');
     assert.ok(msg.includes('राहुल सिंह'));
     assert.ok(msg.includes('2 बार'));
