@@ -106,7 +106,7 @@ export function MasterSpreadsheetImportBox({
       setParsedPreview([]);
       setMessage(
         lang === 'hi'
-          ? `${imported.length} वर/वधू प्रोफ़ाइल बिना फ़ोटो (Blank Photo Ready) के निर्देशिका में जुड़ गईं।`
+          ? `${imported.length} युवक/युवती प्रोफ़ाइल बिना फ़ोटो (Blank Photo Ready) के निर्देशिका में जुड़ गईं।`
           : `Imported ${imported.length} directory entries with blank photo placeholders.`
       );
       await onImported();
@@ -125,7 +125,7 @@ export function MasterSpreadsheetImportBox({
           <div>
             <h4 className="text-xs font-black text-[#0b2c5d] sm:text-sm">
               {lang === 'hi'
-                ? 'Excel / CSV वर-वधू बल्क इम्पोर्ट (Blank Photo Ready)'
+                ? 'Excel / CSV युवक-युवती बल्क इम्पोर्ट (Blank Photo Ready)'
                 : 'Excel / CSV Matrimonial Bulk Importer'}
             </h4>
             <p className="text-[11px] text-slate-600">
@@ -201,8 +201,8 @@ export function MasterSpreadsheetImportBox({
                 }}
                 className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold"
               >
-                <option value="groom">{lang === 'hi' ? 'वर (Groom)' : 'Groom'}</option>
-                <option value="bride">{lang === 'hi' ? 'वधू (Bride)' : 'Bride'}</option>
+                <option value="groom">{lang === 'hi' ? 'युवक (Yuvak)' : 'Male (Yuvak)'}</option>
+                <option value="bride">{lang === 'hi' ? 'युवती (Yuvati)' : 'Female (Yuvati)'}</option>
               </select>
             </div>
           </div>
@@ -213,7 +213,7 @@ export function MasterSpreadsheetImportBox({
             onChange={(e) => handleParse(e.target.value)}
             placeholder={
               lang === 'hi'
-                ? 'यहाँ Excel से कॉलम कॉपी-पेस्ट करें (क्रमांक, वर/वधू, नाम, पिता, माता, जन्मतिथि, कद, रंग, शिक्षा, गोत्र, मामा गोत्र, व्यवसाय, मासिक आय, घर का पता, अभिभावक नं.)'
+                ? 'यहाँ Excel से कॉलम कॉपी-पेस्ट करें (क्रमांक, युवक/युवती, नाम, पिता, माता, जन्मतिथि, कद, रंग, शिक्षा, गोत्र, मामा गोत्र, व्यवसाय, मासिक आय, घर का पता, अभिभावक नं.)'
                 : 'Paste tab/comma-separated rows here with header or positional columns...'
             }
             className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs outline-none focus:border-amber-600"

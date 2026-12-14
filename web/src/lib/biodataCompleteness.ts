@@ -261,6 +261,29 @@ export function extractAdminSheetSerial(submission: {
   return '';
 }
 
+const LEGACY_SHEET_SERIAL_LINE_RE =
+  /^\s*(?:शीट\s*क्रमांक\s*(?:\(?\s*S\.?\s*NO\.?\s*\)?|एस\.?\s*नंबर)?|Sheet\s*(?:Serial|S\.?\s*NO\.?|#))\s*[:\-–]?\s*[A-Za-z0-9/.\-]*\s*$/i;
+
+/**
+ * Strips legacy auto-generated sheet serial notes (e.g. "शीट क्रमांक (S.NO): 92")
+ * from matrimonial.about ("परिवार व अतिरिक्त जानकारी") while preserving genuine family notes.
+ */
+export function stripLegacySheetSerialAbout(about?: string | null): string | undefined {
+  if (!about) return undefined;
+  const cleanedLines = about
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .split(/\s*\|\s*/)
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0 && !LEGACY_SHEET_SERIAL_LINE_RE.test(part))
+        .join(' | ')
+    )
+    .filter((line) => line.length > 0);
+  if (cleanedLines.length === 0) return undefined;
+  return cleanedLines.join('\n').trim() || undefined;
+}
+
 export function getDeletedSeedIds(): Set<string> {
   try {
     const raw = localStorage.getItem(DELETED_SEED_IDS_KEY);

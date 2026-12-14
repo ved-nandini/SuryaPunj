@@ -3081,7 +3081,6 @@ export const SAMMELAN_DIRECTORY_2026: KarmaSubmission[] = SORTED_ROWS.map((row, 
     monthlyIncome: cleanValue(row.monthlyIncome),
     cityState: cleanValue(row.cityState),
     contactPhone: normalizeMaxTwoPhones(cleanValue(row.contactPhone)),
-    about: `शीट क्रमांक (S.NO): ${row.sheetSerial}`,
     photoUrl: row.photoFile
       ? /^(https?:|data:|blob:|\/)/i.test(row.photoFile)
         ? row.photoFile

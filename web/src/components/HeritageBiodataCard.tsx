@@ -34,6 +34,7 @@ import {
   NOT_AVAILABLE_TEXT,
   parseMarriedAdminNote,
   parseRecycledAdminNote,
+  stripLegacySheetSerialAbout,
 } from '../lib/biodataCompleteness';
 import type { KarmaSubmission, Language } from '../types/models';
 
@@ -341,7 +342,7 @@ export function HeritageBiodataCard({
                       ? 'पसंद / सेव करें'
                       : 'Like / Save Profile'
                 }
-                className={`inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[10px] font-extrabold transition ${
+                className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2 text-[10px] font-extrabold transition ${
                   isLiked
                     ? 'border-rose-500 bg-rose-600 text-white shadow-xs'
                     : 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50'
@@ -359,7 +360,7 @@ export function HeritageBiodataCard({
                   e.stopPropagation();
                   onToggleMarried(submission, !isMarriedCard);
                 }}
-                className={`inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[10px] font-extrabold transition ${
+                className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2 text-[10px] font-extrabold transition ${
                   isMarriedCard
                     ? 'border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800'
                     : 'border-rose-300 bg-rose-50 text-rose-900 hover:bg-rose-600 hover:text-white'
@@ -410,7 +411,7 @@ export function HeritageBiodataCard({
                     ? 'हर बार नई 2-ओपन अपडेट लिंक कॉपी करें'
                     : 'Generate & copy fresh 2-open update link'
                 }
-                className={`inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[10px] font-extrabold shadow-2xs transition disabled:opacity-50 ${
+                className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2 text-[10px] font-extrabold shadow-2xs transition disabled:opacity-50 ${
                   linkCopiedToast
                     ? 'border-emerald-600 bg-emerald-600 text-white'
                     : 'border-amber-400 bg-white text-[#0b2c5d] hover:bg-amber-100'
@@ -572,11 +573,14 @@ export function HeritageBiodataCard({
             </div>
           </dl>
 
-          {m.about && (!/^शीट क्रमांक/i.test(m.about.trim()) || canMasterEdit) && (
-            <p className={`rounded-xl border bg-white/80 px-3 py-2 text-xs leading-relaxed text-slate-700 ${palette.sectionBorder}`}>
-              {m.about}
-            </p>
-          )}
+          {(() => {
+            const cleanAbout = stripLegacySheetSerialAbout(m.about);
+            return cleanAbout ? (
+              <p className={`rounded-xl border bg-white/80 px-3 py-2 text-xs leading-relaxed text-slate-700 ${palette.sectionBorder}`}>
+                {cleanAbout}
+              </p>
+            ) : null;
+          })()}
         </div>
       </div>
 
@@ -625,9 +629,9 @@ export function HeritageBiodataCard({
         </div>
       )}
 
-      {/* Card Footer Actions (Single-Line Row) */}
+      {/* Card Footer Actions (Single-Line Row Fitting Cleanly on Mobile) */}
       {(onPreview || canMasterEdit || (canDelete && onDeleteByMaster)) && (
-        <div className={`mt-auto px-3 py-2.5 ${palette.footerBar}`}>
+        <div className={`mt-auto px-2 py-2.5 sm:px-3 ${palette.footerBar}`}>
           {canMasterEdit && isRecycledCard && recycleMeta.deletedAtIso && (
             <div className="mb-1.5 flex w-full items-center justify-between gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-900">
               <span>
@@ -647,21 +651,21 @@ export function HeritageBiodataCard({
 
           <div
             data-testid="card-footer-single-row"
-            className="flex flex-nowrap items-center justify-between gap-1.5 overflow-x-auto"
+            className="flex flex-nowrap items-center justify-between gap-1 sm:gap-1.5"
           >
             {onPreview && (
               <button
                 type="button"
                 onClick={() => onPreview(submission)}
-                className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[#0b2c5d]/25 bg-white px-2.5 text-[11px] font-extrabold text-[#0b2c5d] shadow-xs transition hover:bg-slate-50"
+                className="inline-flex min-h-10 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-xl border border-[#0b2c5d]/25 bg-white px-2 text-[10px] font-extrabold text-[#0b2c5d] shadow-xs transition hover:bg-slate-50 sm:min-h-9 sm:gap-1 sm:px-2.5 sm:text-[11px]"
               >
-                <Eye className="h-3.5 w-3.5 shrink-0" />
+                <Eye className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
                 <span>{lang === 'hi' ? 'पूरा कार्ड देखें' : 'View Card'}</span>
               </button>
             )}
 
             {(canMasterEdit || (canDelete && onDeleteByMaster)) && (
-              <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
+              <div className="flex shrink-0 flex-nowrap items-center gap-1 sm:gap-1.5">
                 {canMasterEdit && isRecycledCard && onRestoreFromRecycleBin && (
                   <button
                     type="button"
@@ -669,9 +673,9 @@ export function HeritageBiodataCard({
                       e.stopPropagation();
                       onRestoreFromRecycleBin(submission);
                     }}
-                    className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-700 px-2.5 text-[11px] font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
+                    className="inline-flex min-h-10 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-xl bg-emerald-700 px-2 text-[10px] font-extrabold text-white shadow-xs transition hover:bg-emerald-800 sm:min-h-9 sm:gap-1 sm:px-2.5 sm:text-[11px]"
                   >
-                    <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                    <RotateCcw className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
                     <span>{lang === 'hi' ? 'बहाल करें' : 'Restore'}</span>
                   </button>
                 )}
@@ -684,9 +688,9 @@ export function HeritageBiodataCard({
                       e.stopPropagation();
                       onApproveByAdmin(submission);
                     }}
-                    className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-700 px-2.5 text-[11px] font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
+                    className="inline-flex min-h-10 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-xl bg-emerald-700 px-2 text-[10px] font-extrabold text-white shadow-xs transition hover:bg-emerald-800 sm:min-h-9 sm:gap-1 sm:px-2.5 sm:text-[11px]"
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <CheckCircle2 className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
                     <span>{lang === 'hi' ? 'अप्रूव करें' : 'Approve'}</span>
                   </button>
                 )}
@@ -698,9 +702,9 @@ export function HeritageBiodataCard({
                       e.stopPropagation();
                       onHoldByAdmin(submission);
                     }}
-                    className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-amber-400 bg-white px-2.5 text-[11px] font-bold text-amber-900 shadow-xs transition hover:bg-amber-50"
+                    className="inline-flex min-h-10 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-xl border border-amber-400 bg-white px-2 text-[10px] font-bold text-amber-900 shadow-xs transition hover:bg-amber-50 sm:min-h-9 sm:gap-1 sm:px-2.5 sm:text-[11px]"
                   >
-                    <Clock className="h-3.5 w-3.5 shrink-0" />
+                    <Clock className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
                     <span>{lang === 'hi' ? 'पेंडिंग रखें' : 'Pending'}</span>
                   </button>
                 )}
@@ -713,9 +717,9 @@ export function HeritageBiodataCard({
                       e.stopPropagation();
                       onEditByMaster(submission);
                     }}
-                    className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[#0b2c5d] px-2.5 text-[11px] font-extrabold text-white shadow-xs transition hover:bg-[#133c7a]"
+                    className="inline-flex min-h-10 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-xl bg-[#0b2c5d] px-2 text-[10px] font-extrabold text-white shadow-xs transition hover:bg-[#133c7a] sm:min-h-9 sm:gap-1 sm:px-2.5 sm:text-[11px]"
                   >
-                    <Camera className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    <Camera className="h-3 w-3 shrink-0 text-amber-300 sm:h-3.5 sm:w-3.5" />
                     <span>{lang === 'hi' ? 'संपादित करें' : 'Edit'}</span>
                   </button>
                 )}
@@ -729,9 +733,9 @@ export function HeritageBiodataCard({
                       e.stopPropagation();
                       onDeleteByMaster(submission);
                     }}
-                    className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-red-300 bg-red-50 px-2.5 text-[11px] font-extrabold text-red-800 shadow-xs transition hover:bg-red-600 hover:text-white"
+                    className="inline-flex min-h-10 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-xl border border-red-300 bg-red-50 px-1.5 text-[10px] font-extrabold text-red-800 shadow-xs transition hover:bg-red-600 hover:text-white sm:min-h-9 sm:gap-1 sm:px-2.5 sm:text-[11px]"
                   >
-                    <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                    <Trash2 className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
                     <span>
                       {isRecycledCard
                         ? lang === 'hi'

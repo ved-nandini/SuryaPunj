@@ -70,6 +70,7 @@ import {
   resolveShareableHttpsOrigin,
 } from '../../lib/profileUpdateLinks';
 import {
+  cleanLegacySheetAboutInFirestore,
   deleteKarmaSubmission,
   fileToUploadUrl,
   getKarmaConfig,
@@ -242,6 +243,9 @@ export function KarmaDirectoryPage() {
               setPendingUpdateLinks(pendingLinks);
               setActiveLinksMap(new Map(activeLinks.map((item) => [item.submissionId, item])));
               void syncDuplicateIndexForSubmissions(dir);
+              if (realIsMasterAdmin) {
+                void cleanLegacySheetAboutInFirestore();
+              }
             }
           }
         }
@@ -256,7 +260,7 @@ export function KarmaDirectoryPage() {
     return () => {
       active = false;
     };
-  }, [currentUid, paidFlag, canManageDirectory]);
+  }, [currentUid, paidFlag, canManageDirectory, realIsMasterAdmin]);
 
   useEffect(() => {
     const dialog = detailDialogRef.current;
@@ -702,7 +706,7 @@ export function KarmaDirectoryPage() {
               : 'bg-white text-slate-700'
           }`}
         >
-          {lang === 'hi' ? 'वर-वधू' : 'Vivah'}
+          {lang === 'hi' ? 'युवक-युवती' : 'Yuvak-Yuvati'}
         </span>
       </button>
 
@@ -963,7 +967,7 @@ export function KarmaDirectoryPage() {
             <button
               type="button"
               onClick={handleCopyRegisterLink}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-amber-300/60 bg-white/15 px-3 py-1.5 text-xs font-extrabold text-amber-100 transition hover:bg-white/25"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-300/60 bg-white/15 px-3.5 py-2 text-xs font-extrabold text-amber-100 transition hover:bg-white/25"
             >
               {copiedRegisterLink ? (
                 <Check className="h-3.5 w-3.5 text-emerald-300" />
@@ -997,7 +1001,7 @@ export function KarmaDirectoryPage() {
                   data-testid="generated-update-link-anchor"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="max-w-full truncate font-bold text-emerald-800 underline"
+                  className="block max-w-full break-all font-bold text-emerald-800 underline"
                 >
                   {lastShareUrl}
                 </a>
@@ -1062,7 +1066,7 @@ export function KarmaDirectoryPage() {
                 setSortMode('shuffled');
               }}
               title={lang === 'hi' ? 'कार्ड्स का क्रम बदलें (शफल)' : 'Reshuffle cards'}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-amber-400 hover:bg-amber-50"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-amber-400 hover:bg-amber-50"
             >
               <Shuffle className="h-3.5 w-3.5 text-amber-700" />
               <span className="hidden sm:inline">{lang === 'hi' ? 'शफल' : 'Shuffle'}</span>
@@ -1085,7 +1089,7 @@ export function KarmaDirectoryPage() {
                       setStateFilter(e.target.value);
                       setDistrictFilter('all');
                     }}
-                    className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-amber-600"
+                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 outline-none focus:border-amber-600"
                   >
                     <option value="all">{lang === 'hi' ? 'सभी राज्य (All States)' : 'All States'}</option>
                     {locationOptions.states.map(([sName, sCount]) => (
@@ -1106,7 +1110,7 @@ export function KarmaDirectoryPage() {
                     disabled={stateFilter === 'all'}
                     value={districtFilter}
                     onChange={(e) => setDistrictFilter(e.target.value)}
-                    className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-amber-600 disabled:bg-slate-100 disabled:text-slate-400"
+                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 outline-none focus:border-amber-600 disabled:bg-slate-100 disabled:text-slate-400"
                   >
                     <option value="all">
                       {stateFilter === 'all'
@@ -1131,7 +1135,7 @@ export function KarmaDirectoryPage() {
                   type="button"
                   data-testid="directory-liked-only-btn"
                   onClick={() => setLikedOnly((prev) => !prev)}
-                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1 text-[11px] font-extrabold transition ${
+                  className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition ${
                     likedOnly
                       ? 'border-rose-600 bg-rose-600 text-white shadow-xs'
                       : 'border-rose-200 bg-rose-50/70 text-rose-900 hover:bg-rose-100'
@@ -1147,7 +1151,7 @@ export function KarmaDirectoryPage() {
                   type="button"
                   data-testid="directory-with-photo-btn"
                   onClick={() => setWithPhotoOnly((prev) => !prev)}
-                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1 text-[11px] font-extrabold transition ${
+                  className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition ${
                     withPhotoOnly
                       ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white shadow-xs'
                       : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-amber-50'
@@ -1162,7 +1166,7 @@ export function KarmaDirectoryPage() {
                   data-testid="directory-age-filter"
                   value={ageFilter}
                   onChange={(e) => setAgeFilter(e.target.value as AgeGroupFilter)}
-                  className="min-h-9 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-extrabold text-slate-800 outline-none focus:border-amber-600"
+                  className="min-h-10 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-800 outline-none focus:border-amber-600"
                 >
                   <option value="all">{lang === 'hi' ? 'आयु: सभी' : 'Age: All'}</option>
                   <option value="18_24">{lang === 'hi' ? 'आयु: 18–24 वर्ष' : 'Age: 18–24 yrs'}</option>
@@ -1188,7 +1192,7 @@ export function KarmaDirectoryPage() {
                 type="button"
                 data-testid={`search-mode-tab-${mVal}`}
                 onClick={() => setSearchMode(mVal)}
-                className={`h-7 rounded-lg border px-2.5 text-[11px] font-extrabold transition ${
+                className={`min-h-9 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition sm:min-h-8 ${
                   searchMode === mVal
                     ? 'border-[#0b2c5d] bg-[#0b2c5d] text-white shadow-2xs'
                     : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-amber-50'
@@ -1206,14 +1210,14 @@ export function KarmaDirectoryPage() {
             >
               <div>
                 <p className="mb-1.5 text-[11px] font-black uppercase tracking-wide text-[#0b2c5d]">
-                  {lang === 'hi' ? 'वर / वधू चुनें (टिक करें)' : 'Category Filter'}
+                  {lang === 'hi' ? 'युवक / युवती चुनें (टिक करें)' : 'Category Filter'}
                 </p>
                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                   {(
                     [
-                      ['all', lang === 'hi' ? 'सभी (युवक एवं युवती)' : 'All (Groom & Bride)'],
-                      ['groom', lang === 'hi' ? 'केवल युवक' : 'Groom Only'],
-                      ['bride', lang === 'hi' ? 'केवल युवती' : 'Bride Only'],
+                      ['all', lang === 'hi' ? 'सभी (युवक एवं युवती)' : 'All (Yuvak & Yuvati)'],
+                      ['groom', lang === 'hi' ? 'केवल युवक' : 'Yuvak Only'],
+                      ['bride', lang === 'hi' ? 'केवल युवती' : 'Yuvati Only'],
                     ] as const
                   ).map(([val, label]) => {
                     const checked = genderFilter === val;
@@ -1284,7 +1288,7 @@ export function KarmaDirectoryPage() {
           {canManageDirectory && (
             <div
               data-testid="admin-status-filter-row"
-              className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5"
+              className="flex flex-wrap items-center gap-1.5 pb-0.5"
             >
               {(
                 [
@@ -1304,7 +1308,7 @@ export function KarmaDirectoryPage() {
                   key={val}
                   type="button"
                   onClick={() => setStatusFilter(val)}
-                  className={`h-8 shrink-0 whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-extrabold transition ${
+                  className={`min-h-9 shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition sm:h-8 ${
                     statusFilter === val
                       ? 'border-amber-700 bg-amber-600 text-white'
                       : 'border-amber-200 bg-amber-50/70 text-amber-950 hover:bg-amber-100'
@@ -1321,7 +1325,7 @@ export function KarmaDirectoryPage() {
                   setHasCustomSort(true);
                   setSortMode(effectiveSortMode === 'newest_first' ? 'shuffled' : 'newest_first');
                 }}
-                className={`ml-auto inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-2.5 text-[11px] font-extrabold transition ${
+                className={`inline-flex min-h-9 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition sm:ml-auto sm:h-8 ${
                   effectiveSortMode === 'newest_first'
                     ? 'border-emerald-700 bg-emerald-700 text-white'
                     : 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
@@ -1338,7 +1342,7 @@ export function KarmaDirectoryPage() {
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="grid flex-1 grid-cols-3 gap-2">
+            <div className="grid w-full grid-cols-3 gap-2 sm:w-auto sm:flex-1">
               {(
                 [
                   ['all', t.directory.filterAll],
@@ -1705,7 +1709,7 @@ export function KarmaDirectoryPage() {
                       type="button"
                       disabled={downloadingCardJpeg}
                       onClick={() => void handleDownload4x5Jpeg()}
-                      className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-800 disabled:opacity-50"
                     >
                       <Download className="h-3.5 w-3.5" />
                       <span>
@@ -1731,7 +1735,7 @@ export function KarmaDirectoryPage() {
                     type="button"
                     onClick={() => setSelectedProfile(null)}
                     aria-label={lang === 'hi' ? 'बंद करें' : 'Close'}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200"
                   >
                     <X className="h-4 w-4" />
                   </button>

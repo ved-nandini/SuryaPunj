@@ -516,7 +516,7 @@ export function AdminDashboardPage() {
                           <div className="mt-2 space-y-1 text-xs text-slate-700">
                             <div className="flex flex-wrap items-center gap-2">
                               <p className="text-sm font-extrabold text-slate-900">
-                                {sub.matrimonial.candidateName} ({sub.matrimonial.gender === 'groom' ? 'वर' : 'वधू'})
+                                {sub.matrimonial.candidateName} ({sub.matrimonial.gender === 'groom' ? 'युवक' : 'युवती'})
                               </p>
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${

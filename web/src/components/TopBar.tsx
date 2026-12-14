@@ -92,8 +92,9 @@ export function TopBar({ title, showBack = false, backTo = '/' }: TopBarProps) {
           {(isKarmaAdmin || isMasterAdmin) && (
             <button
               type="button"
+              aria-label={isMasterAdmin ? 'Master Admin Panel' : 'Admin Panel'}
               onClick={() => navigate('/admin')}
-              className="flex min-h-11 items-center gap-1 rounded-full bg-red-800 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-red-900"
+              className="flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full bg-red-800 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-red-900"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{isMasterAdmin ? 'Master' : 'Admin'}</span>
@@ -115,7 +116,7 @@ export function TopBar({ title, showBack = false, backTo = '/' }: TopBarProps) {
               type="button"
               onClick={() => navigate('/karma/profile')}
               data-testid="desktop-profile-link"
-              className="flex min-h-11 items-center gap-1.5 rounded-full border border-amber-200 bg-white py-1 pl-1.5 pr-3 shadow-sm transition hover:border-amber-400"
+              className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-amber-200 bg-white py-1 px-2 sm:pl-1.5 sm:pr-3 shadow-sm transition hover:border-amber-400"
             >
               {user.photoURL ? (
                 <img

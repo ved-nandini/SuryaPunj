@@ -518,11 +518,11 @@ export function KarmaFeedPage() {
       titleHi: 'विवाह परिचय सम्मेलन एवं निर्देशिका',
       titleEn: 'Matrimonial Introduction & Directory',
       descHi: isKarmaAdmin
-        ? `${approvedDirectory.length} लाइव बायोडाटा (वर: ${groomCount}, वधू: ${brideCount}) एवं ${pendingDirectoryCount} समीक्षा लंबित।`
-        : `कुल ${approvedDirectory.length} सत्यापित बायोडाटा (वर: ${groomCount}, वधू: ${brideCount}) — क्रीम हेरिटेज निर्देशिका में उपलब्ध।`,
+        ? `${approvedDirectory.length} लाइव बायोडाटा (युवक: ${groomCount}, युवती: ${brideCount}) एवं ${pendingDirectoryCount} समीक्षा लंबित।`
+        : `कुल ${approvedDirectory.length} सत्यापित बायोडाटा (युवक: ${groomCount}, युवती: ${brideCount}) — क्रीम हेरिटेज निर्देशिका में उपलब्ध।`,
       descEn: isKarmaAdmin
-        ? `${approvedDirectory.length} live biodata (Grooms: ${groomCount}, Brides: ${brideCount}) + ${pendingDirectoryCount} pending verification.`
-        : `${approvedDirectory.length} verified biodata profiles (Grooms: ${groomCount}, Brides: ${brideCount}) in our Cream Heritage Directory.`,
+        ? `${approvedDirectory.length} live biodata (Yuvak: ${groomCount}, Yuvati: ${brideCount}) + ${pendingDirectoryCount} pending verification.`
+        : `${approvedDirectory.length} verified biodata profiles (Yuvak: ${groomCount}, Yuvati: ${brideCount}) in our Cream Heritage Directory.`,
       ctaHi: 'निर्देशिका खोलें →',
       ctaEn: 'Open Directory →',
       icon: HeartHandshake,

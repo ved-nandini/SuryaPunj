@@ -68,7 +68,7 @@ export const translations = {
       submitSuccessDesc: 'आपका पंजीयन क्रमांक सुरक्षित है। एडमिन अप्रूवल के बाद आपकी प्रोफाइल/सूची अपडेट होगी।',
       submitBtn: 'आवेदन जमा करें',
       relationLabels: {
-        self: 'स्वयं (वर/वधू)',
+        self: 'स्वयं (युवक/युवती)',
         father: 'पिता के रूप में',
         mother: 'माता के रूप में',
         relative: 'रिश्तेदार / अभिभावक',
@@ -226,8 +226,8 @@ export const translations = {
       unlockedBadge: 'Directory Unlocked (Verified)',
       searchPlaceholder: 'Search by name, father name, city, education, gotra or mama gotra...',
       filterAll: 'All',
-      filterGroom: 'Groom (Male)',
-      filterBride: 'Bride (Female)',
+      filterGroom: 'Male (Yuvak)',
+      filterBride: 'Female (Yuvati)',
       empty: 'No approved profiles match your filters.',
     },
     profile: {

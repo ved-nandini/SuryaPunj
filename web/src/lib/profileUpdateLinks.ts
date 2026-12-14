@@ -189,7 +189,7 @@ const COMPARABLE_FIELDS: {
   labelHi: string;
   labelEn: string;
 }[] = [
-  { key: 'gender', labelHi: 'श्रेणी (वर/वधू)', labelEn: 'Category' },
+  { key: 'gender', labelHi: 'श्रेणी (युवक/युवती)', labelEn: 'Category' },
   { key: 'candidateName', labelHi: 'नाम', labelEn: 'Name' },
   { key: 'dobOrAge', labelHi: 'जन्मतिथि / समय', labelEn: 'DOB / Time' },
   { key: 'height', labelHi: 'कद', labelEn: 'Height' },

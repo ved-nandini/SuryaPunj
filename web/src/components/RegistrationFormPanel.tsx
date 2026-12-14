@@ -154,8 +154,8 @@ export function RegistrationFormPanel({
     {
       id: 'matrimonial',
       label: t.forms.categories.matrimonial,
-      subtitleHi: 'वर-वधू परिचय व फ़ोटो (अनिवार्य)',
-      subtitleEn: 'Groom/Bride biodata + photo',
+      subtitleHi: 'युवक-युवती परिचय व फ़ोटो (अनिवार्य)',
+      subtitleEn: 'Yuvak/Yuvati biodata + photo',
       icon: HeartHandshake,
     },
     {
@@ -595,7 +595,7 @@ export function RegistrationFormPanel({
                     : 'border-slate-200 bg-white text-slate-700'
                 }`}
               >
-                {lang === 'hi' ? 'युवक (वर) — कुंवर' : 'Groom (Male)'}
+                {lang === 'hi' ? 'युवक — कुंवर' : 'Male (Yuvak)'}
               </button>
               <button
                 type="button"
@@ -606,7 +606,7 @@ export function RegistrationFormPanel({
                     : 'border-slate-200 bg-white text-slate-700'
                 }`}
               >
-                {lang === 'hi' ? 'युवती (वधू) — कुमारी' : 'Bride (Female)'}
+                {lang === 'hi' ? 'युवती — कुमारी' : 'Female (Yuvati)'}
               </button>
             </div>
 

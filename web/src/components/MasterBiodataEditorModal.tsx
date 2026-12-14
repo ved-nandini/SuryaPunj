@@ -23,6 +23,7 @@ import {
   isFieldMissingValue,
   NOT_AVAILABLE_TEXT,
   parseMarriedAdminNote,
+  stripLegacySheetSerialAbout,
 } from '../lib/biodataCompleteness';
 import { extractProfileStateDistrict } from '../lib/locationMatcher';
 import {
@@ -196,7 +197,10 @@ function MasterBiodataEditorForm({
   onDelete?: (submission: KarmaSubmission) => void;
 }) {
   const { user } = useAuth();
-  const [form, setForm] = useState<MatrimonialDetails>(() => ({ ...initialDetails }));
+  const [form, setForm] = useState<MatrimonialDetails>(() => ({
+    ...initialDetails,
+    about: stripLegacySheetSerialAbout(initialDetails.about) || '',
+  }));
   const initialMarriedMeta = parseMarriedAdminNote(submission.adminNote);
   const [isMarriedMarked, setIsMarriedMarked] = useState<boolean>(
     submission.status === 'rejected' && initialMarriedMeta.isMarried
@@ -591,7 +595,7 @@ function MasterBiodataEditorForm({
             )}
           </div>
 
-          <div className="flex-1 space-y-2 text-center sm:text-left">
+          <div className="min-w-0 w-full flex-1 space-y-2 text-center sm:text-left">
             <p className="text-xs font-extrabold text-slate-900">
               {lang === 'hi' ? 'प्रोफ़ाइल फ़ोटो (4:5 पोर्ट्रेट)' : 'Portrait Photo (4:5)'}
             </p>
@@ -701,7 +705,7 @@ function MasterBiodataEditorForm({
                   href={activeShareUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="block truncate font-bold text-[#0b2c5d] underline"
+                  className="block max-w-full break-all font-bold text-[#0b2c5d] underline"
                 >
                   {activeShareUrl}
                 </a>
@@ -790,16 +794,17 @@ function MasterBiodataEditorForm({
                           setPreviewUrl(gUrl);
                           setOriginalPhotoUrl(gUrl);
                         }}
-                        className="flex-1 rounded bg-amber-50 px-1 py-0.5 text-[10px] font-bold text-[#0b2c5d] hover:bg-amber-100"
+                        className="min-h-10 flex-1 rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-bold text-[#0b2c5d] hover:bg-amber-100"
                       >
                         {lang === 'hi' ? 'प्राइमरी चुनें' : 'Set Main'}
                       </button>
                       <button
                         type="button"
+                        aria-label={lang === 'hi' ? 'गैलरी फ़ोटो हटाएं' : 'Remove gallery photo'}
                         onClick={() => {
                           setGalleryUrls((prev) => prev.filter((_, i) => i !== idx));
                         }}
-                        className="rounded px-1.5 py-0.5 text-[10px] font-bold text-red-700 hover:bg-red-50"
+                        className="inline-flex min-h-10 min-w-9 items-center justify-center rounded-lg px-1.5 text-sm font-bold text-red-700 hover:bg-red-50"
                       >
                         ×
                       </button>
@@ -811,11 +816,11 @@ function MasterBiodataEditorForm({
           )}
         </div>
 
-        {/* Category (Var/Vadhu), Serial No & Approval Status */}
+        {/* Category (Yuvak/Yuvati), Serial No & Approval Status */}
         <div className="grid gap-4 rounded-2xl border border-amber-200 bg-amber-50/30 p-4 sm:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-xs font-extrabold text-slate-700">
-              {lang === 'hi' ? 'वर / वधू श्रेणी *' : 'Category (Groom / Bride) *'}
+              {lang === 'hi' ? 'युवक / युवती श्रेणी *' : 'Category (Yuvak / Yuvati) *'}
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -827,7 +832,7 @@ function MasterBiodataEditorForm({
                     : 'border-slate-300 bg-white text-slate-700 hover:bg-sky-50'
                 }`}
               >
-                {lang === 'hi' ? 'वर (युवक)' : 'Groom'}
+                {lang === 'hi' ? 'युवक' : 'Male (Yuvak)'}
               </button>
               <button
                 type="button"
@@ -838,7 +843,7 @@ function MasterBiodataEditorForm({
                     : 'border-slate-300 bg-white text-slate-700 hover:bg-rose-50'
                 }`}
               >
-                {lang === 'hi' ? 'वधू (युवती)' : 'Bride'}
+                {lang === 'hi' ? 'युवती' : 'Female (Yuvati)'}
               </button>
             </div>
           </div>
@@ -1064,64 +1069,66 @@ function MasterBiodataEditorForm({
           </div>
         )}
 
-        {/* Simple Single-Row Footer Actions */}
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/95 px-5 py-3.5">
-          <div>
-            {canDelete && onDelete && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onDelete(submission);
-                }}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-red-300 bg-white px-3.5 text-xs font-extrabold text-red-700 transition hover:bg-red-600 hover:text-white"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>{lang === 'hi' ? 'प्रोफ़ाइल डिलीट करें' : 'Delete Profile'}</span>
-              </button>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center justify-end gap-2">
+        {/* Scrollable body closes BEFORE sticky modal footer */}
+      </div>
+
+      {/* Sticky Footer Actions (Always Reachable on Mobile) */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur-sm sm:px-5 pb-safe">
+        <div>
+          {canDelete && onDelete && (
             <button
               type="button"
-              onClick={onClose}
-              className="h-10 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
-            >
-              {lang === 'hi' ? 'रद्द करें' : 'Cancel'}
-            </button>
-            <button
-              type="button"
-              disabled={saving}
               onClick={() => {
-                setIsMarriedMarked(false);
-                void saveWithStatus('pending', isMarriedMarked ? '' : adminNote.trim());
+                onClose();
+                onDelete(submission);
               }}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-4 text-xs font-extrabold text-amber-950 transition hover:bg-amber-100 disabled:opacity-50"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-red-300 bg-white px-3 text-xs font-extrabold text-red-700 transition hover:bg-red-600 hover:text-white"
             >
-              <Clock className="h-3.5 w-3.5" />
-              <span>{lang === 'hi' ? 'पेंडिंग में सहेजें' : 'Save as Pending'}</span>
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{lang === 'hi' ? 'प्रोफ़ाइल डिलीट करें' : 'Delete Profile'}</span>
             </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => {
-                setIsMarriedMarked(false);
-                void saveWithStatus('approved', isMarriedMarked ? '' : adminNote.trim());
-              }}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-700 px-5 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-800 disabled:opacity-50"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>
-                {saving
-                  ? lang === 'hi'
-                    ? 'सहेजा जा रहा है...'
-                    : 'Saving...'
-                  : lang === 'hi'
-                    ? 'अप्रूव कर लाइव करें'
-                    : 'Approve & Go Live'}
-              </span>
-            </button>
-          </div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+          >
+            {lang === 'hi' ? 'रद्द करें' : 'Cancel'}
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              setIsMarriedMarked(false);
+              void saveWithStatus('pending', isMarriedMarked ? '' : adminNote.trim());
+            }}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-3.5 text-xs font-extrabold text-amber-950 transition hover:bg-amber-100 disabled:opacity-50"
+          >
+            <Clock className="h-3.5 w-3.5" />
+            <span>{lang === 'hi' ? 'पेंडिंग में सहेजें' : 'Save as Pending'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              setIsMarriedMarked(false);
+              void saveWithStatus('approved', isMarriedMarked ? '' : adminNote.trim());
+            }}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-4 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-800 disabled:opacity-50"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            <span>
+              {saving
+                ? lang === 'hi'
+                  ? 'सहेजा जा रहा है...'
+                  : 'Saving...'
+                : lang === 'hi'
+                  ? 'अप्रूव कर लाइव करें'
+                  : 'Approve & Go Live'}
+            </span>
+          </button>
         </div>
       </div>
       {(originalPhotoUrl || previewUrl) && !isFieldMissingValue(originalPhotoUrl || previewUrl) && (

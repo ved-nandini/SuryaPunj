@@ -24,6 +24,7 @@ import {
   normalizeMaxTwoPhones,
   NOT_AVAILABLE_TEXT,
   parseRecycledAdminNote,
+  stripLegacySheetSerialAbout,
 } from './biodataCompleteness';
 import {
   buildDuplicateFingerprint,
@@ -120,15 +121,55 @@ function mapFeedDoc(id: string, raw: Record<string, unknown>): KarmaFeedPost {
   };
 }
 
+function sanitizeNestedMatrimonialAbout(
+  val: unknown
+): Record<string, unknown> | undefined {
+  if (!val || typeof val !== 'object') return undefined;
+  const mat = val as Record<string, unknown>;
+  if (typeof mat.about !== 'string') return mat;
+  const cleanedAbout = stripLegacySheetSerialAbout(mat.about);
+  if (cleanedAbout === mat.about) return mat;
+  const copy = { ...mat };
+  if (cleanedAbout) {
+    copy.about = cleanedAbout;
+  } else {
+    delete copy.about;
+  }
+  return copy;
+}
+
+function normalizeSubmissionRecord(sub: KarmaSubmission): KarmaSubmission {
+  if (!sub.matrimonial || typeof sub.matrimonial.about !== 'string') return sub;
+  const cleanedAbout = stripLegacySheetSerialAbout(sub.matrimonial.about);
+  if (cleanedAbout === sub.matrimonial.about) return sub;
+  const nextMat = { ...sub.matrimonial };
+  if (cleanedAbout) {
+    nextMat.about = cleanedAbout;
+  } else {
+    delete nextMat.about;
+  }
+  return { ...sub, matrimonial: nextMat };
+}
+
 function mapWithCreatedAt<T extends { id: string; createdAt: string }>(
   id: string,
   raw: Record<string, unknown>
 ): T {
-  return {
-    ...(raw as unknown as Omit<T, 'id'>),
+  const mapped: Record<string, unknown> = {
+    ...raw,
     id,
     createdAt: toIsoString(raw.createdAt),
-  } as T;
+  };
+  if (raw.matrimonial && typeof raw.matrimonial === 'object') {
+    mapped.matrimonial = sanitizeNestedMatrimonialAbout(raw.matrimonial);
+  }
+  if (raw.candidateSnapshot && typeof raw.candidateSnapshot === 'object') {
+    mapped.candidateSnapshot = sanitizeNestedMatrimonialAbout(raw.candidateSnapshot);
+  }
+  if (raw.updatedMatrimonial && typeof raw.updatedMatrimonial === 'object') {
+    mapped.updatedMatrimonial = sanitizeNestedMatrimonialAbout(raw.updatedMatrimonial);
+  }
+  return mapped as unknown as T;
 }
 
 // Clean placeholder SVG UPI QR code until Master Admin uploads the official UPI QR
@@ -268,7 +309,7 @@ const SEED_FEED: KarmaFeedPost[] = [
     titleHi: 'विवाह परिचय निर्देशिका 2026 — बायोडाटा, मेधावी छात्र एवं समाज गौरव नियम',
     titleEn: 'Vivah Parichay Nirdeshika 2026 — Registration & Honour Guidelines',
     bodyHi:
-      '1) विवाह परिचय निर्देशिका: वर-वधू का पूरा बायोडाटा (जन्मतिथि, कद, रंग, गोत्र, मामा का गोत्र, शिक्षा, व्यवसाय, मासिक आय व अभिभावक नंबर) पंजीयन फॉर्म से जमा करें। डिजिटल निर्देशिका में फ़ोटो एडिट मास्टर एडमिन द्वारा भी अद्यतन की जाती है।\n2) मेधावी छात्र सम्मान: कक्षा 10वीं व 12वीं में 75% या उससे अधिक अंक प्राप्त विद्यार्थियों की अंकसूची अपलोड करें।\n3) समाज गौरव सम्मान: समाज सेवा, शिक्षा, प्रशासन, कृषि व उद्यम में विशिष्ट योगदान देने वालों का नामांकन करें।',
+      '1) विवाह परिचय निर्देशिका: युवक-युवती का पूरा बायोडाटा (जन्मतिथि, कद, रंग, गोत्र, मामा का गोत्र, शिक्षा, व्यवसाय, मासिक आय व अभिभावक नंबर) पंजीयन फॉर्म से जमा करें। डिजिटल निर्देशिका में फ़ोटो एडिट मास्टर एडमिन द्वारा भी अद्यतन की जाती है।\n2) मेधावी छात्र सम्मान: कक्षा 10वीं व 12वीं में 75% या उससे अधिक अंक प्राप्त विद्यार्थियों की अंकसूची अपलोड करें।\n3) समाज गौरव सम्मान: समाज सेवा, शिक्षा, प्रशासन, कृषि व उद्यम में विशिष्ट योगदान देने वालों का नामांकन करें।',
     bodyEn:
       '1) Matrimonial Directory: Submit full biodata (DOB, height, complexion, gotra, mama gotra, education, occupation, income, guardian phone). Photos can also be added/updated cleanly by Master Admin.\n2) Meritorious Student Awards: Upload 10th/12th marksheet with 75%+ marks.\n3) Samaj Gaurav Honour: Nominate achievers in social service, education, administration, agriculture, or enterprise.',
     tag: 'announcement',
@@ -1270,11 +1311,12 @@ export async function listApprovedMatrimonialDirectory(forceRefresh = false): Pr
           SEED_SUBMISSIONS.filter((s) => s.formType === 'matrimonial' && s.status === 'approved').sort(
             compareSerialNumbers
           )
-        ),
+        ).map(normalizeSubmissionRecord),
       { persistSnapshot: true, persistentTtlMs: 15 * 60_000, forceRefresh }
     );
   }
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
+    .map(normalizeSubmissionRecord)
     .filter((s) => s.formType === 'matrimonial' && s.status === 'approved')
     .sort(compareSerialNumbers);
 }
@@ -1306,11 +1348,12 @@ export async function listDirectorySubmissions(
         readLiveSnapshot<KarmaSubmission[]>(
           'directory:all',
           SEED_SUBMISSIONS.filter((s) => s.formType === 'matrimonial').sort(compareSerialNumbers)
-        ),
+        ).map(normalizeSubmissionRecord),
       { persistSnapshot: true, persistentTtlMs: 15 * 60_000, forceRefresh }
     );
   }
   return readLocal<KarmaSubmission[]>(LOCAL_KEYS.submissions, SEED_SUBMISSIONS)
+    .map(normalizeSubmissionRecord)
     .filter((s) => s.formType === 'matrimonial')
     .sort(compareSerialNumbers);
 }
@@ -1405,6 +1448,7 @@ export async function updateMatrimonialEntryByAdmin(
     occupation: matrimonial.occupation?.trim() || NOT_AVAILABLE_TEXT,
     cityState: matrimonial.cityState?.trim() || NOT_AVAILABLE_TEXT,
     contactPhone: normalizeMaxTwoPhones(matrimonial.contactPhone) || NOT_AVAILABLE_TEXT,
+    about: stripLegacySheetSerialAbout(matrimonial.about),
     photoUrl: cleanedGallery.primaryPhotoUrl || matrimonial.photoUrl || undefined,
     galleryUrls: cleanedGallery.galleryUrls.length > 0 ? cleanedGallery.galleryUrls : undefined,
   });
@@ -1751,6 +1795,51 @@ export async function syncDirectoryDatasetToFirestore(
     skippedCount: SAMMELAN_DIRECTORY_2026.length - createdCount - updatedCount,
     total: SAMMELAN_DIRECTORY_2026.length,
   };
+}
+
+let sessionSheetAboutCleanupDone = false;
+
+/**
+ * Scrubs legacy "शीट क्रमांक (S.NO): XX" lines out of stored Firestore matrimonial.about
+ * fields so every existing user's profile and magic update link renders blank unless
+ * custom family notes exist.
+ */
+export async function cleanLegacySheetAboutInFirestore(): Promise<number> {
+  if (sessionSheetAboutCleanupDone || !isFirebaseConfigured || !db) return 0;
+  sessionSheetAboutCleanupDone = true;
+  const firestore = db;
+  try {
+    const snap = await getDocs(
+      query(collection(firestore, 'karmaSubmissions'), where('formType', '==', 'matrimonial'))
+    );
+    const dirtyDocs = snap.docs.filter((d) => {
+      const mat = d.data()?.matrimonial as Record<string, unknown> | undefined;
+      if (!mat || typeof mat.about !== 'string') return false;
+      const cleaned = stripLegacySheetSerialAbout(mat.about);
+      return cleaned !== mat.about;
+    });
+    if (dirtyDocs.length === 0) return 0;
+    let updated = 0;
+    for (let i = 0; i < dirtyDocs.length; i += 40) {
+      const chunk = dirtyDocs.slice(i, i + 40);
+      const batch = writeBatch(firestore);
+      for (const d of chunk) {
+        const mat = (d.data().matrimonial as Record<string, unknown>) || {};
+        const cleaned = stripLegacySheetSerialAbout(String(mat.about || ''));
+        const nextMat = { ...mat };
+        if (cleaned) nextMat.about = cleaned;
+        else delete nextMat.about;
+        batch.update(d.ref, { matrimonial: stripUndefined(nextMat) });
+        updated++;
+      }
+      await runFirestoreWrite(() => batch.commit());
+    }
+    invalidateReadCache('submissions:');
+    invalidateReadCache('directory:');
+    return updated;
+  } catch {
+    return 0;
+  }
 }
 
 // --- QR Payments ---
@@ -2144,7 +2233,10 @@ function sanitizeMatrimonialForRuleValidation(mat: MatrimonialDetails): Matrimon
     state: mat.state?.trim() ? mat.state.trim().slice(0, 80) : undefined,
     district: mat.district?.trim() ? mat.district.trim().slice(0, 100) : undefined,
     contactPhone: (mat.contactPhone || NOT_AVAILABLE_TEXT).trim().slice(0, 60) || NOT_AVAILABLE_TEXT,
-    about: mat.about?.trim() ? mat.about.trim().slice(0, 2000) : undefined,
+    about: (() => {
+      const cleaned = stripLegacySheetSerialAbout(mat.about);
+      return cleaned ? cleaned.slice(0, 2000) : undefined;
+    })(),
     photoUrl: normalizePhotoPath(merged.primaryPhotoUrl),
     galleryUrls: galleryCleaned.length > 0 ? galleryCleaned : undefined,
   }) as unknown as MatrimonialDetails;

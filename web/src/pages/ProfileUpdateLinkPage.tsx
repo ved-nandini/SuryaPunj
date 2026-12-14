@@ -19,7 +19,7 @@ import sansthaLogo from '../assets/logos/sanstha_primary.png';
 import { INDIA_STATES_DISTRICTS } from '../data/indianLocations';
 import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
 import { useLanguage } from '../context/LanguageContext';
-import { NOT_AVAILABLE_TEXT } from '../lib/biodataCompleteness';
+import { NOT_AVAILABLE_TEXT, stripLegacySheetSerialAbout } from '../lib/biodataCompleteness';
 import { extractProfileStateDistrict } from '../lib/locationMatcher';
 import {
   PROFILE_UPDATE_MAX_OPENS,
@@ -130,7 +130,9 @@ export function ProfileUpdateLinkPage() {
     setBirthMinute(dobParsed.birthMinute);
     setBirthAmPm(dobParsed.birthAmPm);
 
-    const aboutParsed = parseBirthPlaceAndAboutForForm(cleanPrefill(snap.about));
+    const aboutParsed = parseBirthPlaceAndAboutForForm(
+      cleanPrefill(stripLegacySheetSerialAbout(snap.about))
+    );
     setBirthPlace(aboutParsed.birthPlace);
     setAbout(aboutParsed.remainingAbout);
 
@@ -387,7 +389,7 @@ export function ProfileUpdateLinkPage() {
               className="h-9 w-9 shrink-0 rounded-full border border-amber-300 bg-white object-contain p-0.5"
             />
             <div className="min-w-0">
-              <div className="truncate text-xs font-black text-amber-300 sm:text-sm">
+              <div className="text-xs font-black leading-tight text-amber-300 sm:text-sm">
                 {lang === 'hi'
                   ? 'विवाह परिचय — व्यक्तिगत फ़ोटो व जानकारी अपडेट'
                   : 'Vivah Parichay — Personal Profile Update'}
@@ -406,14 +408,15 @@ export function ProfileUpdateLinkPage() {
             <button
               type="button"
               onClick={() => setLang(lang === 'hi' ? 'en' : 'hi')}
-              className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-amber-300/60 bg-white/10 px-2.5 py-1 text-xs font-extrabold text-amber-200 hover:bg-white/20"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border border-amber-300/60 bg-white/10 px-3 py-1 text-xs font-extrabold text-amber-200 hover:bg-white/20"
             >
               <Globe className="h-3.5 w-3.5" />
               <span>{lang === 'hi' ? 'EN' : 'हिं'}</span>
             </button>
             <Link
               to="/"
-              className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-amber-500 px-3 py-1 text-xs font-black text-[#0b2c5d] shadow-xs hover:bg-amber-400"
+              aria-label={lang === 'hi' ? 'होम पेज' : 'Home Page'}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl bg-amber-500 px-3 py-1 text-xs font-black text-[#0b2c5d] shadow-xs hover:bg-amber-400"
             >
               <Home className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{lang === 'hi' ? 'होम पेज' : 'Home'}</span>
@@ -661,7 +664,7 @@ export function ProfileUpdateLinkPage() {
                               type="button"
                               data-testid={`select-primary-photo-${slot}`}
                               onClick={() => setPrimaryIdx(slot)}
-                              className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-extrabold transition ${
+                              className={`min-h-10 flex-1 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition ${
                                 isPrimary
                                   ? 'bg-amber-500 text-slate-950'
                                   : 'border border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
@@ -676,7 +679,7 @@ export function ProfileUpdateLinkPage() {
                                   : 'Set Primary'}
                             </button>
 
-                            <label className="cursor-pointer rounded-lg border border-slate-300 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100">
+                            <label className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100">
                               <span>{lang === 'hi' ? 'बदलें' : 'Replace'}</span>
                               <input
                                 type="file"
@@ -693,9 +696,9 @@ export function ProfileUpdateLinkPage() {
                               type="button"
                               aria-label={lang === 'hi' ? 'फ़ोटो हटाएं' : 'Remove photo'}
                               onClick={() => handleRemovePhotoAt(slot)}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-600 hover:text-white"
+                              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-600 hover:text-white"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="h-4 w-4" />
                             </button>
                           </div>
                         )}
@@ -748,7 +751,7 @@ export function ProfileUpdateLinkPage() {
                         : 'border-slate-200 bg-white text-slate-700'
                     }`}
                   >
-                    {lang === 'hi' ? 'युवक (वर) — कुंवर' : 'Groom (Male)'}
+                    {lang === 'hi' ? 'युवक — कुंवर' : 'Male (Yuvak)'}
                   </button>
                   <button
                     type="button"
@@ -759,7 +762,7 @@ export function ProfileUpdateLinkPage() {
                         : 'border-slate-200 bg-white text-slate-700'
                     }`}
                   >
-                    {lang === 'hi' ? 'युवती (वधू) — कुमारी' : 'Bride (Female)'}
+                    {lang === 'hi' ? 'युवती — कुमारी' : 'Female (Yuvati)'}
                   </button>
                 </div>
 
@@ -1179,20 +1182,22 @@ export function ProfileUpdateLinkPage() {
                 />
               </section>
 
-              <button
-                type="submit"
-                data-testid="submit-profile-update-btn"
-                disabled={submitting || uploadingPhoto}
-                className="min-h-12 w-full rounded-2xl bg-gradient-to-r from-[#0b2c5d] via-[#133c7a] to-[#0b2c5d] px-6 py-3.5 text-sm font-black text-white shadow-lg transition hover:brightness-110 disabled:opacity-60"
-              >
-                {submitting
-                  ? lang === 'hi'
-                    ? 'अपडेट भेजा जा रहा है...'
-                    : 'Submitting Update...'
-                  : lang === 'hi'
-                    ? 'अपनी फ़ोटो व जानकारी अपडेट सबमिट करें'
-                    : 'Submit Updated Photos & Biodata'}
-              </button>
+              <div className="sticky bottom-0 z-20 -mx-4 -mb-4 border-t border-amber-300/80 bg-[#fdf8eb]/95 px-4 py-3 backdrop-blur-sm pb-safe sm:-mx-6 sm:-mb-6 sm:px-6">
+                <button
+                  type="submit"
+                  data-testid="submit-profile-update-btn"
+                  disabled={submitting || uploadingPhoto}
+                  className="min-h-12 w-full rounded-2xl bg-gradient-to-r from-[#0b2c5d] via-[#133c7a] to-[#0b2c5d] px-6 py-3.5 text-sm font-black text-white shadow-lg transition hover:brightness-110 disabled:opacity-60"
+                >
+                  {submitting
+                    ? lang === 'hi'
+                      ? 'अपडेट भेजा जा रहा है...'
+                      : 'Submitting Update...'
+                    : lang === 'hi'
+                      ? 'अपनी फ़ोटो व जानकारी अपडेट सबमिट करें'
+                      : 'Submit Updated Photos & Biodata'}
+                </button>
+              </div>
             </form>
           )}
         </div>

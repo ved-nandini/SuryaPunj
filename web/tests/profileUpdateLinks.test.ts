@@ -14,6 +14,10 @@ import {
   parseDobAndBirthTimeForForm,
   parseHeightForForm,
 } from '../src/lib/profileUpdateLinks.ts';
+import {
+  extractAdminSheetSerial,
+  stripLegacySheetSerialAbout,
+} from '../src/lib/biodataCompleteness.ts';
 
 describe('profileUpdateLinks — unique token, 2-open expiry, 3-photo primary swap & diffs', () => {
   it('generates distinct high-entropy tokens on every send', () => {
@@ -102,5 +106,19 @@ describe('profileUpdateLinks — unique token, 2-open expiry, 3-photo primary sw
 
     assert.deepEqual(parseHeightForForm('68 इंच'), { heightValue: '68', heightUnit: 'inch' });
     assert.deepEqual(parseHeightForForm('5.8 फीट'), { heightValue: '5.8', heightUnit: 'feet' });
+  });
+
+  it('strips legacy शीट क्रमांक (S.NO) from about while preserving custom family notes and admin ref serial', () => {
+    assert.equal(stripLegacySheetSerialAbout('शीट क्रमांक (S.NO): 92'), undefined);
+    assert.equal(stripLegacySheetSerialAbout('Sheet S.NO: 191'), undefined);
+    assert.equal(
+      stripLegacySheetSerialAbout('शीट क्रमांक (S.NO): 92\nसंयुक्त परिवार, पैतृक कृषि भूमि'),
+      'संयुक्त परिवार, पैतृक कृषि भूमि'
+    );
+    assert.equal(stripLegacySheetSerialAbout('संयुक्त परिवार | शाहपुर'), 'संयुक्त परिवार | शाहपुर');
+    assert.equal(
+      extractAdminSheetSerial({ refCode: 'JSP-S092', matrimonial: { serialNo: '84' } }),
+      '92'
+    );
   });
 });
