@@ -38,7 +38,6 @@ import {
   buildMarriedAdminNote,
   buildRecycledAdminNote,
   computeBiodataCompleteness,
-  extractCallableTenDigitPhone,
   formatCandidateDisplayName,
   formatFatherDisplayName,
   isFieldMissingValue,
@@ -64,7 +63,6 @@ import {
 import { computeDirectoryDuplicates } from '../../lib/duplicateDetector';
 import {
   buildProfileUpdateShareUrl,
-  buildProfileUpdateWhatsAppMessage,
   extractInitialProfilePhotos,
 } from '../../lib/profileUpdateLinks';
 import {
@@ -330,7 +328,7 @@ export function KarmaDirectoryPage() {
     }
   };
 
-  const handleSendUpdateLink = async (sub: KarmaSubmission, mode: 'whatsapp' | 'copy') => {
+  const handleCopyUpdateLink = async (sub: KarmaSubmission) => {
     if (!user || !canManageDirectory || !sub.matrimonial) return;
     setActionNotice(null);
     try {
@@ -346,25 +344,11 @@ export function KarmaDirectoryPage() {
         // Clipboard permission optional
       }
       const name = formatCandidateDisplayName(sub.matrimonial.candidateName) || sub.refCode;
-      if (mode === 'whatsapp') {
-        const phone10 = extractCallableTenDigitPhone(sub.matrimonial.contactPhone);
-        const msg = buildProfileUpdateWhatsAppMessage(name, sub.refCode, shareUrl, lang);
-        const waUrl = phone10
-          ? `https://wa.me/91${phone10}?text=${encodeURIComponent(msg)}`
-          : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-        window.open(waUrl, '_blank', 'noopener,noreferrer');
-        setActionNotice(
-          lang === 'hi'
-            ? `${name} के लिए नई 2-ओपन अपडेट लिंक जनरेट कर WhatsApp व क्लिपबोर्ड पर तैयार की गई।`
-            : `Fresh 2-open update link generated & opened in WhatsApp for ${name}.`
-        );
-      } else {
-        setActionNotice(
-          lang === 'hi'
-            ? `${name} की नई 2-ओपन अपडेट लिंक कॉपी हो गई! (हर बार नई लिंक जनरेट होती है)`
-            : `Fresh 2-open update link copied for ${name}!`
-        );
-      }
+      setActionNotice(
+        lang === 'hi'
+          ? `${name} की नई 2-ओपन अपडेट लिंक कॉपी हो गई! अब आप इसे आसानी से कहीं भी पेस्ट कर भेज सकते हैं।`
+          : `Fresh 2-open update link copied for ${name}!`
+      );
     } catch (err) {
       setActionNotice(err instanceof Error ? err.message : 'Failed to create update link');
     }
@@ -1576,10 +1560,8 @@ export function KarmaDirectoryPage() {
                     hasPendingCandidateUpdate={pendingUpdateMap.has(item.id)}
                     onToggleLike={canDeleteDirectory ? (sub) => void handleToggleLike(sub) : undefined}
                     onToggleMarried={(sub, nextMarried) => void handleToggleMarried(sub, nextMarried)}
-                    onSendUpdateLink={
-                      canManageDirectory
-                        ? (sub, mode) => void handleSendUpdateLink(sub, mode)
-                        : undefined
+                    onCopyUpdateLink={
+                      canManageDirectory ? (sub) => void handleCopyUpdateLink(sub) : undefined
                     }
                     onPreview={setSelectedProfile}
                     onEditByMaster={(sub) => {
@@ -1738,10 +1720,8 @@ export function KarmaDirectoryPage() {
                   setSelectedProfile(null);
                   void handleToggleMarried(sub, nextMarried);
                 }}
-                onSendUpdateLink={
-                  canManageDirectory
-                    ? (sub, mode) => void handleSendUpdateLink(sub, mode)
-                    : undefined
+                onCopyUpdateLink={
+                  canManageDirectory ? (sub) => void handleCopyUpdateLink(sub) : undefined
                 }
                 onEditByMaster={(sub) => {
                   setSelectedProfile(null);

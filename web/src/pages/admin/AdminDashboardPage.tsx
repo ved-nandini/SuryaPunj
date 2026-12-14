@@ -2,8 +2,8 @@ import {
   Camera,
   CheckCircle2,
   ClipboardList,
+  Copy,
   IndianRupee,
-  Link2,
   Newspaper,
   PlaySquare,
   Settings,
@@ -22,11 +22,8 @@ import { TopBar } from '../../components/TopBar';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { OTHER_SEGMENTS } from '../../data/organizations';
-import { computeBiodataCompleteness, extractCallableTenDigitPhone } from '../../lib/biodataCompleteness';
-import {
-  buildProfileUpdateShareUrl,
-  buildProfileUpdateWhatsAppMessage,
-} from '../../lib/profileUpdateLinks';
+import { computeBiodataCompleteness } from '../../lib/biodataCompleteness';
+import { buildProfileUpdateShareUrl } from '../../lib/profileUpdateLinks';
 import {
   createKarmaFeedPost,
   createProfileUpdateLink,
@@ -606,22 +603,6 @@ export function AdminDashboardPage() {
                                 } catch {
                                   // clipboard optional
                                 }
-                                const phone10 = extractCallableTenDigitPhone(
-                                  sub.matrimonial?.contactPhone
-                                );
-                                if (phone10) {
-                                  const msg = buildProfileUpdateWhatsAppMessage(
-                                    sub.matrimonial?.candidateName || sub.refCode,
-                                    sub.refCode,
-                                    shareUrl,
-                                    lang
-                                  );
-                                  window.open(
-                                    `https://wa.me/91${phone10}?text=${encodeURIComponent(msg)}`,
-                                    '_blank',
-                                    'noopener,noreferrer'
-                                  );
-                                }
                                 setBannerMsg(
                                   lang === 'hi'
                                     ? `${sub.matrimonial?.candidateName} की नई 2-ओपन अपडेट लिंक कॉपी हुई: ${shareUrl}`
@@ -630,8 +611,8 @@ export function AdminDashboardPage() {
                               }}
                               className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-3.5 py-2 text-xs font-extrabold text-[#0b2c5d] hover:bg-amber-100"
                             >
-                              <Link2 className="h-3.5 w-3.5 text-amber-700" />
-                              <span>{lang === 'hi' ? 'अपडेट लिंक भेजें (2x)' : 'Send Update Link (2x)'}</span>
+                              <Copy className="h-3.5 w-3.5 text-amber-700" />
+                              <span>{lang === 'hi' ? 'लिंक कॉपी करें (2x)' : 'Copy Update Link (2x)'}</span>
                             </button>
                           </>
                         )}

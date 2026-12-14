@@ -12,9 +12,7 @@ import {
   HeartHandshake,
   Home,
   IndianRupee,
-  Link2,
   MapPin,
-  MessageCircle,
   Phone,
   RotateCcw,
   Ruler,
@@ -73,7 +71,7 @@ export interface HeritageBiodataCardProps {
   hasPendingCandidateUpdate?: boolean;
   onToggleLike?: (submission: KarmaSubmission) => void;
   onToggleMarried?: (submission: KarmaSubmission, nextMarried: boolean) => void;
-  onSendUpdateLink?: (submission: KarmaSubmission, mode: 'whatsapp' | 'copy') => Promise<void> | void;
+  onCopyUpdateLink?: (submission: KarmaSubmission) => Promise<void> | void;
   onPreview?: (submission: KarmaSubmission) => void;
   onEditByMaster?: (submission: KarmaSubmission) => void;
   onApproveByAdmin?: (submission: KarmaSubmission) => void;
@@ -94,7 +92,7 @@ export function HeritageBiodataCard({
   hasPendingCandidateUpdate = false,
   onToggleLike,
   onToggleMarried,
-  onSendUpdateLink,
+  onCopyUpdateLink,
   onPreview,
   onEditByMaster,
   onApproveByAdmin,
@@ -149,8 +147,6 @@ export function HeritageBiodataCard({
   const marriedMeta = parseMarriedAdminNote(submission.adminNote);
   const isRecycledCard = submission.status === 'rejected' && recycleMeta.isRecycled;
   const isMarriedCard = submission.status === 'rejected' && marriedMeta.isMarried;
-  const categoryLabel =
-    lang === 'hi' ? (isGroom ? 'युवक परिचय' : 'युवती परिचय') : isGroom ? 'Groom Profile' : 'Bride Profile';
 
   const displayCandidateName = formatCandidateDisplayName(m.candidateName) || m.candidateName;
   const displayFatherName =
@@ -268,13 +264,13 @@ export function HeritageBiodataCard({
       {/* Heritage Golden Top Accent Line */}
       <div className="h-1 w-full bg-gradient-to-r from-amber-400 via-amber-500 to-amber-400" />
       {/* Subtle Gender-Tinted Header Trim */}
-      <div className={`px-4 py-2 ${palette.topTrim}`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+      <div className={`px-3.5 py-2 ${palette.topTrim}`}>
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5">
             {canMasterEdit && (
               <span
                 data-testid="sheet-serial-badge"
-                className="inline-flex items-center gap-1 rounded-lg border border-amber-500 bg-white px-2.5 py-0.5 text-[11px] font-black text-[#0b2c5d] shadow-xs"
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-500 bg-white px-2 py-0.5 text-[11px] font-black text-[#0b2c5d] shadow-xs"
               >
                 {adminSheetSerial
                   ? lang === 'hi'
@@ -285,17 +281,10 @@ export function HeritageBiodataCard({
                     : `No. ${serialBadge}`}
               </span>
             )}
-            <span
-              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-xs ${
-                isGroom ? 'bg-[#0b2c5d]' : 'bg-rose-700'
-              }`}
-            >
-              {categoryLabel}
-            </span>
             {canMasterEdit && (
               <span
                 data-testid="card-status-badge"
-                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
                   hasPendingCandidateUpdate
                     ? 'bg-amber-500 text-slate-950 ring-1 ring-amber-700/40'
                     : submission.status === 'approved'
@@ -333,7 +322,7 @@ export function HeritageBiodataCard({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {onToggleLike && !isRecycledCard && (
               <button
                 type="button"
@@ -352,23 +341,84 @@ export function HeritageBiodataCard({
                       ? 'पसंद / सेव करें'
                       : 'Like / Save Profile'
                 }
-                className={`inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-extrabold transition ${
+                className={`inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[10px] font-extrabold transition ${
                   isLiked
                     ? 'border-rose-500 bg-rose-600 text-white shadow-xs'
                     : 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50'
                 }`}
               >
-                <Heart className={`h-3.5 w-3.5 ${isLiked ? 'fill-current' : ''}`} />
+                <Heart className={`h-3 w-3 ${isLiked ? 'fill-current' : ''}`} />
                 <span>{isLiked ? (lang === 'hi' ? 'सेव्ड' : 'Saved') : lang === 'hi' ? 'पसंद' : 'Like'}</span>
+              </button>
+            )}
+            {canDelete && !isRecycledCard && onToggleMarried && (
+              <button
+                type="button"
+                data-testid={`master-married-btn-${submission.id}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleMarried(submission, !isMarriedCard);
+                }}
+                className={`inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[10px] font-extrabold transition ${
+                  isMarriedCard
+                    ? 'border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800'
+                    : 'border-rose-300 bg-rose-50 text-rose-900 hover:bg-rose-600 hover:text-white'
+                }`}
+              >
+                <HeartHandshake className="h-3 w-3" />
+                <span>
+                  {isMarriedCard
+                    ? lang === 'hi'
+                      ? 'विवाह हटाएं'
+                      : 'Unmark Married'
+                    : lang === 'hi'
+                      ? 'विवाह हो गया'
+                      : 'Married'}
+                </span>
               </button>
             )}
             {canMasterEdit && (
               <span
                 data-testid="card-ref-code"
-                className={`text-[10px] font-bold tracking-wide ${palette.refColor}`}
+                className={`text-[10px] font-extrabold tracking-wide ${palette.refColor}`}
               >
                 {submission.refCode}
               </span>
+            )}
+            {canMasterEdit && !isRecycledCard && !isMarriedCard && onCopyUpdateLink && (
+              <button
+                type="button"
+                data-testid={`copy-update-link-btn-${submission.id}`}
+                disabled={linkBusy}
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  setLinkBusy(true);
+                  try {
+                    await onCopyUpdateLink(submission);
+                    setLinkCopiedToast(true);
+                    setTimeout(() => setLinkCopiedToast(false), 2400);
+                  } finally {
+                    setLinkBusy(false);
+                  }
+                }}
+                title={
+                  lang === 'hi'
+                    ? 'हर बार नई 2-ओपन अपडेट लिंक कॉपी करें'
+                    : 'Generate & copy fresh 2-open update link'
+                }
+                className={`inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[10px] font-extrabold shadow-2xs transition disabled:opacity-50 ${
+                  linkCopiedToast
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-amber-400 bg-white text-[#0b2c5d] hover:bg-amber-100'
+                }`}
+              >
+                {linkCopiedToast ? (
+                  <Check className="h-3 w-3 shrink-0" />
+                ) : (
+                  <Copy className="h-3 w-3 shrink-0" />
+                )}
+                <span>{linkCopiedToast ? (lang === 'hi' ? 'कॉपी!' : 'Copied') : lang === 'hi' ? 'कॉपी' : 'Copy'}</span>
+              </button>
             )}
           </div>
         </div>
@@ -422,64 +472,6 @@ export function HeritageBiodataCard({
                 </span>
               )}
             </div>
-
-            {canMasterEdit && !isRecycledCard && !isMarriedCard && onSendUpdateLink && (
-              <div
-                data-testid={`photo-update-link-strip-${submission.id}`}
-                className="mt-1.5 space-y-1 rounded-xl border border-amber-300/90 bg-white/95 p-1.5 shadow-2xs"
-              >
-                <div className="flex items-center justify-center gap-1 text-[9px] font-extrabold text-[#0b2c5d]">
-                  <Link2 className="h-2.5 w-2.5 shrink-0 text-amber-700" />
-                  <span>{lang === 'hi' ? 'अपडेट लिंक (2 बार)' : 'Update Link (2x)'}</span>
-                </div>
-                <div className="grid grid-cols-2 gap-1">
-                  <button
-                    type="button"
-                    data-testid={`send-wa-link-btn-${submission.id}`}
-                    disabled={linkBusy}
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      setLinkBusy(true);
-                      try {
-                        await onSendUpdateLink(submission, 'whatsapp');
-                      } finally {
-                        setLinkBusy(false);
-                      }
-                    }}
-                    title={lang === 'hi' ? 'WhatsApp पर नई 2-ओपन अपडेट लिंक भेजें' : 'Send fresh update link on WhatsApp'}
-                    className="inline-flex h-7 items-center justify-center gap-0.5 rounded-lg bg-emerald-700 px-1.5 text-[10px] font-extrabold text-white transition hover:bg-emerald-800 disabled:opacity-50"
-                  >
-                    <MessageCircle className="h-2.5 w-2.5 shrink-0" />
-                    <span>{lang === 'hi' ? 'भेजें' : 'Send'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid={`copy-update-link-btn-${submission.id}`}
-                    disabled={linkBusy}
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      setLinkBusy(true);
-                      try {
-                        await onSendUpdateLink(submission, 'copy');
-                        setLinkCopiedToast(true);
-                        setTimeout(() => setLinkCopiedToast(false), 2200);
-                      } finally {
-                        setLinkBusy(false);
-                      }
-                    }}
-                    title={lang === 'hi' ? 'हर बार नई 2-ओपन अपडेट लिंक कॉपी करें' : 'Generate & copy fresh 2-open update link'}
-                    className="inline-flex h-7 items-center justify-center gap-0.5 rounded-lg border border-amber-400 bg-amber-50 px-1.5 text-[10px] font-extrabold text-[#0b2c5d] transition hover:bg-amber-100 disabled:opacity-50"
-                  >
-                    {linkCopiedToast ? (
-                      <Check className="h-2.5 w-2.5 shrink-0 text-emerald-700" />
-                    ) : (
-                      <Copy className="h-2.5 w-2.5 shrink-0" />
-                    )}
-                    <span>{linkCopiedToast ? (lang === 'hi' ? 'कॉपी!' : 'Copied') : lang === 'hi' ? 'कॉपी' : 'Copy'}</span>
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Right Primary Identity Column: ONLY Name, Father Name & Gotra */}
@@ -629,157 +621,127 @@ export function HeritageBiodataCard({
         </div>
       )}
 
-      {/* Card Footer Actions */}
+      {/* Card Footer Actions (Single-Line Row) */}
       {(onPreview || canMasterEdit || (canDelete && onDeleteByMaster)) && (
-        <div className={`mt-auto flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 ${palette.footerBar}`}>
-          {onPreview && (
-            <button
-              type="button"
-              onClick={() => onPreview(submission)}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#0b2c5d]/25 bg-white px-3.5 py-2 text-xs font-extrabold text-[#0b2c5d] shadow-xs transition hover:bg-slate-50"
-            >
-              <Eye className="h-3.5 w-3.5" />
-              <span>{lang === 'hi' ? 'पूरा कार्ड देखें' : 'View Full Card'}</span>
-            </button>
-          )}
-
-          {(canMasterEdit || (canDelete && onDeleteByMaster)) && (
-            <div className="flex flex-wrap items-center gap-2">
-              {canMasterEdit && isRecycledCard && recycleMeta.deletedAtIso && (
-                <div className="mb-1.5 flex w-full items-center justify-between gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-900">
-                  <span>
-                    डिलीट तिथि:{' '}
-                    {new Date(recycleMeta.deletedAtIso).toLocaleString('hi-IN', {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    })}
-                  </span>
-                  {recycleMeta.deletedBy && (
-                    <span className="truncate text-[10px] font-semibold text-rose-700">
-                      ({recycleMeta.deletedBy})
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {canMasterEdit && isRecycledCard && onRestoreFromRecycleBin && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRestoreFromRecycleBin(submission);
-                  }}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{lang === 'hi' ? 'बहाल करें (Pending)' : 'Restore to Pending'}</span>
-                </button>
-              )}
-
-              {canMasterEdit && !isRecycledCard && !isMarriedCard && submission.status !== 'approved' && onApproveByAdmin && (
-                <button
-                  type="button"
-                  data-testid="admin-approve-card-btn"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onApproveByAdmin(submission);
-                  }}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>{lang === 'hi' ? 'अप्रूव कर लाइव करें' : 'Approve & Publish'}</span>
-                </button>
-              )}
-
-              {canDelete && !isRecycledCard && onToggleMarried && (
-                <button
-                  type="button"
-                  data-testid={`master-married-btn-${submission.id}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleMarried(submission, !isMarriedCard);
-                  }}
-                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold shadow-xs transition ${
-                    isMarriedCard
-                      ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                      : 'border border-rose-300 bg-rose-50 text-rose-900 hover:bg-rose-600 hover:text-white'
-                  }`}
-                >
-                  <HeartHandshake className="h-3.5 w-3.5" />
-                  <span>
-                    {isMarriedCard
-                      ? lang === 'hi'
-                        ? 'विवाह से वापस लाइव करें'
-                        : 'Restore from Married'
-                      : lang === 'hi'
-                        ? 'विवाह हो गया'
-                        : 'Mark Married'}
-                  </span>
-                </button>
-              )}
-
-              {canMasterEdit && submission.status === 'approved' && onHoldByAdmin && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onHoldByAdmin(submission);
-                  }}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-400 bg-white px-3 py-2 text-xs font-bold text-amber-900 shadow-xs transition hover:bg-amber-50"
-                >
-                  <Clock className="h-3.5 w-3.5" />
-                  <span>{lang === 'hi' ? 'पेंडिंग रखें' : 'Move to Pending'}</span>
-                </button>
-              )}
-
-              {canMasterEdit && onEditByMaster && (
-                <button
-                  type="button"
-                  data-testid="master-edit-biodata-btn"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onEditByMaster(submission);
-                  }}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0b2c5d] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#133c7a]"
-                >
-                  <Camera className="h-3.5 w-3.5 text-amber-300" />
-                  <span>
-                    {m.photoUrl
-                      ? lang === 'hi'
-                        ? 'संपादित करें / फ़ोटो'
-                        : 'Edit / Photo'
-                      : lang === 'hi'
-                        ? 'संपादित करें / फ़ोटो जोड़ें'
-                        : 'Edit / Add Photo'}
-                  </span>
-                </button>
-              )}
-
-              {canDelete && onDeleteByMaster && (
-                <button
-                  type="button"
-                  data-testid="master-delete-biodata-btn"
-                  aria-label={lang === 'hi' ? `${displayCandidateName} डिलीट करें` : `Delete ${displayCandidateName}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDeleteByMaster(submission);
-                  }}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-extrabold text-red-800 shadow-xs transition hover:bg-red-600 hover:text-white"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>
-                    {isRecycledCard
-                      ? lang === 'hi'
-                        ? 'स्थायी डिलीट'
-                        : 'Delete Forever'
-                      : lang === 'hi'
-                        ? 'डिलीट'
-                        : 'Delete'}
-                  </span>
-                </button>
+        <div className={`mt-auto px-3 py-2.5 ${palette.footerBar}`}>
+          {canMasterEdit && isRecycledCard && recycleMeta.deletedAtIso && (
+            <div className="mb-1.5 flex w-full items-center justify-between gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-900">
+              <span>
+                डिलीट तिथि:{' '}
+                {new Date(recycleMeta.deletedAtIso).toLocaleString('hi-IN', {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                })}
+              </span>
+              {recycleMeta.deletedBy && (
+                <span className="truncate text-[10px] font-semibold text-rose-700">
+                  ({recycleMeta.deletedBy})
+                </span>
               )}
             </div>
           )}
+
+          <div
+            data-testid="card-footer-single-row"
+            className="flex flex-nowrap items-center justify-between gap-1.5 overflow-x-auto"
+          >
+            {onPreview && (
+              <button
+                type="button"
+                onClick={() => onPreview(submission)}
+                className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[#0b2c5d]/25 bg-white px-2.5 text-[11px] font-extrabold text-[#0b2c5d] shadow-xs transition hover:bg-slate-50"
+              >
+                <Eye className="h-3.5 w-3.5 shrink-0" />
+                <span>{lang === 'hi' ? 'पूरा कार्ड देखें' : 'View Card'}</span>
+              </button>
+            )}
+
+            {(canMasterEdit || (canDelete && onDeleteByMaster)) && (
+              <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
+                {canMasterEdit && isRecycledCard && onRestoreFromRecycleBin && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRestoreFromRecycleBin(submission);
+                    }}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-700 px-2.5 text-[11px] font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                    <span>{lang === 'hi' ? 'बहाल करें' : 'Restore'}</span>
+                  </button>
+                )}
+
+                {canMasterEdit && !isRecycledCard && !isMarriedCard && submission.status !== 'approved' && onApproveByAdmin && (
+                  <button
+                    type="button"
+                    data-testid="admin-approve-card-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onApproveByAdmin(submission);
+                    }}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-700 px-2.5 text-[11px] font-extrabold text-white shadow-xs transition hover:bg-emerald-800"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>{lang === 'hi' ? 'अप्रूव करें' : 'Approve'}</span>
+                  </button>
+                )}
+
+                {canMasterEdit && submission.status === 'approved' && onHoldByAdmin && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onHoldByAdmin(submission);
+                    }}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-amber-400 bg-white px-2.5 text-[11px] font-bold text-amber-900 shadow-xs transition hover:bg-amber-50"
+                  >
+                    <Clock className="h-3.5 w-3.5 shrink-0" />
+                    <span>{lang === 'hi' ? 'पेंडिंग रखें' : 'Pending'}</span>
+                  </button>
+                )}
+
+                {canMasterEdit && onEditByMaster && (
+                  <button
+                    type="button"
+                    data-testid="master-edit-biodata-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onEditByMaster(submission);
+                    }}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[#0b2c5d] px-2.5 text-[11px] font-extrabold text-white shadow-xs transition hover:bg-[#133c7a]"
+                  >
+                    <Camera className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    <span>{lang === 'hi' ? 'संपादित करें' : 'Edit'}</span>
+                  </button>
+                )}
+
+                {canDelete && onDeleteByMaster && (
+                  <button
+                    type="button"
+                    data-testid="master-delete-biodata-btn"
+                    aria-label={lang === 'hi' ? `${displayCandidateName} डिलीट करें` : `Delete ${displayCandidateName}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteByMaster(submission);
+                    }}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-red-300 bg-red-50 px-2.5 text-[11px] font-extrabold text-red-800 shadow-xs transition hover:bg-red-600 hover:text-white"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {isRecycledCard
+                        ? lang === 'hi'
+                          ? 'स्थायी डिलीट'
+                          : 'Delete'
+                        : lang === 'hi'
+                          ? 'डिलीट'
+                          : 'Delete'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </article>

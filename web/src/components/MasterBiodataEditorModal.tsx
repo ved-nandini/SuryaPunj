@@ -1,11 +1,12 @@
 import {
   Calendar,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Crop,
   HeartHandshake,
   ImagePlus,
-  MessageCircle,
   Sparkles,
   Star,
   Trash2,
@@ -19,7 +20,6 @@ import { PhotoCropModal } from './PhotoCropModal';
 import {
   buildMarriedAdminNote,
   computeBiodataCompleteness,
-  extractCallableTenDigitPhone,
   isFieldMissingValue,
   NOT_AVAILABLE_TEXT,
   parseMarriedAdminNote,
@@ -27,12 +27,14 @@ import {
 import { extractProfileStateDistrict } from '../lib/locationMatcher';
 import {
   PROFILE_UPDATE_MAX_PHOTOS,
+  buildProfileUpdateShareUrl,
   computeFieldChangesSummary,
   extractInitialProfilePhotos,
   mergeUpdatedPhotosWithPrimary,
 } from '../lib/profileUpdateLinks';
 import {
   approveProfileUpdateLinkByAdmin,
+  createProfileUpdateLink,
   fileToUploadUrl,
   updateMatrimonialEntryByAdmin,
 } from '../lib/storeService';
@@ -224,6 +226,8 @@ function MasterBiodataEditorForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedBackup, setCopiedBackup] = useState(false);
+  const [copyingLink, setCopyingLink] = useState(false);
+  const [generatedLinkUrl, setGeneratedLinkUrl] = useState<string | null>(null);
 
   const mergedContactPhone =
     phone1.trim() === NOT_AVAILABLE_TEXT
@@ -236,16 +240,28 @@ function MasterBiodataEditorForm({
     photoUrl: previewUrl,
   });
 
-  const callablePhone = extractCallableTenDigitPhone(mergedContactPhone);
-  const waHref = callablePhone
-    ? `https://wa.me/91${callablePhone}?text=${encodeURIComponent(
-        `जयतु सूर्य पुंज जन कल्याण संस्था — क्षत्रिय राजपूत एकता सम्मेलन 2026।\nनमस्ते, ${form.candidateName} की विवाह परिचय निर्देशिका प्रोफ़ाइल (Ref: ${submission.refCode}) हेतु कृपया निम्न जानकारी भेजें:\n${
-          completeness.missingLabelsHi.length > 0
-            ? completeness.missingLabelsHi.join(', ')
-            : 'जानकारी सत्यापन'
-        }`
-      )}`
-    : null;
+  const handleCopyProfileLink = async () => {
+    if (!user) return;
+    setCopyingLink(true);
+    setError(null);
+    try {
+      const link = await createProfileUpdateLink(submission, {
+        uid: user.uid,
+        displayName: user.displayName,
+      });
+      const url = buildProfileUpdateShareUrl(link.token);
+      setGeneratedLinkUrl(url);
+      try {
+        await navigator.clipboard?.writeText(url);
+      } catch {
+        // clipboard optional
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to generate link');
+    } finally {
+      setCopyingLink(false);
+    }
+  };
 
   const setField = (key: EditableTextKey, val: string) => {
     setForm((prev) => ({ ...prev, [key]: val }));
@@ -558,18 +574,57 @@ function MasterBiodataEditorForm({
                   </button>
                 </>
               )}
-              {waHref && (
+              <button
+                type="button"
+                data-testid="modal-copy-update-link-btn"
+                disabled={copyingLink}
+                onClick={() => void handleCopyProfileLink()}
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold shadow-2xs transition disabled:opacity-50 ${
+                  generatedLinkUrl
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-amber-400 bg-white text-[#0b2c5d] hover:bg-amber-100'
+                }`}
+              >
+                {generatedLinkUrl ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-amber-700" />
+                )}
+                <span>
+                  {copyingLink
+                    ? lang === 'hi'
+                      ? 'लिंक बन रहा है...'
+                      : 'Generating...'
+                    : generatedLinkUrl
+                      ? lang === 'hi'
+                        ? 'नई लिंक कॉपी हो गई!'
+                        : 'Link Copied!'
+                      : lang === 'hi'
+                        ? 'अपडेट लिंक कॉपी करें'
+                        : 'Copy Update Link'}
+                </span>
+              </button>
+            </div>
+            {generatedLinkUrl && (
+              <div
+                data-testid="modal-generated-link-box"
+                className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-left text-[11px]"
+              >
+                <p className="font-black text-emerald-950">
+                  {lang === 'hi'
+                    ? '✓ नई 2-ओपन अपडेट लिंक कॉपी हो गई (सोशल मीडिया / परिवार को पेस्ट कर भेजें):'
+                    : '✓ Fresh 2-open update link copied (paste & share anywhere):'}
+                </p>
                 <a
-                  href={waHref}
+                  href={generatedLinkUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100"
+                  className="mt-0.5 block truncate font-bold text-[#0b2c5d] underline"
                 >
-                  <MessageCircle className="h-3.5 w-3.5 text-emerald-700" />
-                  <span>{lang === 'hi' ? 'WhatsApp से जानकारी माँगें' : 'Request via WhatsApp'}</span>
+                  {generatedLinkUrl}
                 </a>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
 
