@@ -2,15 +2,19 @@ import {
   Briefcase,
   Calendar,
   Camera,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Eye,
   GraduationCap,
   Heart,
   HeartHandshake,
   Home,
   IndianRupee,
+  Link2,
   MapPin,
+  MessageCircle,
   Phone,
   RotateCcw,
   Ruler,
@@ -20,6 +24,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
+import { useState } from 'react';
 import { resolveDirectoryPhotoUrl } from '../data/sammelanDirectory2026';
 import {
   computeBiodataCompleteness,
@@ -65,8 +70,10 @@ export interface HeritageBiodataCardProps {
   canMasterEdit?: boolean;
   canDelete?: boolean;
   isLiked?: boolean;
+  hasPendingCandidateUpdate?: boolean;
   onToggleLike?: (submission: KarmaSubmission) => void;
   onToggleMarried?: (submission: KarmaSubmission, nextMarried: boolean) => void;
+  onSendUpdateLink?: (submission: KarmaSubmission, mode: 'whatsapp' | 'copy') => Promise<void> | void;
   onPreview?: (submission: KarmaSubmission) => void;
   onEditByMaster?: (submission: KarmaSubmission) => void;
   onApproveByAdmin?: (submission: KarmaSubmission) => void;
@@ -84,8 +91,10 @@ export function HeritageBiodataCard({
   canMasterEdit = false,
   canDelete = false,
   isLiked = false,
+  hasPendingCandidateUpdate = false,
   onToggleLike,
   onToggleMarried,
+  onSendUpdateLink,
   onPreview,
   onEditByMaster,
   onApproveByAdmin,
@@ -93,6 +102,8 @@ export function HeritageBiodataCard({
   onRestoreFromRecycleBin,
   onDeleteByMaster,
 }: HeritageBiodataCardProps) {
+  const [linkCopiedToast, setLinkCopiedToast] = useState(false);
+  const [linkBusy, setLinkBusy] = useState(false);
   const m = submission.matrimonial;
   if (!m) return null;
 
@@ -285,34 +296,40 @@ export function HeritageBiodataCard({
               <span
                 data-testid="card-status-badge"
                 className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
-                  submission.status === 'approved'
-                    ? 'bg-emerald-700 text-white'
-                    : isMarriedCard
-                      ? 'bg-rose-700 text-white'
-                      : submission.status === 'rejected'
-                        ? 'bg-red-700 text-white'
-                        : 'bg-amber-400 text-amber-950'
+                  hasPendingCandidateUpdate
+                    ? 'bg-amber-500 text-slate-950 ring-1 ring-amber-700/40'
+                    : submission.status === 'approved'
+                      ? 'bg-emerald-700 text-white'
+                      : isMarriedCard
+                        ? 'bg-rose-700 text-white'
+                        : submission.status === 'rejected'
+                          ? 'bg-red-700 text-white'
+                          : 'bg-amber-400 text-amber-950'
                 }`}
               >
-                {submission.status === 'approved'
+                {hasPendingCandidateUpdate
                   ? lang === 'hi'
-                    ? 'स्वीकृत / लाइव'
-                    : 'Approved'
-                  : isMarriedCard
+                    ? 'कैंडिडेट अपडेट पेंडिंग'
+                    : 'Update Pending'
+                  : submission.status === 'approved'
                     ? lang === 'hi'
-                      ? 'विवाह हो गया (संपन्न)'
-                      : 'Married'
-                    : isRecycledCard
+                      ? 'स्वीकृत / लाइव'
+                      : 'Approved'
+                    : isMarriedCard
                       ? lang === 'hi'
-                        ? 'रिसाइकिल बिन'
-                        : 'Recycled'
-                      : submission.status === 'rejected'
+                        ? 'विवाह हो गया (संपन्न)'
+                        : 'Married'
+                      : isRecycledCard
                         ? lang === 'hi'
-                          ? 'अस्वीकृत'
-                          : 'Rejected'
-                        : lang === 'hi'
-                          ? 'अप्रूवल लंबित'
-                          : 'Pending'}
+                          ? 'रिसाइकिल बिन'
+                          : 'Recycled'
+                        : submission.status === 'rejected'
+                          ? lang === 'hi'
+                            ? 'अस्वीकृत'
+                            : 'Rejected'
+                          : lang === 'hi'
+                            ? 'अप्रूवल लंबित'
+                            : 'Pending'}
               </span>
             )}
           </div>
@@ -380,12 +397,12 @@ export function HeritageBiodataCard({
               }`}
             >
               {resolvedPhotoUrl ? (
-                <img
-                  src={resolvedPhotoUrl}
-                  alt={displayCandidateName}
-                  className="h-full w-full object-cover object-top"
-                  loading="lazy"
-                />
+                  <img
+                    src={resolvedPhotoUrl}
+                    alt={displayCandidateName}
+                    className="h-full w-full object-cover object-top"
+                    loading="lazy"
+                  />
               ) : (
                 <div className="flex h-full w-full flex-col items-center justify-center p-2 text-center">
                   <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-dashed border-amber-400 bg-white/90 text-amber-800 shadow-inner">
@@ -399,7 +416,70 @@ export function HeritageBiodataCard({
                   </span>
                 </div>
               )}
+              {m.galleryUrls && m.galleryUrls.length > 1 && (
+                <span className="absolute right-1.5 bottom-1.5 rounded-full bg-slate-950/80 px-2 py-0.5 text-[10px] font-black text-amber-300 shadow">
+                  +{m.galleryUrls.length - 1} {lang === 'hi' ? 'फ़ोटो' : 'more'}
+                </span>
+              )}
             </div>
+
+            {canMasterEdit && !isRecycledCard && !isMarriedCard && onSendUpdateLink && (
+              <div
+                data-testid={`photo-update-link-strip-${submission.id}`}
+                className="mt-1.5 space-y-1 rounded-xl border border-amber-300/90 bg-white/95 p-1.5 shadow-2xs"
+              >
+                <div className="flex items-center justify-center gap-1 text-[9px] font-extrabold text-[#0b2c5d]">
+                  <Link2 className="h-2.5 w-2.5 shrink-0 text-amber-700" />
+                  <span>{lang === 'hi' ? 'अपडेट लिंक (2 बार)' : 'Update Link (2x)'}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    data-testid={`send-wa-link-btn-${submission.id}`}
+                    disabled={linkBusy}
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      setLinkBusy(true);
+                      try {
+                        await onSendUpdateLink(submission, 'whatsapp');
+                      } finally {
+                        setLinkBusy(false);
+                      }
+                    }}
+                    title={lang === 'hi' ? 'WhatsApp पर नई 2-ओपन अपडेट लिंक भेजें' : 'Send fresh update link on WhatsApp'}
+                    className="inline-flex h-7 items-center justify-center gap-0.5 rounded-lg bg-emerald-700 px-1.5 text-[10px] font-extrabold text-white transition hover:bg-emerald-800 disabled:opacity-50"
+                  >
+                    <MessageCircle className="h-2.5 w-2.5 shrink-0" />
+                    <span>{lang === 'hi' ? 'भेजें' : 'Send'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`copy-update-link-btn-${submission.id}`}
+                    disabled={linkBusy}
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      setLinkBusy(true);
+                      try {
+                        await onSendUpdateLink(submission, 'copy');
+                        setLinkCopiedToast(true);
+                        setTimeout(() => setLinkCopiedToast(false), 2200);
+                      } finally {
+                        setLinkBusy(false);
+                      }
+                    }}
+                    title={lang === 'hi' ? 'हर बार नई 2-ओपन अपडेट लिंक कॉपी करें' : 'Generate & copy fresh 2-open update link'}
+                    className="inline-flex h-7 items-center justify-center gap-0.5 rounded-lg border border-amber-400 bg-amber-50 px-1.5 text-[10px] font-extrabold text-[#0b2c5d] transition hover:bg-amber-100 disabled:opacity-50"
+                  >
+                    {linkCopiedToast ? (
+                      <Check className="h-2.5 w-2.5 shrink-0 text-emerald-700" />
+                    ) : (
+                      <Copy className="h-2.5 w-2.5 shrink-0" />
+                    )}
+                    <span>{linkCopiedToast ? (lang === 'hi' ? 'कॉपी!' : 'Copied') : lang === 'hi' ? 'कॉपी' : 'Copy'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right Primary Identity Column: ONLY Name, Father Name & Gotra */}

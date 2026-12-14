@@ -118,6 +118,7 @@ export interface MatrimonialDetails {
   contactPhone: string;
   about?: string;
   photoUrl?: string;
+  galleryUrls?: string[];
 }
 
 export interface KarmaHonourRecord {
@@ -218,4 +219,33 @@ export interface AdminRoleAssignment {
   role: UserRole;
   assignedSegments: string[];
   updatedAt: string;
+}
+
+export type ProfileUpdateLinkStatus =
+  | 'active'
+  | 'submitted'
+  | 'approved'
+  | 'rejected'
+  | 'expired';
+
+export interface KarmaProfileUpdateLink {
+  id: string;
+  token: string;
+  submissionId: string;
+  refCode: string;
+  maxOpens: number;
+  openCount: number;
+  status: ProfileUpdateLinkStatus;
+  candidateSnapshot: MatrimonialDetails;
+  updatedMatrimonial?: MatrimonialDetails;
+  submittedPhotoUrls?: string[];
+  selectedPrimaryPhotoIndex?: number;
+  changeNote?: string;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  lastOpenedAt?: string;
+  submittedAt?: string;
+  reviewedAt?: string;
+  reviewedByEmail?: string;
 }

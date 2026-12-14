@@ -20,6 +20,7 @@ rules_version = '2';
 //   - /karmaDuplicateIndex/{docId}
 //   - /karmaPayments/{paymentId}
 //   - /karmaHonours/{honourId}
+//   - /karmaProfileUpdateLinks/{tokenId}
 // ===============================================================
 
 service cloud.firestore {
@@ -363,11 +364,20 @@ service cloud.firestore {
         url.matches("^directory-photos/[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)$");
     }
 
+    function isValidMatrimonialGalleryUrls(urls) {
+      return urls is list &&
+        urls.size() <= 3 &&
+        (urls.size() < 1 || isValidMediaUrl(urls[0]) || isValidDirectoryPhotoPath(urls[0])) &&
+        (urls.size() < 2 || isValidMediaUrl(urls[1]) || isValidDirectoryPhotoPath(urls[1])) &&
+        (urls.size() < 3 || isValidMediaUrl(urls[2]) || isValidDirectoryPhotoPath(urls[2]));
+    }
+
     function isValidMatrimonialDetails(m) {
       let allowed = [
         'serialNo', 'submittedByRelation', 'gender', 'candidateName', 'dobOrAge', 'height',
         'complexion', 'education', 'occupation', 'gotraOrKul', 'mamaGotra', 'monthlyIncome',
-        'fatherName', 'motherName', 'cityState', 'state', 'district', 'contactPhone', 'about', 'photoUrl'
+        'fatherName', 'motherName', 'cityState', 'state', 'district', 'contactPhone', 'about',
+        'photoUrl', 'galleryUrls'
       ];
       let required = [
         'submittedByRelation', 'gender', 'candidateName', 'dobOrAge', 'height',
@@ -400,7 +410,8 @@ service cloud.firestore {
           !('photoUrl' in m) ||
           isValidMediaUrl(m.photoUrl) ||
           isValidDirectoryPhotoPath(m.photoUrl)
-        );
+        ) &&
+        (!('galleryUrls' in m) || isValidMatrimonialGalleryUrls(m.galleryUrls));
     }
 
     function isValidStudentAwardDetails(s) {
@@ -626,6 +637,43 @@ service cloud.firestore {
         (!('deleted' in data) || data.deleted is bool) &&
         isValidTimestamp(data.updatedAt) &&
         isValidOptionalStringInMap(data, 'updatedByUid', 128);
+    }
+
+    function isValidKarmaProfileUpdateLink(data, tokenId) {
+      let allowed = [
+        'token', 'submissionId', 'refCode', 'maxOpens', 'openCount', 'status',
+        'candidateSnapshot', 'updatedMatrimonial', 'submittedPhotoUrls',
+        'selectedPrimaryPhotoIndex', 'changeNote', 'createdAt', 'createdByUid',
+        'createdByName', 'lastOpenedAt', 'submittedAt', 'reviewedAt', 'reviewedByEmail'
+      ];
+      let required = [
+        'token', 'submissionId', 'refCode', 'maxOpens', 'openCount', 'status',
+        'candidateSnapshot', 'createdAt', 'createdByUid', 'createdByName'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidId(tokenId) &&
+        tokenId.size() >= 20 &&
+        tokenId.size() <= 64 &&
+        data.token is string &&
+        data.token == tokenId &&
+        isNonEmptyString(data.submissionId, 128) &&
+        isNonEmptyString(data.refCode, 40) &&
+        data.maxOpens is int && data.maxOpens >= 1 && data.maxOpens <= 5 &&
+        data.openCount is int && data.openCount >= 0 && data.openCount <= data.maxOpens &&
+        data.status in ['active', 'submitted', 'approved', 'rejected', 'expired'] &&
+        isValidMatrimonialDetails(data.candidateSnapshot) &&
+        (!('updatedMatrimonial' in data) || isValidMatrimonialDetails(data.updatedMatrimonial)) &&
+        (!('submittedPhotoUrls' in data) || isValidMatrimonialGalleryUrls(data.submittedPhotoUrls)) &&
+        (!('selectedPrimaryPhotoIndex' in data) || (data.selectedPrimaryPhotoIndex is int && data.selectedPrimaryPhotoIndex >= 0 && data.selectedPrimaryPhotoIndex <= 2)) &&
+        (!('changeNote' in data) || (data.changeNote is string && data.changeNote.size() <= 2000)) &&
+        isValidTimestamp(data.createdAt) &&
+        isNonEmptyString(data.createdByUid, 128) &&
+        isNonEmptyString(data.createdByName, 120) &&
+        (!('lastOpenedAt' in data) || isValidTimestamp(data.lastOpenedAt)) &&
+        (!('submittedAt' in data) || isValidTimestamp(data.submittedAt)) &&
+        (!('reviewedAt' in data) || isValidTimestamp(data.reviewedAt)) &&
+        isValidOptionalStringInMap(data, 'reviewedByEmail', 254);
     }
 
     // ===============================================================
@@ -954,6 +1002,66 @@ service cloud.firestore {
         isValidKarmaHonour(request.resource.data);
 
       allow delete: if isValidId(honourId) && isMasterAdmin();
+    }
+
+    // 11. Karma Profile Update Magic Links (2-open expiring candidate self-update capability tokens)
+    match /karmaProfileUpdateLinks/{tokenId} {
+      allow get: if isValidId(tokenId) && tokenId.size() >= 20 && tokenId.size() <= 64;
+      allow list: if isKarmaAdmin();
+
+      allow create: if isValidId(tokenId) &&
+        tokenId.size() >= 20 &&
+        tokenId.size() <= 64 &&
+        isKarmaAdmin() &&
+        isValidKarmaProfileUpdateLink(request.resource.data, tokenId) &&
+        request.resource.data.openCount == 0 &&
+        request.resource.data.status == 'active';
+
+      allow update: if isValidId(tokenId) &&
+        tokenId.size() >= 20 &&
+        tokenId.size() <= 64 &&
+        (
+          (
+            isKarmaAdmin() &&
+            isValidKarmaProfileUpdateLink(request.resource.data, tokenId) &&
+            areImmutableFieldsUnchanged([
+              'token', 'submissionId', 'refCode', 'maxOpens',
+              'createdAt', 'createdByUid', 'createdByName', 'candidateSnapshot'
+            ])
+          ) ||
+          (
+            areImmutableFieldsUnchanged([
+              'token', 'submissionId', 'refCode', 'maxOpens',
+              'createdAt', 'createdByUid', 'createdByName', 'candidateSnapshot',
+              'updatedMatrimonial', 'submittedPhotoUrls', 'selectedPrimaryPhotoIndex',
+              'changeNote', 'submittedAt', 'reviewedAt', 'reviewedByEmail', 'status'
+            ]) &&
+            resource.data.status == 'active' &&
+            resource.data.openCount < resource.data.maxOpens &&
+            request.resource.data.openCount == resource.data.openCount + 1 &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openCount', 'lastOpenedAt']) &&
+            isValidKarmaProfileUpdateLink(request.resource.data, tokenId)
+          ) ||
+          (
+            areImmutableFieldsUnchanged([
+              'token', 'submissionId', 'refCode', 'maxOpens', 'openCount',
+              'createdAt', 'createdByUid', 'createdByName', 'candidateSnapshot',
+              'lastOpenedAt', 'reviewedAt', 'reviewedByEmail'
+            ]) &&
+            resource.data.status == 'active' &&
+            resource.data.openCount >= 1 &&
+            resource.data.openCount <= resource.data.maxOpens &&
+            request.resource.data.status == 'submitted' &&
+            ('updatedMatrimonial' in request.resource.data) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'updatedMatrimonial', 'submittedPhotoUrls',
+              'selectedPrimaryPhotoIndex', 'changeNote', 'submittedAt'
+            ]) &&
+            isValidKarmaProfileUpdateLink(request.resource.data, tokenId)
+          )
+        );
+
+      allow delete: if isValidId(tokenId) && isMasterAdmin();
     }
   }
 }

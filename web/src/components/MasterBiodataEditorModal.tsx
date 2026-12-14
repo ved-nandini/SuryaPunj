@@ -4,7 +4,10 @@ import {
   Clock,
   Crop,
   HeartHandshake,
+  ImagePlus,
   MessageCircle,
+  Sparkles,
+  Star,
   Trash2,
   Upload,
   X,
@@ -22,8 +25,19 @@ import {
   parseMarriedAdminNote,
 } from '../lib/biodataCompleteness';
 import { extractProfileStateDistrict } from '../lib/locationMatcher';
-import { fileToUploadUrl, updateMatrimonialEntryByAdmin } from '../lib/storeService';
+import {
+  PROFILE_UPDATE_MAX_PHOTOS,
+  computeFieldChangesSummary,
+  extractInitialProfilePhotos,
+  mergeUpdatedPhotosWithPrimary,
+} from '../lib/profileUpdateLinks';
+import {
+  approveProfileUpdateLinkByAdmin,
+  fileToUploadUrl,
+  updateMatrimonialEntryByAdmin,
+} from '../lib/storeService';
 import type {
+  KarmaProfileUpdateLink,
   KarmaSubmission,
   Language,
   MatrimonialDetails,
@@ -32,6 +46,7 @@ import type {
 
 export interface MasterBiodataEditorModalProps {
   submission: KarmaSubmission | null;
+  pendingUpdateLink?: KarmaProfileUpdateLink | null;
   lang: Language;
   canDelete?: boolean;
   onClose: () => void;
@@ -151,6 +166,7 @@ function EditableFieldWithNotAvailable({
 function MasterBiodataEditorForm({
   submission,
   initialDetails,
+  pendingUpdateLink,
   lang,
   canDelete,
   onClose,
@@ -159,6 +175,7 @@ function MasterBiodataEditorForm({
 }: {
   submission: KarmaSubmission;
   initialDetails: MatrimonialDetails;
+  pendingUpdateLink?: KarmaProfileUpdateLink | null;
   lang: Language;
   canDelete?: boolean;
   onClose: () => void;
@@ -191,6 +208,9 @@ function MasterBiodataEditorForm({
   const origPhotoStorageKey = `suryapunj_orig_photo_${submission.id}`;
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | undefined>(initialDetails.photoUrl);
+  const [galleryUrls, setGalleryUrls] = useState<string[]>(() =>
+    extractInitialProfilePhotos(initialDetails)
+  );
   const [originalPhotoUrl, setOriginalPhotoUrl] = useState<string | undefined>(() => {
     try {
       const savedOrig = localStorage.getItem(`suryapunj_orig_photo_${submission.id}`);
@@ -263,13 +283,18 @@ function MasterBiodataEditorForm({
           `karma/feed/directory/${submission.id}_${Date.now()}_${photoFile.name}`
         );
       }
+      const combinedPhotos = mergeUpdatedPhotosWithPrimary(
+        [nextPhotoUrl || '', ...galleryUrls.filter((g) => g !== previewUrl)],
+        0
+      );
       const parsedLoc = extractProfileStateDistrict(form);
       const updatedMatrimonial: MatrimonialDetails = {
         ...form,
         state: form.state || parsedLoc.stateHi || undefined,
         district: form.district || parsedLoc.district || undefined,
         contactPhone: mergedContactPhone,
-        photoUrl: nextPhotoUrl || undefined,
+        photoUrl: combinedPhotos.primaryPhotoUrl || nextPhotoUrl || undefined,
+        galleryUrls: combinedPhotos.galleryUrls.length > 0 ? combinedPhotos.galleryUrls : undefined,
       };
       const trimmedNote =
         overrideNote !== undefined
@@ -277,12 +302,22 @@ function MasterBiodataEditorForm({
           : isMarriedMarked && targetStatus === 'rejected'
             ? buildMarriedAdminNote(user?.email, marriedRemark)
             : adminNote.trim();
-      await updateMatrimonialEntryByAdmin(
-        submission.id,
-        updatedMatrimonial,
-        targetStatus,
-        trimmedNote
-      );
+      if (pendingUpdateLink) {
+        await approveProfileUpdateLinkByAdmin({
+          link: pendingUpdateLink,
+          finalMatrimonial: updatedMatrimonial,
+          targetStatus,
+          adminNote: trimmedNote,
+          reviewerEmail: user?.email,
+        });
+      } else {
+        await updateMatrimonialEntryByAdmin(
+          submission.id,
+          updatedMatrimonial,
+          targetStatus,
+          trimmedNote
+        );
+      }
       await onSaved({
         ...submission,
         status: targetStatus,
@@ -329,6 +364,59 @@ function MasterBiodataEditorForm({
       </div>
 
       <div className="flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
+        {pendingUpdateLink && (() => {
+          const diffs = computeFieldChangesSummary(
+            pendingUpdateLink.candidateSnapshot,
+            initialDetails
+          );
+          return (
+            <div
+              data-testid="admin-pending-link-review-banner"
+              className="space-y-2 rounded-2xl border-2 border-emerald-400 bg-emerald-50/80 p-4 shadow-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-950">
+                  <Sparkles className="h-4 w-4 text-emerald-700" />
+                  {lang === 'hi'
+                    ? 'कैंडिडेट द्वारा व्यक्तिगत लिंक से भेजा गया पेंडिंग अपडेट'
+                    : 'Candidate Submitted Update (Cross-Check Before Publishing)'}
+                </span>
+                <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-emerald-900">
+                  {diffs.length} {lang === 'hi' ? 'बदलाव चिह्नित' : 'changes detected'}
+                </span>
+              </div>
+              {pendingUpdateLink.changeNote && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                  <span className="font-black">
+                    {lang === 'hi' ? 'कैंडिडेट का बदलाव नोट: ' : 'Candidate Note: '}
+                  </span>
+                  <span>{pendingUpdateLink.changeNote}</span>
+                </div>
+              )}
+              {diffs.length > 0 && (
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {diffs.map((d) => (
+                    <div
+                      key={d.key}
+                      className="rounded-xl border border-emerald-200 bg-white px-2.5 py-1.5 text-[11px]"
+                    >
+                      <div className="font-black text-[#0b2c5d]">
+                        {lang === 'hi' ? d.labelHi : d.labelEn}
+                      </div>
+                      <div className="truncate text-slate-500 line-through">
+                        {d.key === 'photoUrl' ? '(Previous photo)' : d.before}
+                      </div>
+                      <div className="truncate font-bold text-emerald-800">
+                        → {d.key === 'photoUrl' ? '(New primary photo)' : d.after}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Live Completeness Ratio Bar */}
         <div
           data-testid="editor-completeness-box"
@@ -483,6 +571,100 @@ function MasterBiodataEditorForm({
               )}
             </div>
           </div>
+        </div>
+
+        {/* 3-Photo Multi-Gallery Strip for Admin Review & Primary Switching */}
+        <div className="rounded-2xl border border-amber-200 bg-white p-3.5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-[#0b2c5d]">
+              {lang === 'hi'
+                ? `कैंडिडेट फ़ोटो गैलरी (${galleryUrls.length}/${PROFILE_UPDATE_MAX_PHOTOS}) — किसी को भी प्राइमरी चुनें`
+                : `Candidate Photo Gallery (${galleryUrls.length}/${PROFILE_UPDATE_MAX_PHOTOS})`}
+            </span>
+            {galleryUrls.length < PROFILE_UPDATE_MAX_PHOTOS && (
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-950 hover:bg-amber-100">
+                <ImagePlus className="h-3.5 w-3.5" />
+                <span>{lang === 'hi' ? 'गैलरी फ़ोटो जोड़ें' : 'Add Gallery Photo'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    const uploaded = await fileToUploadUrl(
+                      file,
+                      `karma/feed/directory/${submission.id}_g_${Date.now()}_${file.name}`
+                    );
+                    setGalleryUrls((prev) => {
+                      const next = mergeUpdatedPhotosWithPrimary([...prev, uploaded], 0).galleryUrls;
+                      if (!previewUrl) setPreviewUrl(next[0]);
+                      return next;
+                    });
+                  }}
+                />
+              </label>
+            )}
+          </div>
+          {galleryUrls.length > 0 && (
+            <div className="grid grid-cols-3 gap-2.5 sm:max-w-md">
+              {galleryUrls.map((gUrl, idx) => {
+                const isCurrPrimary = (previewUrl && previewUrl === gUrl) || (!previewUrl && idx === 0);
+                return (
+                  <div
+                    key={`${idx}-${gUrl.slice(0, 24)}`}
+                    className={`overflow-hidden rounded-xl border-2 ${
+                      isCurrPrimary ? 'border-amber-500 ring-1 ring-amber-400' : 'border-slate-200'
+                    }`}
+                  >
+                    <div
+                      onClick={() => {
+                        setPhotoFile(null);
+                        setPreviewUrl(gUrl);
+                        setOriginalPhotoUrl(gUrl);
+                      }}
+                      className="relative aspect-[4/5] w-full cursor-pointer bg-slate-100"
+                    >
+                      <img
+                        src={resolveDirectoryPhotoUrl(gUrl)}
+                        alt={`Gallery ${idx + 1}`}
+                        className="h-full w-full object-cover object-top"
+                      />
+                      {isCurrPrimary && (
+                        <span className="absolute top-1 left-1 inline-flex items-center gap-0.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
+                          <Star className="h-2.5 w-2.5 fill-current" />
+                          {lang === 'hi' ? 'मुख्य' : 'Main'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-1 bg-white p-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPhotoFile(null);
+                          setPreviewUrl(gUrl);
+                          setOriginalPhotoUrl(gUrl);
+                        }}
+                        className="flex-1 rounded bg-amber-50 px-1 py-0.5 text-[10px] font-bold text-[#0b2c5d] hover:bg-amber-100"
+                      >
+                        {lang === 'hi' ? 'प्राइमरी चुनें' : 'Set Main'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGalleryUrls((prev) => prev.filter((_, i) => i !== idx));
+                        }}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-bold text-red-700 hover:bg-red-50"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Category (Var/Vadhu), Serial No & Approval Status */}
@@ -821,6 +1003,7 @@ function MasterBiodataEditorForm({
 
 export function MasterBiodataEditorModal({
   submission,
+  pendingUpdateLink,
   lang,
   canDelete,
   onClose,
@@ -838,6 +1021,8 @@ export function MasterBiodataEditorModal({
 
   if (!submission?.matrimonial) return null;
 
+  const effectiveInitialDetails = pendingUpdateLink?.updatedMatrimonial || submission.matrimonial;
+
   return (
     <div
       role="dialog"
@@ -847,9 +1032,10 @@ export function MasterBiodataEditorModal({
     >
       <div className="h-[96dvh] w-full max-w-6xl">
         <MasterBiodataEditorForm
-          key={submission.id}
+          key={`${submission.id}-${pendingUpdateLink?.token || 'base'}`}
           submission={submission}
-          initialDetails={submission.matrimonial}
+          initialDetails={effectiveInitialDetails}
+          pendingUpdateLink={pendingUpdateLink}
           lang={lang}
           canDelete={canDelete}
           onClose={onClose}

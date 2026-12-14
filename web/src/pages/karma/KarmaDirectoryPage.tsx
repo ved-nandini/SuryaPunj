@@ -38,6 +38,7 @@ import {
   buildMarriedAdminNote,
   buildRecycledAdminNote,
   computeBiodataCompleteness,
+  extractCallableTenDigitPhone,
   formatCandidateDisplayName,
   formatFatherDisplayName,
   isFieldMissingValue,
@@ -62,13 +63,21 @@ import {
 } from '../../lib/directorySort';
 import { computeDirectoryDuplicates } from '../../lib/duplicateDetector';
 import {
+  buildProfileUpdateShareUrl,
+  buildProfileUpdateWhatsAppMessage,
+  extractInitialProfilePhotos,
+} from '../../lib/profileUpdateLinks';
+import {
+  createProfileUpdateLink,
   deleteKarmaSubmission,
   fileToUploadUrl,
   getKarmaConfig,
   getUserLikedProfileIds,
   listDirectorySubmissions,
+  listPendingProfileUpdateLinks,
   listUserPayments,
   moderateSubmission,
+  rejectProfileUpdateLinkByAdmin,
   submitKarmaPayment,
   syncDuplicateIndexForSubmissions,
   toggleUserLikedProfile,
@@ -76,6 +85,7 @@ import {
 import type {
   AppKarmaConfig,
   KarmaPayment,
+  KarmaProfileUpdateLink,
   KarmaSubmission,
   ModerationStatus,
 } from '../../types/models';
@@ -141,6 +151,9 @@ export function KarmaDirectoryPage() {
   const [visibleCount, setVisibleCount] = useState(20);
   const [selectedProfile, setSelectedProfile] = useState<KarmaSubmission | null>(null);
   const [editingProfile, setEditingProfile] = useState<KarmaSubmission | null>(null);
+  const [editingUpdateLink, setEditingUpdateLink] = useState<KarmaProfileUpdateLink | null>(null);
+  const [pendingUpdateLinks, setPendingUpdateLinks] = useState<KarmaProfileUpdateLink[]>([]);
+  const [lastShareUrl, setLastShareUrl] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<KarmaSubmission | null>(null);
   const [bookletOpen, setBookletOpen] = useState(false);
   const [downloadingCardJpeg, setDownloadingCardJpeg] = useState(false);
@@ -170,9 +183,13 @@ export function KarmaDirectoryPage() {
       setConfig(cfg);
       setUserPayments(pays);
       if (user.karmaDirectoryPaid || canManageDirectory) {
-        const dir = await listDirectorySubmissions(canManageDirectory, forceRefresh);
+        const [dir, pendingLinks] = await Promise.all([
+          listDirectorySubmissions(canManageDirectory, forceRefresh),
+          canManageDirectory ? listPendingProfileUpdateLinks() : Promise.resolve([]),
+        ]);
         setProfiles(dir);
         if (canManageDirectory) {
+          setPendingUpdateLinks(pendingLinks);
           void syncDuplicateIndexForSubmissions(dir);
         }
         setShuffleRankMap((prev) =>
@@ -205,11 +222,15 @@ export function KarmaDirectoryPage() {
         setUserPayments(pays);
         setLikedIds(savedLikes);
         if (paidOrAdmin) {
-          const dir = await listDirectorySubmissions(canManageDirectory);
+          const [dir, pendingLinks] = await Promise.all([
+            listDirectorySubmissions(canManageDirectory),
+            canManageDirectory ? listPendingProfileUpdateLinks() : Promise.resolve([]),
+          ]);
           if (active) {
             setProfiles(dir);
             applyShuffleSeed(dir);
             if (canManageDirectory) {
+              setPendingUpdateLinks(pendingLinks);
               void syncDuplicateIndexForSubmissions(dir);
             }
           }
@@ -306,6 +327,46 @@ export function KarmaDirectoryPage() {
       );
     } catch (err) {
       setActionNotice(err instanceof Error ? err.message : 'Action failed');
+    }
+  };
+
+  const handleSendUpdateLink = async (sub: KarmaSubmission, mode: 'whatsapp' | 'copy') => {
+    if (!user || !canManageDirectory || !sub.matrimonial) return;
+    setActionNotice(null);
+    try {
+      const link = await createProfileUpdateLink(sub, {
+        uid: user.uid,
+        displayName: user.displayName,
+      });
+      const shareUrl = buildProfileUpdateShareUrl(link.token);
+      setLastShareUrl(shareUrl);
+      try {
+        await navigator.clipboard?.writeText(shareUrl);
+      } catch {
+        // Clipboard permission optional
+      }
+      const name = formatCandidateDisplayName(sub.matrimonial.candidateName) || sub.refCode;
+      if (mode === 'whatsapp') {
+        const phone10 = extractCallableTenDigitPhone(sub.matrimonial.contactPhone);
+        const msg = buildProfileUpdateWhatsAppMessage(name, sub.refCode, shareUrl, lang);
+        const waUrl = phone10
+          ? `https://wa.me/91${phone10}?text=${encodeURIComponent(msg)}`
+          : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+        window.open(waUrl, '_blank', 'noopener,noreferrer');
+        setActionNotice(
+          lang === 'hi'
+            ? `${name} के लिए नई 2-ओपन अपडेट लिंक जनरेट कर WhatsApp व क्लिपबोर्ड पर तैयार की गई।`
+            : `Fresh 2-open update link generated & opened in WhatsApp for ${name}.`
+        );
+      } else {
+        setActionNotice(
+          lang === 'hi'
+            ? `${name} की नई 2-ओपन अपडेट लिंक कॉपी हो गई! (हर बार नई लिंक जनरेट होती है)`
+            : `Fresh 2-open update link copied for ${name}!`
+        );
+      }
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : 'Failed to create update link');
     }
   };
 
@@ -507,6 +568,14 @@ export function KarmaDirectoryPage() {
     return computeDirectoryDuplicates(activeProfiles, 50);
   }, [activeProfiles, canManageDirectory]);
 
+  const pendingUpdateMap = useMemo(() => {
+    const map = new Map<string, KarmaProfileUpdateLink>();
+    for (const lnk of pendingUpdateLinks) {
+      if (!map.has(lnk.submissionId)) map.set(lnk.submissionId, lnk);
+    }
+    return map;
+  }, [pendingUpdateLinks]);
+
   const filteredProfiles = useMemo(() => {
     const sourcePool =
       canManageDirectory && statusFilter === 'recycle_bin'
@@ -519,7 +588,9 @@ export function KarmaDirectoryPage() {
       if (!m) return false;
       if (!canManageDirectory && p.status !== 'approved') return false;
       if (canManageDirectory && statusFilter !== 'recycle_bin' && statusFilter !== 'married') {
-        if (statusFilter === 'pending' && p.status !== 'pending') return false;
+        if (statusFilter === 'pending' && p.status !== 'pending' && !pendingUpdateMap.has(p.id)) {
+          return false;
+        }
         if (statusFilter === 'approved' && p.status !== 'approved') return false;
         if (statusFilter === 'complete' && !computeBiodataCompleteness(m).isComplete) return false;
         if (statusFilter === 'incomplete' && computeBiodataCompleteness(m).isComplete) return false;
@@ -559,6 +630,7 @@ export function KarmaDirectoryPage() {
     effectiveSortMode,
     shuffleRankMap,
     duplicateMap,
+    pendingUpdateMap,
   ]);
 
   const activeFilterCount =
@@ -574,7 +646,9 @@ export function KarmaDirectoryPage() {
 
   const missingPhotoCount = activeProfiles.filter((p) => !p.matrimonial?.photoUrl).length;
   const approvedCount = activeProfiles.filter((p) => p.status === 'approved').length;
-  const pendingCount = activeProfiles.filter((p) => p.status === 'pending').length;
+  const pendingCount = activeProfiles.filter(
+    (p) => p.status === 'pending' || pendingUpdateMap.has(p.id)
+  ).length;
   const complete100Count = activeProfiles.filter(
     (p) => computeBiodataCompleteness(p.matrimonial).isComplete
   ).length;
@@ -897,9 +971,23 @@ export function KarmaDirectoryPage() {
         {actionNotice && (
           <div
             role="status"
-            className="mt-3 rounded-xl border border-amber-300 bg-white/95 px-3 py-2 text-center text-xs font-extrabold text-[#0b2c5d]"
+            data-testid="directory-action-notice"
+            className="mt-3 space-y-1.5 rounded-xl border border-amber-300 bg-white/95 px-3 py-2 text-center text-xs font-extrabold text-[#0b2c5d]"
           >
-            {actionNotice}
+            <div>{actionNotice}</div>
+            {lastShareUrl && (
+              <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                <a
+                  href={lastShareUrl}
+                  data-testid="generated-update-link-anchor"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="max-w-full truncate font-bold text-emerald-800 underline"
+                >
+                  {lastShareUrl}
+                </a>
+              </div>
+            )}
           </div>
         )}
 
@@ -1305,6 +1393,100 @@ export function KarmaDirectoryPage() {
         />
       )}
 
+      {canManageDirectory && pendingUpdateLinks.length > 0 && (statusFilter === 'all' || statusFilter === 'pending') && (
+        <section
+          data-testid="pending-candidate-updates-banner"
+          className="space-y-2.5 rounded-3xl border-2 border-emerald-400 bg-gradient-to-r from-emerald-50 via-white to-amber-50 p-4 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-black text-emerald-950">
+                {lang === 'hi'
+                  ? `व्यक्तिगत लिंक से प्राप्त कैंडिडेट अपडेट (${pendingUpdateLinks.length} पेंडिंग)`
+                  : `Candidate Self-Updates Awaiting Cross-Check (${pendingUpdateLinks.length} Pending)`}
+              </h3>
+              <p className="text-[11px] font-semibold text-emerald-900/80">
+                {lang === 'hi'
+                  ? 'नीचे "क्रॉस-चेक व पब्लिश" दबाकर नई फ़ोटो (1–3) व बदलाव जांचें और लाइव पब्लिश करें।'
+                  : 'Review submitted photos (1-3) and biodata changes, make small tweaks if needed, and publish live.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {pendingUpdateLinks.map((lnk) => {
+              const targetSub = profiles.find((p) => p.id === lnk.submissionId);
+              const displayName =
+                lnk.updatedMatrimonial?.candidateName || lnk.candidateSnapshot.candidateName;
+              const fallbackSub: KarmaSubmission = targetSub || {
+                id: lnk.submissionId,
+                refCode: lnk.refCode,
+                formType: 'matrimonial',
+                submittedByUid: 'candidate-link',
+                submittedByEmail: 'candidate@suryapunj.org',
+                submittedByName: displayName,
+                status: 'pending',
+                createdAt: lnk.createdAt,
+                matrimonial: lnk.candidateSnapshot,
+              };
+              return (
+                <div
+                  key={lnk.token}
+                  data-testid={`pending-update-item-${lnk.submissionId}`}
+                  className="flex flex-col justify-between gap-2 rounded-2xl border border-emerald-300 bg-white p-3 shadow-2xs"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-xs font-black text-[#0b2c5d]">
+                      <span>{displayName}</span>
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-950">
+                        {lnk.refCode}
+                      </span>
+                    </div>
+                    {lnk.changeNote && (
+                      <p className="mt-1 line-clamp-2 text-[11px] font-semibold text-slate-700">
+                        नोट: {lnk.changeNote}
+                      </p>
+                    )}
+                    <p className="mt-0.5 text-[10px] font-bold text-emerald-800">
+                      {lnk.submittedPhotoUrls?.length
+                        ? `${lnk.submittedPhotoUrls.length} ${lang === 'hi' ? 'फ़ोटो अपलोड किए' : 'photos uploaded'}`
+                        : lang === 'hi'
+                          ? 'बायोडाटा बदलाव भेजा गया'
+                          : 'Biodata update submitted'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      data-testid={`review-pending-update-btn-${lnk.submissionId}`}
+                      onClick={() => {
+                        setEditingUpdateLink(lnk);
+                        setEditingProfile(fallbackSub);
+                      }}
+                      className="flex-1 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-extrabold text-white hover:bg-emerald-800"
+                    >
+                      {lang === 'hi' ? 'क्रॉस-चेक व पब्लिश करें' : 'Cross-Check & Publish'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await rejectProfileUpdateLinkByAdmin(lnk.token, user?.email);
+                        setPendingUpdateLinks((prev) =>
+                          prev.filter((item) => item.token !== lnk.token)
+                        );
+                      }}
+                      className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-800 hover:bg-red-100"
+                    >
+                      {lang === 'hi' ? 'अस्वीकार' : 'Discard'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {canDeleteDirectory && statusFilter === 'married' && (
         <div
           data-testid="master-married-archive-banner"
@@ -1391,10 +1573,19 @@ export function KarmaDirectoryPage() {
                     canMasterEdit={canManageDirectory}
                     canDelete={canDeleteDirectory}
                     isLiked={likedIdSet.has(item.id)}
+                    hasPendingCandidateUpdate={pendingUpdateMap.has(item.id)}
                     onToggleLike={canDeleteDirectory ? (sub) => void handleToggleLike(sub) : undefined}
                     onToggleMarried={(sub, nextMarried) => void handleToggleMarried(sub, nextMarried)}
+                    onSendUpdateLink={
+                      canManageDirectory
+                        ? (sub, mode) => void handleSendUpdateLink(sub, mode)
+                        : undefined
+                    }
                     onPreview={setSelectedProfile}
-                    onEditByMaster={setEditingProfile}
+                    onEditByMaster={(sub) => {
+                      setEditingUpdateLink(pendingUpdateMap.get(sub.id) || null);
+                      setEditingProfile(sub);
+                    }}
                     onApproveByAdmin={(sub) => void handleQuickModerate(sub, 'approved')}
                     onHoldByAdmin={(sub) => void handleQuickModerate(sub, 'pending')}
                     onRestoreFromRecycleBin={(sub) => void handleRestoreFromRecycleBin(sub)}
@@ -1541,13 +1732,20 @@ export function KarmaDirectoryPage() {
                 canMasterEdit={canManageDirectory}
                 canDelete={canDeleteDirectory}
                 isLiked={likedIdSet.has(selectedProfile.id)}
+                hasPendingCandidateUpdate={pendingUpdateMap.has(selectedProfile.id)}
                 onToggleLike={canDeleteDirectory ? (sub) => void handleToggleLike(sub) : undefined}
                 onToggleMarried={(sub, nextMarried) => {
                   setSelectedProfile(null);
                   void handleToggleMarried(sub, nextMarried);
                 }}
+                onSendUpdateLink={
+                  canManageDirectory
+                    ? (sub, mode) => void handleSendUpdateLink(sub, mode)
+                    : undefined
+                }
                 onEditByMaster={(sub) => {
                   setSelectedProfile(null);
+                  setEditingUpdateLink(pendingUpdateMap.get(sub.id) || null);
                   setEditingProfile(sub);
                 }}
                 onApproveByAdmin={(sub) => {
@@ -1563,6 +1761,34 @@ export function KarmaDirectoryPage() {
                   setPendingDelete(sub);
                 }}
               />
+
+              {(() => {
+                const extraGallery = extractInitialProfilePhotos(selectedProfile.matrimonial);
+                if (extraGallery.length <= 1) return null;
+                return (
+                  <div className="mt-3 rounded-2xl border border-amber-200 bg-[#fdf8eb] p-3">
+                    <p className="mb-2 text-xs font-extrabold text-[#0b2c5d]">
+                      {lang === 'hi'
+                        ? `प्रोफ़ाइल फ़ोटो गैलरी (${extraGallery.length} फ़ोटो)`
+                        : `Candidate Photo Gallery (${extraGallery.length} Photos)`}
+                    </p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {extraGallery.map((url, idx) => (
+                        <div
+                          key={`${idx}-${url.slice(0, 20)}`}
+                          className="aspect-[4/5] overflow-hidden rounded-xl border border-amber-300 bg-white shadow-2xs"
+                        >
+                          <img
+                            src={resolveDirectoryPhotoUrl(url)}
+                            alt={`${dispName} ${idx + 1}`}
+                            className="h-full w-full object-cover object-top"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Offscreen 4:5 (600x750) High-Quality Graphic Card for JPEG Download */}
               {canDownload4x5 && mat && (
@@ -1788,14 +2014,32 @@ export function KarmaDirectoryPage() {
       {canManageDirectory && (
         <MasterBiodataEditorModal
           submission={editingProfile}
+          pendingUpdateLink={
+            editingUpdateLink ||
+            (editingProfile ? pendingUpdateMap.get(editingProfile.id) || null : null)
+          }
           lang={lang}
           canDelete={canDeleteDirectory}
-          onClose={() => setEditingProfile(null)}
+          onClose={() => {
+            setEditingProfile(null);
+            setEditingUpdateLink(null);
+          }}
           onSaved={(updatedSub) => {
-            if (updatedSub) {
-              setProfiles((prev) =>
-                prev.map((item) => (item.id === updatedSub.id ? updatedSub : item))
+            const resolvedLink =
+              editingUpdateLink ||
+              (editingProfile ? pendingUpdateMap.get(editingProfile.id) || null : null);
+            if (resolvedLink && updatedSub?.status === 'approved') {
+              setPendingUpdateLinks((prev) =>
+                prev.filter((item) => item.token !== resolvedLink.token)
               );
+            }
+            if (updatedSub) {
+              setProfiles((prev) => {
+                const exists = prev.some((item) => item.id === updatedSub.id);
+                return exists
+                  ? prev.map((item) => (item.id === updatedSub.id ? updatedSub : item))
+                  : [updatedSub, ...prev];
+              });
             } else {
               void loadData(true);
             }

@@ -12,6 +12,7 @@ import { KarmaFeedPage } from './pages/karma/KarmaFeedPage';
 import { KarmaFormsPage } from './pages/karma/KarmaFormsPage';
 import { KarmaVideosPage } from './pages/karma/KarmaVideosPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { ProfileUpdateLinkPage } from './pages/ProfileUpdateLinkPage';
 import { PublicRegisterPage } from './pages/PublicRegisterPage';
 import { SegmentWorkspacePage } from './pages/SegmentWorkspacePage';
 
@@ -30,6 +31,7 @@ function RoleAutoRouter() {
     if (autoRoutedUidRef.current === user.uid) return;
     autoRoutedUidRef.current = user.uid;
 
+    if (location.pathname.startsWith('/profile-update/')) return;
     if (location.pathname === '/') {
       navigate(getStaffAdminLandingRoute(user), { replace: true });
     }
@@ -38,17 +40,30 @@ function RoleAutoRouter() {
   return null;
 }
 
+function GlobalAuthModals() {
+  const { pathname } = useLocation();
+  if (pathname.startsWith('/profile-update/')) {
+    return null;
+  }
+  return (
+    <>
+      <AuthGateModal />
+      <UserOnboardingModal />
+    </>
+  );
+}
+
 export function App() {
   return (
     <LanguageProvider>
       <AuthProvider>
         <BrowserRouter>
           <RoleAutoRouter />
-          <AuthGateModal />
-          <UserOnboardingModal />
+          <GlobalAuthModals />
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/register" element={<PublicRegisterPage />} />
+            <Route path="/profile-update/:token" element={<ProfileUpdateLinkPage />} />
             <Route path="/signup" element={<Navigate to="/register" replace />} />
 
             <Route path="/segment/:segmentId" element={<SegmentWorkspacePage />} />

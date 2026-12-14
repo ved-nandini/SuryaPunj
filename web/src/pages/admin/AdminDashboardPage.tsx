@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ClipboardList,
   IndianRupee,
+  Link2,
   Newspaper,
   PlaySquare,
   Settings,
@@ -21,9 +22,14 @@ import { TopBar } from '../../components/TopBar';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { OTHER_SEGMENTS } from '../../data/organizations';
-import { computeBiodataCompleteness } from '../../lib/biodataCompleteness';
+import { computeBiodataCompleteness, extractCallableTenDigitPhone } from '../../lib/biodataCompleteness';
+import {
+  buildProfileUpdateShareUrl,
+  buildProfileUpdateWhatsAppMessage,
+} from '../../lib/profileUpdateLinks';
 import {
   createKarmaFeedPost,
+  createProfileUpdateLink,
   deleteKarmaFeedPost,
   deleteKarmaSubmission,
   deleteKarmaVideo,
@@ -34,9 +40,11 @@ import {
   listAllSubmissionsForAdmin,
   listKarmaFeed,
   listKarmaVideos,
+  listPendingProfileUpdateLinks,
   listRoleAssignments,
   moderateKarmaVideo,
   moderateSubmission,
+  rejectProfileUpdateLinkByAdmin,
   saveRoleAssignment,
   updateKarmaConfig,
   verifyKarmaPayment,
@@ -46,6 +54,7 @@ import type {
   AppKarmaConfig,
   KarmaFeedPost,
   KarmaPayment,
+  KarmaProfileUpdateLink,
   KarmaSubmission,
   KarmaVideo,
   UserRole,
@@ -70,7 +79,9 @@ export function AdminDashboardPage() {
   const [payments, setPayments] = useState<KarmaPayment[]>([]);
   const [config, setConfig] = useState<AppKarmaConfig | null>(null);
   const [roles, setRoles] = useState<AdminRoleAssignment[]>([]);
+  const [pendingUpdateLinks, setPendingUpdateLinks] = useState<KarmaProfileUpdateLink[]>([]);
   const [editingSubmission, setEditingSubmission] = useState<KarmaSubmission | null>(null);
+  const [editingUpdateLink, setEditingUpdateLink] = useState<KarmaProfileUpdateLink | null>(null);
 
   // New Feed Post form (100% Hindi only)
   const [postTitleHi, setPostTitleHi] = useState('');
@@ -93,13 +104,14 @@ export function AdminDashboardPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [f, v, s, p, cfg, r] = await Promise.all([
+      const [f, v, s, p, cfg, r, pendingLinks] = await Promise.all([
         listKarmaFeed(),
         listKarmaVideos(true),
         listAllSubmissionsForAdmin(),
         listAllPaymentsForAdmin(),
         getKarmaConfig(),
         listRoleAssignments(),
+        listPendingProfileUpdateLinks(),
       ]);
       setPosts(f);
       setVideos(v);
@@ -109,6 +121,7 @@ export function AdminDashboardPage() {
       setUpiId(cfg.upiId);
       setFeeInr(String(cfg.directoryFeeInr));
       setRoles(r);
+      setPendingUpdateLinks(pendingLinks);
     } catch (err) {
       setBannerMsg(err instanceof Error ? err.message : 'Failed to load dashboard data.');
     } finally {
@@ -160,7 +173,8 @@ export function AdminDashboardPage() {
 
   const pendingPaymentsCount = payments.filter((p) => p.status === 'pending').length;
   const pendingVideosCount = videos.filter((v) => v.status === 'pending').length;
-  const pendingSubsCount = submissions.filter((s) => s.status === 'pending').length;
+  const pendingSubsCount =
+    submissions.filter((s) => s.status === 'pending').length + pendingUpdateLinks.length;
 
   const handlePublishPost = async (e: FormEvent) => {
     e.preventDefault();
@@ -393,6 +407,74 @@ export function AdminDashboardPage() {
             {/* 2. SUBMISSIONS (MATRIMONIAL / STUDENT / GAURAV / ENQUIRY) */}
             {activeTab === 'submissions' && (
               <section className="space-y-3">
+                {pendingUpdateLinks.length > 0 && (
+                  <div className="space-y-2.5 rounded-3xl border-2 border-emerald-400 bg-emerald-50/80 p-4 shadow-sm">
+                    <h3 className="text-sm font-black text-emerald-950">
+                      {lang === 'hi'
+                        ? `व्यक्तिगत लिंक से प्राप्त कैंडिडेट अपडेट (${pendingUpdateLinks.length} पेंडिंग)`
+                        : `Candidate Self-Updates Pending Review (${pendingUpdateLinks.length})`}
+                    </h3>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {pendingUpdateLinks.map((lnk) => {
+                        const existingSub = submissions.find((s) => s.id === lnk.submissionId);
+                        const fallbackSub: KarmaSubmission = existingSub || {
+                          id: lnk.submissionId,
+                          refCode: lnk.refCode,
+                          formType: 'matrimonial',
+                          submittedByUid: 'candidate-link',
+                          submittedByEmail: 'candidate@suryapunj.org',
+                          submittedByName:
+                            lnk.updatedMatrimonial?.candidateName ||
+                            lnk.candidateSnapshot.candidateName,
+                          status: 'pending',
+                          createdAt: lnk.createdAt,
+                          matrimonial: lnk.candidateSnapshot,
+                        };
+                        return (
+                          <div
+                            key={lnk.token}
+                            className="space-y-2 rounded-2xl border border-emerald-300 bg-white p-3 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2 font-black text-[#0b2c5d]">
+                              <span>
+                                {lnk.updatedMatrimonial?.candidateName ||
+                                  lnk.candidateSnapshot.candidateName}
+                              </span>
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-950">
+                                {lnk.refCode}
+                              </span>
+                            </div>
+                            {lnk.changeNote && (
+                              <p className="font-semibold text-slate-700">नोट: {lnk.changeNote}</p>
+                            )}
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingUpdateLink(lnk);
+                                  setEditingSubmission(fallbackSub);
+                                }}
+                                className="flex-1 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-extrabold text-white hover:bg-emerald-800"
+                              >
+                                {lang === 'hi' ? 'क्रॉस-चेक व पब्लिश करें' : 'Cross-Check & Publish'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await rejectProfileUpdateLinkByAdmin(lnk.token, user.email);
+                                  await loadAll();
+                                }}
+                                className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-800 hover:bg-red-100"
+                              >
+                                {lang === 'hi' ? 'खारिज' : 'Discard'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 {isMasterAdmin && (
                   <MasterSpreadsheetImportBox
                     lang={lang}
@@ -489,22 +571,69 @@ export function AdminDashboardPage() {
 
                       <div className="mt-3 flex flex-wrap gap-2">
                         {(isKarmaAdmin || isMasterAdmin) && sub.formType === 'matrimonial' && sub.matrimonial && (
-                          <button
-                            type="button"
-                            onClick={() => setEditingSubmission(sub)}
-                            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0b2c5d] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#133c7a]"
-                          >
-                            <Camera className="h-3.5 w-3.5 text-amber-300" />
-                            <span>
-                              {sub.matrimonial.photoUrl
-                                ? lang === 'hi'
-                                  ? 'फ़ोटो / बायोडाटा संपादित करें'
-                                  : 'Edit Photo / Biodata'
-                                : lang === 'hi'
-                                  ? 'फ़ोटो जोड़ें / संपादित करें'
-                                  : 'Add Photo / Edit'}
-                            </span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingUpdateLink(
+                                  pendingUpdateLinks.find((l) => l.submissionId === sub.id) || null
+                                );
+                                setEditingSubmission(sub);
+                              }}
+                              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0b2c5d] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#133c7a]"
+                            >
+                              <Camera className="h-3.5 w-3.5 text-amber-300" />
+                              <span>
+                                {sub.matrimonial.photoUrl
+                                  ? lang === 'hi'
+                                    ? 'फ़ोटो / बायोडाटा संपादित करें'
+                                    : 'Edit Photo / Biodata'
+                                  : lang === 'hi'
+                                    ? 'फ़ोटो जोड़ें / संपादित करें'
+                                    : 'Add Photo / Edit'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const link = await createProfileUpdateLink(sub, {
+                                  uid: user.uid,
+                                  displayName: user.displayName,
+                                });
+                                const shareUrl = buildProfileUpdateShareUrl(link.token);
+                                try {
+                                  await navigator.clipboard?.writeText(shareUrl);
+                                } catch {
+                                  // clipboard optional
+                                }
+                                const phone10 = extractCallableTenDigitPhone(
+                                  sub.matrimonial?.contactPhone
+                                );
+                                if (phone10) {
+                                  const msg = buildProfileUpdateWhatsAppMessage(
+                                    sub.matrimonial?.candidateName || sub.refCode,
+                                    sub.refCode,
+                                    shareUrl,
+                                    lang
+                                  );
+                                  window.open(
+                                    `https://wa.me/91${phone10}?text=${encodeURIComponent(msg)}`,
+                                    '_blank',
+                                    'noopener,noreferrer'
+                                  );
+                                }
+                                setBannerMsg(
+                                  lang === 'hi'
+                                    ? `${sub.matrimonial?.candidateName} की नई 2-ओपन अपडेट लिंक कॉपी हुई: ${shareUrl}`
+                                    : `Fresh 2-open link copied: ${shareUrl}`
+                                );
+                              }}
+                              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-3.5 py-2 text-xs font-extrabold text-[#0b2c5d] hover:bg-amber-100"
+                            >
+                              <Link2 className="h-3.5 w-3.5 text-amber-700" />
+                              <span>{lang === 'hi' ? 'अपडेट लिंक भेजें (2x)' : 'Send Update Link (2x)'}</span>
+                            </button>
+                          </>
                         )}
                         {isMasterAdmin && (
                           <button
@@ -926,8 +1055,12 @@ export function AdminDashboardPage() {
       {(isKarmaAdmin || isMasterAdmin) && (
         <MasterBiodataEditorModal
           submission={editingSubmission}
+          pendingUpdateLink={editingUpdateLink}
           lang={lang}
-          onClose={() => setEditingSubmission(null)}
+          onClose={() => {
+            setEditingSubmission(null);
+            setEditingUpdateLink(null);
+          }}
           onSaved={loadAll}
         />
       )}

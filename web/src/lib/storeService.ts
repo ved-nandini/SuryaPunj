@@ -38,12 +38,19 @@ import {
   encodeLegacyFeedBody,
   sortKarmaFeedPosts,
 } from './karmaFeedCountdown';
+import {
+  PROFILE_UPDATE_MAX_OPENS,
+  PROFILE_UPDATE_MAX_PHOTOS,
+  generateUpdateToken,
+  mergeUpdatedPhotosWithPrimary,
+} from './profileUpdateLinks';
 import type {
   AdminRoleAssignment,
   AppKarmaConfig,
   KarmaFeedPost,
   KarmaHonourRecord,
   KarmaPayment,
+  KarmaProfileUpdateLink,
   KarmaSubmission,
   KarmaVideo,
   MatrimonialDetails,
@@ -162,6 +169,7 @@ const LOCAL_KEYS = {
   likesPrefix: 'suryapunj_liked_profiles_',
   duplicateIndex: 'suryapunj_karma_dup_index_v1',
   duplicateSyncedIds: 'suryapunj_karma_dup_synced_ids_v1',
+  profileUpdateLinks: 'suryapunj_karma_profile_update_links_v1',
 };
 
 export class DuplicateSubmissionError extends Error {
@@ -546,7 +554,7 @@ export async function flushPendingOutbox(): Promise<{
   return activeOutboxFlush;
 }
 
-async function compressImageToDataUrl(file: File, maxLen = 330_000): Promise<string> {
+export async function compressImageToDataUrl(file: File, maxLen = 330_000): Promise<string> {
   const rawUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -1380,6 +1388,10 @@ export async function updateMatrimonialEntryByAdmin(
   status?: ModerationStatus,
   adminNote?: string
 ): Promise<void> {
+  const cleanedGallery = mergeUpdatedPhotosWithPrimary(
+    [matrimonial.photoUrl || '', ...(Array.isArray(matrimonial.galleryUrls) ? matrimonial.galleryUrls : [])],
+    0
+  );
   const cleanedMatrimonial = stripUndefined({
     ...matrimonial,
     candidateName: formatCandidateDisplayName(matrimonial.candidateName) || matrimonial.candidateName?.trim() || NOT_AVAILABLE_TEXT,
@@ -1392,19 +1404,46 @@ export async function updateMatrimonialEntryByAdmin(
     occupation: matrimonial.occupation?.trim() || NOT_AVAILABLE_TEXT,
     cityState: matrimonial.cityState?.trim() || NOT_AVAILABLE_TEXT,
     contactPhone: normalizeMaxTwoPhones(matrimonial.contactPhone) || NOT_AVAILABLE_TEXT,
+    photoUrl: cleanedGallery.primaryPhotoUrl || matrimonial.photoUrl || undefined,
+    galleryUrls: cleanedGallery.galleryUrls.length > 0 ? cleanedGallery.galleryUrls : undefined,
   });
   if (isFirebaseConfigured && db) {
     const firestore = db;
     const matPayload = cleanedMatrimonial as unknown as MatrimonialDetails;
     try {
-      await updateDoc(
-        doc(firestore, 'karmaSubmissions', id),
-        stripUndefined({
-          matrimonial: cleanedMatrimonial,
-          ...(status ? { status } : {}),
-          ...(adminNote !== undefined ? { adminNote } : {}),
-        })
-      );
+      const targetRef = doc(firestore, 'karmaSubmissions', id);
+      try {
+        await updateDoc(
+          targetRef,
+          stripUndefined({
+            matrimonial: cleanedMatrimonial,
+            ...(status ? { status } : {}),
+            ...(adminNote !== undefined ? { adminNote } : {}),
+          })
+        );
+      } catch (updateErr) {
+        const errCode = (updateErr as { code?: string })?.code || '';
+        if (errCode === 'not-found') {
+          const seedFallback = SEED_SUBMISSIONS.find((s) => s.id === id);
+          await setDoc(
+            targetRef,
+            stripUndefined({
+              refCode: seedFallback?.refCode || `JSP-MAT-${id.slice(-4).toUpperCase()}`,
+              formType: 'matrimonial',
+              submittedByUid: seedFallback?.submittedByUid || auth?.currentUser?.uid || 'admin-seed-sync',
+              submittedByEmail:
+                seedFallback?.submittedByEmail || auth?.currentUser?.email?.toLowerCase() || 'suryapunj.official@gmail.com',
+              submittedByName: seedFallback?.submittedByName || auth?.currentUser?.displayName || 'Master Admin',
+              status: status || seedFallback?.status || 'approved',
+              ...(adminNote !== undefined && adminNote !== '' ? { adminNote } : {}),
+              createdAt: serverTimestamp(),
+              matrimonial: cleanedMatrimonial,
+            })
+          );
+        } else {
+          throw updateErr;
+        }
+      }
       invalidateReadCache('submissions:');
       invalidateReadCache('directory:');
       optimisticallyPatchSubmissionSnapshots(id, {
@@ -2066,4 +2105,400 @@ export async function toggleUserLikedProfile(
     }
   }
   return next;
+}
+
+// --- Candidate Self-Update Magic Links (2-open expiry, zero Google login) ---
+function sanitizeMatrimonialForRuleValidation(mat: MatrimonialDetails): MatrimonialDetails {
+  const merged = mergeUpdatedPhotosWithPrimary(
+    [mat.photoUrl || '', ...(Array.isArray(mat.galleryUrls) ? mat.galleryUrls : [])],
+    0
+  );
+  const normalizePhotoPath = (p?: string) => {
+    const v = (p || '').trim();
+    if (!v) return undefined;
+    if (v.startsWith('/directory-photos/')) return v.slice(1);
+    return v;
+  };
+  const galleryCleaned = merged.galleryUrls
+    .map((u) => normalizePhotoPath(u))
+    .filter((u): u is string => Boolean(u))
+    .slice(0, PROFILE_UPDATE_MAX_PHOTOS);
+
+  return stripUndefined({
+    serialNo: mat.serialNo?.trim() || undefined,
+    submittedByRelation: mat.submittedByRelation || 'father',
+    gender: mat.gender === 'bride' ? 'bride' : 'groom',
+    candidateName: (mat.candidateName || NOT_AVAILABLE_TEXT).trim().slice(0, 120) || NOT_AVAILABLE_TEXT,
+    dobOrAge: (mat.dobOrAge || NOT_AVAILABLE_TEXT).trim().slice(0, 80) || NOT_AVAILABLE_TEXT,
+    height: (mat.height || '').trim().slice(0, 40),
+    complexion: mat.complexion?.trim() ? mat.complexion.trim().slice(0, 60) : undefined,
+    education: (mat.education || NOT_AVAILABLE_TEXT).trim().slice(0, 200) || NOT_AVAILABLE_TEXT,
+    occupation: (mat.occupation || NOT_AVAILABLE_TEXT).trim().slice(0, 200) || NOT_AVAILABLE_TEXT,
+    gotraOrKul: (mat.gotraOrKul || NOT_AVAILABLE_TEXT).trim().slice(0, 120) || NOT_AVAILABLE_TEXT,
+    mamaGotra: mat.mamaGotra?.trim() ? mat.mamaGotra.trim().slice(0, 100) : undefined,
+    monthlyIncome: mat.monthlyIncome?.trim() ? mat.monthlyIncome.trim().slice(0, 80) : undefined,
+    fatherName: (mat.fatherName || NOT_AVAILABLE_TEXT).trim().slice(0, 120) || NOT_AVAILABLE_TEXT,
+    motherName: (mat.motherName || '').trim().slice(0, 100),
+    cityState: (mat.cityState || NOT_AVAILABLE_TEXT).trim().slice(0, 150) || NOT_AVAILABLE_TEXT,
+    state: mat.state?.trim() ? mat.state.trim().slice(0, 80) : undefined,
+    district: mat.district?.trim() ? mat.district.trim().slice(0, 100) : undefined,
+    contactPhone: (mat.contactPhone || NOT_AVAILABLE_TEXT).trim().slice(0, 60) || NOT_AVAILABLE_TEXT,
+    about: mat.about?.trim() ? mat.about.trim().slice(0, 2000) : undefined,
+    photoUrl: normalizePhotoPath(merged.primaryPhotoUrl),
+    galleryUrls: galleryCleaned.length > 0 ? galleryCleaned : undefined,
+  }) as unknown as MatrimonialDetails;
+}
+
+export async function createProfileUpdateLink(
+  submission: KarmaSubmission,
+  createdBy: { uid: string; displayName: string }
+): Promise<KarmaProfileUpdateLink> {
+  if (!submission.matrimonial) {
+    throw new Error('Only matrimonial profiles support update links.');
+  }
+  const token = generateUpdateToken(24);
+  const createdAt = new Date().toISOString();
+  const snapshot = sanitizeMatrimonialForRuleValidation(submission.matrimonial);
+  const linkRecord: KarmaProfileUpdateLink = {
+    id: token,
+    token,
+    submissionId: submission.id,
+    refCode: submission.refCode,
+    maxOpens: PROFILE_UPDATE_MAX_OPENS,
+    openCount: 0,
+    status: 'active',
+    candidateSnapshot: snapshot,
+    createdAt,
+    createdByUid: createdBy.uid || 'admin',
+    createdByName: (createdBy.displayName || 'Admin').slice(0, 120),
+  };
+
+  const localList = readLocal<KarmaProfileUpdateLink[]>(LOCAL_KEYS.profileUpdateLinks, []);
+  writeLocal(LOCAL_KEYS.profileUpdateLinks, [linkRecord, ...localList].slice(0, 300));
+
+  if (isFirebaseConfigured && db) {
+    try {
+      await runFirestoreWrite(() =>
+        setDoc(
+          doc(db!, 'karmaProfileUpdateLinks', token),
+          stripUndefined({
+            token,
+            submissionId: submission.id,
+            refCode: submission.refCode,
+            maxOpens: PROFILE_UPDATE_MAX_OPENS,
+            openCount: 0,
+            status: 'active',
+            candidateSnapshot: snapshot,
+            createdAt: serverTimestamp(),
+            createdByUid: linkRecord.createdByUid,
+            createdByName: linkRecord.createdByName,
+          })
+        )
+      );
+    } catch (err) {
+      // Surface write errors cleanly only if Firebase was expected to succeed for signed-in admins
+      if (!isFirestoreRecoverableReadError(err)) {
+        throw formatFirestoreWriteError(err);
+      }
+    }
+  }
+  return linkRecord;
+}
+
+export type OpenProfileUpdateLinkResult =
+  | { state: 'active'; link: KarmaProfileUpdateLink }
+  | { state: 'already_submitted'; link: KarmaProfileUpdateLink }
+  | { state: 'expired'; link?: KarmaProfileUpdateLink }
+  | { state: 'not_found' };
+
+const recentLinkConsumeCache = new Map<
+  string,
+  { timestampMs: number; result: OpenProfileUpdateLinkResult }
+>();
+
+export async function openAndConsumeProfileUpdateLink(
+  token: string
+): Promise<OpenProfileUpdateLinkResult> {
+  const cleanToken = (token || '').trim();
+  if (cleanToken.length < 20) return { state: 'not_found' };
+
+  const cached = recentLinkConsumeCache.get(cleanToken);
+  if (cached && Date.now() - cached.timestampMs < 1500) {
+    return cached.result;
+  }
+
+  const recordConsumeResult = (res: OpenProfileUpdateLinkResult): OpenProfileUpdateLinkResult => {
+    recentLinkConsumeCache.set(cleanToken, { timestampMs: Date.now(), result: res });
+    return res;
+  };
+
+  if (isFirebaseConfigured && db) {
+    try {
+      const refDoc = doc(db, 'karmaProfileUpdateLinks', cleanToken);
+      const snap = await getDoc(refDoc);
+      if (snap.exists()) {
+        const raw = mapWithCreatedAt<KarmaProfileUpdateLink>(
+          snap.id,
+          snap.data() as Record<string, unknown>
+        );
+        const maxOpens = Math.max(1, Number(raw.maxOpens || PROFILE_UPDATE_MAX_OPENS));
+        const usedOpens = Math.max(0, Number(raw.openCount || 0));
+
+        if (raw.status === 'expired' || raw.status === 'rejected' || usedOpens >= maxOpens) {
+          return recordConsumeResult({ state: 'expired', link: raw });
+        }
+        if (raw.status === 'submitted' || raw.status === 'approved') {
+          return recordConsumeResult({ state: 'already_submitted', link: raw });
+        }
+
+        const nextOpenCount = usedOpens + 1;
+        await updateDoc(refDoc, {
+          openCount: nextOpenCount,
+          lastOpenedAt: serverTimestamp(),
+        });
+        const updatedLink: KarmaProfileUpdateLink = {
+          ...raw,
+          openCount: nextOpenCount,
+          lastOpenedAt: new Date().toISOString(),
+        };
+        const localList = readLocal<KarmaProfileUpdateLink[]>(LOCAL_KEYS.profileUpdateLinks, []);
+        writeLocal(
+          LOCAL_KEYS.profileUpdateLinks,
+          [updatedLink, ...localList.filter((item) => item.token !== cleanToken)].slice(0, 300)
+        );
+        return recordConsumeResult({ state: 'active', link: updatedLink });
+      }
+    } catch (err) {
+      if (!isFirestoreRecoverableReadError(err)) {
+        // Fall back to local cache if permission or offline
+      }
+    }
+  }
+
+  const localList = readLocal<KarmaProfileUpdateLink[]>(LOCAL_KEYS.profileUpdateLinks, []);
+  const found = localList.find((item) => item.token === cleanToken || item.id === cleanToken);
+  if (!found) return { state: 'not_found' };
+
+  const maxOpens = Math.max(1, Number(found.maxOpens || PROFILE_UPDATE_MAX_OPENS));
+  const usedOpens = Math.max(0, Number(found.openCount || 0));
+
+  if (found.status === 'expired' || found.status === 'rejected' || usedOpens >= maxOpens) {
+    return recordConsumeResult({ state: 'expired', link: found });
+  }
+  if (found.status === 'submitted' || found.status === 'approved') {
+    return recordConsumeResult({ state: 'already_submitted', link: found });
+  }
+
+  const nextOpenCount = usedOpens + 1;
+  const updatedLocal: KarmaProfileUpdateLink = {
+    ...found,
+    openCount: nextOpenCount,
+    lastOpenedAt: new Date().toISOString(),
+  };
+  writeLocal(
+    LOCAL_KEYS.profileUpdateLinks,
+    localList.map((item) => (item.token === cleanToken ? updatedLocal : item))
+  );
+  return recordConsumeResult({ state: 'active', link: updatedLocal });
+}
+
+export async function submitCandidateProfileUpdate(params: {
+  token: string;
+  updatedMatrimonial: MatrimonialDetails;
+  submittedPhotoUrls: string[];
+  selectedPrimaryPhotoIndex: number;
+  changeNote?: string;
+}): Promise<KarmaProfileUpdateLink> {
+  const cleanToken = params.token.trim();
+  const merged = mergeUpdatedPhotosWithPrimary(
+    params.submittedPhotoUrls,
+    params.selectedPrimaryPhotoIndex
+  );
+  const sanitizedMat = sanitizeMatrimonialForRuleValidation({
+    ...params.updatedMatrimonial,
+    photoUrl: merged.primaryPhotoUrl || params.updatedMatrimonial.photoUrl,
+    galleryUrls: merged.galleryUrls,
+  });
+  const submittedAt = new Date().toISOString();
+  const cleanChangeNote = params.changeNote?.trim().slice(0, 2000) || '';
+  const safePrimaryIdx = Math.max(
+    0,
+    Math.min(2, Number.isInteger(params.selectedPrimaryPhotoIndex) ? params.selectedPrimaryPhotoIndex : 0)
+  );
+
+  if (isFirebaseConfigured && db) {
+    const refDoc = doc(db, 'karmaProfileUpdateLinks', cleanToken);
+    try {
+      await updateDoc(
+        refDoc,
+        stripUndefined({
+          status: 'submitted',
+          updatedMatrimonial: sanitizedMat,
+          submittedPhotoUrls: merged.galleryUrls,
+          selectedPrimaryPhotoIndex: safePrimaryIdx,
+          changeNote: cleanChangeNote,
+          submittedAt: serverTimestamp(),
+        })
+      );
+      const snap = await getDoc(refDoc);
+      if (snap.exists()) {
+        const updated = mapWithCreatedAt<KarmaProfileUpdateLink>(
+          snap.id,
+          snap.data() as Record<string, unknown>
+        );
+        recentLinkConsumeCache.delete(cleanToken);
+        const localList = readLocal<KarmaProfileUpdateLink[]>(LOCAL_KEYS.profileUpdateLinks, []);
+        writeLocal(
+          LOCAL_KEYS.profileUpdateLinks,
+          [updated, ...localList.filter((item) => item.token !== cleanToken)].slice(0, 300)
+        );
+        return updated;
+      }
+    } catch (err) {
+      if (!isFirestoreRecoverableReadError(err)) {
+        throw formatFirestoreWriteError(err);
+      }
+    }
+  }
+
+  const localList = readLocal<KarmaProfileUpdateLink[]>(LOCAL_KEYS.profileUpdateLinks, []);
+  const target = localList.find((item) => item.token === cleanToken || item.id === cleanToken);
+  if (!target) {
+    throw new Error('Update link not found or expired.');
+  }
+  const updatedLocal: KarmaProfileUpdateLink = {
+    ...target,
+    status: 'submitted',
+    updatedMatrimonial: sanitizedMat,
+    submittedPhotoUrls: merged.galleryUrls,
+    selectedPrimaryPhotoIndex: safePrimaryIdx,
+    changeNote: cleanChangeNote,
+    submittedAt,
+  };
+  recentLinkConsumeCache.delete(cleanToken);
+  writeLocal(
+    LOCAL_KEYS.profileUpdateLinks,
+    localList.map((item) => (item.token === cleanToken ? updatedLocal : item))
+  );
+  return updatedLocal;
+}
+
+export async function listPendingProfileUpdateLinks(): Promise<KarmaProfileUpdateLink[]> {
+  if (isFirebaseConfigured && db) {
+    try {
+      const q = query(
+        collection(db, 'karmaProfileUpdateLinks'),
+        where('status', '==', 'submitted')
+      );
+      const snap = await getDocs(q);
+      const remoteList = snap.docs
+        .map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          const mapped = mapWithCreatedAt<KarmaProfileUpdateLink>(d.id, data);
+          return {
+            ...mapped,
+            submittedAt: data.submittedAt ? toIsoString(data.submittedAt) : mapped.createdAt,
+            lastOpenedAt: data.lastOpenedAt ? toIsoString(data.lastOpenedAt) : undefined,
+            reviewedAt: data.reviewedAt ? toIsoString(data.reviewedAt) : undefined,
+          };
+        })
+        .sort((a, b) => (b.submittedAt || b.createdAt).localeCompare(a.submittedAt || a.createdAt));
+      return remoteList;
+    } catch {
+      // Fallback to localStorage cache
+    }
+  }
+  return readLocal<KarmaProfileUpdateLink[]>(LOCAL_KEYS.profileUpdateLinks, [])
+    .filter((item) => item.status === 'submitted')
+    .sort((a, b) => (b.submittedAt || b.createdAt).localeCompare(a.submittedAt || a.createdAt));
+}
+
+export async function approveProfileUpdateLinkByAdmin(params: {
+  link: KarmaProfileUpdateLink;
+  finalMatrimonial: MatrimonialDetails;
+  targetStatus: ModerationStatus;
+  adminNote?: string;
+  reviewerEmail?: string | null;
+}): Promise<void> {
+  const sanitized = sanitizeMatrimonialForRuleValidation(params.finalMatrimonial);
+  await updateMatrimonialEntryByAdmin(
+    params.link.submissionId,
+    sanitized,
+    params.targetStatus,
+    params.adminNote
+  );
+
+  const nextLinkStatus = params.targetStatus === 'approved' ? 'approved' : 'submitted';
+  const reviewedAt = new Date().toISOString();
+  const localList = readLocal<KarmaProfileUpdateLink[]>(LOCAL_KEYS.profileUpdateLinks, []);
+  writeLocal(
+    LOCAL_KEYS.profileUpdateLinks,
+    localList.map((item) =>
+      item.token === params.link.token
+        ? {
+            ...item,
+            status: nextLinkStatus,
+            updatedMatrimonial: sanitized,
+            reviewedAt,
+            reviewedByEmail: params.reviewerEmail || undefined,
+          }
+        : item
+    )
+  );
+
+  if (isFirebaseConfigured && db) {
+    try {
+      await runFirestoreWrite(() =>
+        updateDoc(
+          doc(db!, 'karmaProfileUpdateLinks', params.link.token),
+          stripUndefined({
+            status: nextLinkStatus,
+            updatedMatrimonial: sanitized,
+            reviewedAt: serverTimestamp(),
+            reviewedByEmail: (params.reviewerEmail || 'admin@suryapunj.org').slice(0, 254),
+          })
+        )
+      );
+    } catch {
+      // Ignore if link exists only in local cache
+    }
+  }
+}
+
+export async function rejectProfileUpdateLinkByAdmin(
+  linkToken: string,
+  reviewerEmail?: string | null
+): Promise<void> {
+  const cleanToken = linkToken.trim();
+  const localList = readLocal<KarmaProfileUpdateLink[]>(LOCAL_KEYS.profileUpdateLinks, []);
+  writeLocal(
+    LOCAL_KEYS.profileUpdateLinks,
+    localList.map((item) =>
+      item.token === cleanToken
+        ? {
+            ...item,
+            status: 'rejected',
+            reviewedAt: new Date().toISOString(),
+            reviewedByEmail: reviewerEmail || undefined,
+          }
+        : item
+    )
+  );
+
+  if (isFirebaseConfigured && db) {
+    try {
+      await runFirestoreWrite(() =>
+        updateDoc(
+          doc(db!, 'karmaProfileUpdateLinks', cleanToken),
+          stripUndefined({
+            status: 'rejected',
+            reviewedAt: serverTimestamp(),
+            reviewedByEmail: (reviewerEmail || 'admin@suryapunj.org').slice(0, 254),
+          })
+        )
+      );
+    } catch {
+      // Ignore offline/local cache error
+    }
+  }
 }
