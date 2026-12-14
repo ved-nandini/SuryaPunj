@@ -29,15 +29,18 @@ import {
   PROFILE_UPDATE_MAX_PHOTOS,
   buildProfileUpdateShareUrl,
   computeFieldChangesSummary,
+  computeRemainingOpens,
   copyTextToClipboard,
   extractInitialProfilePhotos,
   generateUpdateToken,
+  isUpdateLinkExpired,
   mergeUpdatedPhotosWithPrimary,
 } from '../lib/profileUpdateLinks';
 import {
   approveProfileUpdateLinkByAdmin,
-  createProfileUpdateLink,
   fileToUploadUrl,
+  getOrCreateActiveProfileUpdateLink,
+  getProfileUpdateLinkStatusForSubmission,
   updateMatrimonialEntryByAdmin,
 } from '../lib/storeService';
 import type {
@@ -51,10 +54,12 @@ import type {
 export interface MasterBiodataEditorModalProps {
   submission: KarmaSubmission | null;
   pendingUpdateLink?: KarmaProfileUpdateLink | null;
+  existingActiveLink?: KarmaProfileUpdateLink | null;
   lang: Language;
   canDelete?: boolean;
   onClose: () => void;
   onSaved: (updatedSubmission?: KarmaSubmission) => Promise<void> | void;
+  onLinkUpdated?: (link: KarmaProfileUpdateLink) => void;
   onDelete?: (submission: KarmaSubmission) => void;
 }
 
@@ -171,19 +176,23 @@ function MasterBiodataEditorForm({
   submission,
   initialDetails,
   pendingUpdateLink,
+  existingActiveLink,
   lang,
   canDelete,
   onClose,
   onSaved,
+  onLinkUpdated,
   onDelete,
 }: {
   submission: KarmaSubmission;
   initialDetails: MatrimonialDetails;
   pendingUpdateLink?: KarmaProfileUpdateLink | null;
+  existingActiveLink?: KarmaProfileUpdateLink | null;
   lang: Language;
   canDelete?: boolean;
   onClose: () => void;
   onSaved: (updatedSubmission?: KarmaSubmission) => Promise<void> | void;
+  onLinkUpdated?: (link: KarmaProfileUpdateLink) => void;
   onDelete?: (submission: KarmaSubmission) => void;
 }) {
   const { user } = useAuth();
@@ -229,7 +238,35 @@ function MasterBiodataEditorForm({
   const [error, setError] = useState<string | null>(null);
   const [copiedBackup, setCopiedBackup] = useState(false);
   const [copyingLink, setCopyingLink] = useState(false);
-  const [generatedLinkUrl, setGeneratedLinkUrl] = useState<string | null>(null);
+  const [activeLink, setActiveLink] = useState<KarmaProfileUpdateLink | null>(() =>
+    existingActiveLink && existingActiveLink.status === 'active' && !isUpdateLinkExpired(existingActiveLink)
+      ? existingActiveLink
+      : null
+  );
+  const [latestLink, setLatestLink] = useState<KarmaProfileUpdateLink | null>(null);
+  const [loadingLinkState, setLoadingLinkState] = useState(true);
+  const [copiedFlash, setCopiedFlash] = useState(false);
+  const onLinkUpdatedRef = useRef(onLinkUpdated);
+  onLinkUpdatedRef.current = onLinkUpdated;
+
+  useEffect(() => {
+    let active = true;
+    void getProfileUpdateLinkStatusForSubmission(submission.id)
+      .then((res) => {
+        if (!active) return;
+        setActiveLink(res.activeLink);
+        setLatestLink(res.latestLink);
+        if (res.activeLink) {
+          onLinkUpdatedRef.current?.(res.activeLink);
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingLinkState(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [submission.id]);
 
   const mergedContactPhone =
     phone1.trim() === NOT_AVAILABLE_TEXT
@@ -242,23 +279,44 @@ function MasterBiodataEditorForm({
     photoUrl: previewUrl,
   });
 
-  const handleCopyProfileLink = async () => {
+  const activeShareUrl = activeLink ? buildProfileUpdateShareUrl(activeLink.token) : null;
+
+  const handleLinkButtonClick = async () => {
     if (!user) return;
-    setCopyingLink(true);
     setError(null);
-    const token = generateUpdateToken(24);
-    const url = buildProfileUpdateShareUrl(token);
-    copyTextToClipboard(url);
-    setGeneratedLinkUrl(url);
+
+    // If an active unexpired link already exists, copy ONLY that exact link (never regenerate!)
+    if (activeLink && activeLink.status === 'active' && !isUpdateLinkExpired(activeLink)) {
+      const sameUrl = buildProfileUpdateShareUrl(activeLink.token);
+      copyTextToClipboard(sameUrl);
+      setCopiedFlash(true);
+      setTimeout(() => setCopiedFlash(false), 2400);
+      return;
+    }
+
+    // No active link exists (or previous expired 2/2 / submitted) -> generate ONE new persistent active link
+    setCopyingLink(true);
+    const preToken = generateUpdateToken(24);
+    const preUrl = buildProfileUpdateShareUrl(preToken);
+    copyTextToClipboard(preUrl);
     try {
-      await createProfileUpdateLink(
+      const result = await getOrCreateActiveProfileUpdateLink(
         submission,
         {
           uid: user.uid,
           displayName: user.displayName,
         },
-        token
+        preToken
       );
+      const finalUrl = buildProfileUpdateShareUrl(result.link.token);
+      if (finalUrl !== preUrl) {
+        copyTextToClipboard(finalUrl);
+      }
+      setActiveLink(result.link);
+      setLatestLink(result.link);
+      onLinkUpdated?.(result.link);
+      setCopiedFlash(true);
+      setTimeout(() => setCopiedFlash(false), 2400);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to generate link');
     } finally {
@@ -580,15 +638,17 @@ function MasterBiodataEditorForm({
               <button
                 type="button"
                 data-testid="modal-copy-update-link-btn"
-                disabled={copyingLink}
-                onClick={() => void handleCopyProfileLink()}
+                disabled={copyingLink || loadingLinkState}
+                onClick={() => void handleLinkButtonClick()}
                 className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold shadow-2xs transition disabled:opacity-50 ${
-                  generatedLinkUrl
+                  copiedFlash
                     ? 'border-emerald-600 bg-emerald-600 text-white'
-                    : 'border-amber-400 bg-white text-[#0b2c5d] hover:bg-amber-100'
+                    : activeLink
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950 hover:bg-emerald-100'
+                      : 'border-amber-400 bg-white text-[#0b2c5d] hover:bg-amber-100'
                 }`}
               >
-                {generatedLinkUrl ? (
+                {copiedFlash ? (
                   <Check className="h-3.5 w-3.5" />
                 ) : (
                   <Copy className="h-3.5 w-3.5 text-amber-700" />
@@ -598,35 +658,61 @@ function MasterBiodataEditorForm({
                     ? lang === 'hi'
                       ? 'लिंक बन रहा है...'
                       : 'Generating...'
-                    : generatedLinkUrl
+                    : loadingLinkState
                       ? lang === 'hi'
-                        ? 'नई लिंक कॉपी हो गई!'
-                        : 'Link Copied!'
-                      : lang === 'hi'
-                        ? 'अपडेट लिंक कॉपी करें'
-                        : 'Copy Update Link'}
+                        ? 'लिंक जांच रहा है...'
+                        : 'Checking link...'
+                      : copiedFlash
+                        ? lang === 'hi'
+                          ? 'लिंक कॉपी हो गई!'
+                          : 'Link Copied!'
+                        : activeLink
+                          ? lang === 'hi'
+                            ? 'मौजूदा लिंक कॉपी करें'
+                            : 'Copy Active Link'
+                          : lang === 'hi'
+                            ? 'नई अपडेट लिंक जनरेट करें'
+                            : 'Generate Update Link'}
                 </span>
               </button>
             </div>
-            {generatedLinkUrl && (
+            {activeShareUrl && activeLink && (
               <div
                 data-testid="modal-generated-link-box"
-                className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-left text-[11px]"
+                className="space-y-1 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-left text-[11px]"
               >
-                <p className="font-black text-emerald-950">
-                  {lang === 'hi'
-                    ? '✓ नई 2-ओपन अपडेट लिंक कॉपी हो गई (सोशल मीडिया / परिवार को पेस्ट कर भेजें):'
-                    : '✓ Fresh 2-open update link copied (paste & share anywhere):'}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-black text-emerald-950">
+                    {copiedFlash
+                      ? lang === 'hi'
+                        ? '✓ यही सक्रिय लिंक क्लिपबोर्ड पर कॉपी हो गई (कहीं भी पेस्ट करें):'
+                        : '✓ Active link copied to clipboard:'
+                      : lang === 'hi'
+                        ? 'सक्रिय अपडेट लिंक (जब तक एक्सपायर न हो, यही लिंक रहेगी):'
+                        : 'Active Update Link (persists until used/expired):'}
+                  </p>
+                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-black text-emerald-900 ring-1 ring-emerald-300">
+                    {lang === 'hi'
+                      ? `${activeLink.openCount}/${activeLink.maxOpens} बार खुली • ${computeRemainingOpens(activeLink)} शेष`
+                      : `${activeLink.openCount}/${activeLink.maxOpens} opens • ${computeRemainingOpens(activeLink)} left`}
+                  </span>
+                </div>
                 <a
-                  href={generatedLinkUrl}
+                  href={activeShareUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-0.5 block truncate font-bold text-[#0b2c5d] underline"
+                  className="block truncate font-bold text-[#0b2c5d] underline"
                 >
-                  {generatedLinkUrl}
+                  {activeShareUrl}
                 </a>
               </div>
+            )}
+            {!loadingLinkState && !activeLink && latestLink && (
+              <p className="text-[11px] font-bold text-amber-900">
+                {lang === 'hi'
+                  ? `पिछली लिंक उपयोग / एक्सपायर हो चुकी है (${latestLink.openCount}/${latestLink.maxOpens}) — अब "नई अपडेट लिंक जनरेट करें" पर क्लिक कर नई लिंक बना सकते हैं।`
+                  : `Previous link expired/submitted (${latestLink.openCount}/${latestLink.maxOpens}) — click above to generate a new link.`}
+              </p>
             )}
           </div>
         </div>
@@ -1062,10 +1148,12 @@ function MasterBiodataEditorForm({
 export function MasterBiodataEditorModal({
   submission,
   pendingUpdateLink,
+  existingActiveLink,
   lang,
   canDelete,
   onClose,
   onSaved,
+  onLinkUpdated,
   onDelete,
 }: MasterBiodataEditorModalProps) {
   useEffect(() => {
@@ -1094,10 +1182,12 @@ export function MasterBiodataEditorModal({
           submission={submission}
           initialDetails={effectiveInitialDetails}
           pendingUpdateLink={pendingUpdateLink}
+          existingActiveLink={existingActiveLink}
           lang={lang}
           canDelete={canDelete}
           onClose={onClose}
           onSaved={onSaved}
+          onLinkUpdated={onLinkUpdated}
           onDelete={onDelete}
         />
       </div>

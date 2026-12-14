@@ -42,6 +42,7 @@ import {
   PROFILE_UPDATE_MAX_OPENS,
   PROFILE_UPDATE_MAX_PHOTOS,
   generateUpdateToken,
+  isUpdateLinkExpired,
   mergeUpdatedPhotosWithPrimary,
 } from './profileUpdateLinks';
 import type {
@@ -2382,6 +2383,104 @@ export async function submitCandidateProfileUpdate(params: {
     localList.map((item) => (item.token === cleanToken ? updatedLocal : item))
   );
   return updatedLocal;
+}
+
+export async function listActiveProfileUpdateLinks(): Promise<KarmaProfileUpdateLink[]> {
+  const localActive = readLocal<KarmaProfileUpdateLink[]>(LOCAL_KEYS.profileUpdateLinks, []).filter(
+    (item) => item.status === 'active' && !isUpdateLinkExpired(item)
+  );
+  if (isFirebaseConfigured && db) {
+    try {
+      const q = query(
+        collection(db, 'karmaProfileUpdateLinks'),
+        where('status', '==', 'active')
+      );
+      const snap = await getDocs(q);
+      const remoteList = snap.docs
+        .map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          const mapped = mapWithCreatedAt<KarmaProfileUpdateLink>(d.id, data);
+          return {
+            ...mapped,
+            lastOpenedAt: data.lastOpenedAt ? toIsoString(data.lastOpenedAt) : undefined,
+          };
+        })
+        .filter((item) => !isUpdateLinkExpired(item))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+      const nonActiveLocal = readLocal<KarmaProfileUpdateLink[]>(
+        LOCAL_KEYS.profileUpdateLinks,
+        []
+      ).filter((item) => item.status !== 'active' || isUpdateLinkExpired(item));
+      writeLocal(
+        LOCAL_KEYS.profileUpdateLinks,
+        [...remoteList, ...nonActiveLocal].slice(0, 300)
+      );
+      return remoteList;
+    } catch {
+      // Fallback to localStorage cache
+    }
+  }
+  return localActive.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function getProfileUpdateLinkStatusForSubmission(
+  submissionId: string
+): Promise<{ activeLink: KarmaProfileUpdateLink | null; latestLink: KarmaProfileUpdateLink | null }> {
+  const localMatches = readLocal<KarmaProfileUpdateLink[]>(LOCAL_KEYS.profileUpdateLinks, [])
+    .filter((item) => item.submissionId === submissionId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  if (isFirebaseConfigured && db) {
+    try {
+      const q = query(
+        collection(db, 'karmaProfileUpdateLinks'),
+        where('submissionId', '==', submissionId)
+      );
+      const snap = await getDocs(q);
+      const remoteMatches = snap.docs
+        .map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          const mapped = mapWithCreatedAt<KarmaProfileUpdateLink>(d.id, data);
+          return {
+            ...mapped,
+            lastOpenedAt: data.lastOpenedAt ? toIsoString(data.lastOpenedAt) : undefined,
+            submittedAt: data.submittedAt ? toIsoString(data.submittedAt) : undefined,
+            reviewedAt: data.reviewedAt ? toIsoString(data.reviewedAt) : undefined,
+          };
+        })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+      const remoteTokens = new Set(remoteMatches.map((m) => m.token));
+      const merged = [
+        ...remoteMatches,
+        ...localMatches.filter((m) => !remoteTokens.has(m.token)),
+      ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+      const activeLink =
+        merged.find((item) => item.status === 'active' && !isUpdateLinkExpired(item)) || null;
+      return { activeLink, latestLink: merged[0] || null };
+    } catch {
+      // Fall back to local cache
+    }
+  }
+
+  const activeLink =
+    localMatches.find((item) => item.status === 'active' && !isUpdateLinkExpired(item)) || null;
+  return { activeLink, latestLink: localMatches[0] || null };
+}
+
+export async function getOrCreateActiveProfileUpdateLink(
+  submission: KarmaSubmission,
+  createdBy: { uid: string; displayName: string },
+  preGeneratedToken?: string
+): Promise<{ link: KarmaProfileUpdateLink; createdNew: boolean }> {
+  const { activeLink } = await getProfileUpdateLinkStatusForSubmission(submission.id);
+  if (activeLink) {
+    return { link: activeLink, createdNew: false };
+  }
+  const created = await createProfileUpdateLink(submission, createdBy, preGeneratedToken);
+  return { link: created, createdNew: true };
 }
 
 export async function listPendingProfileUpdateLinks(): Promise<KarmaProfileUpdateLink[]> {

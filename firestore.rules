@@ -101,11 +101,19 @@ service cloud.firestore {
     }
 
     function isKarmaAdmin() {
-      return isMasterAdmin() || (
-        userExists() &&
-        currentUserData().role == 'admin' &&
-        currentUserData().assignedSegments is list &&
-        ('karma' in currentUserData().assignedSegments || 'all' in currentUserData().assignedSegments)
+      return isSignedIn() && (
+        isDesignatedMasterAdminEmail() ||
+        ('role' in request.auth.token && request.auth.token.role == 'master_admin') ||
+        (
+          userExists() && (
+            currentUserData().role == 'master_admin' ||
+            (
+              currentUserData().role == 'admin' &&
+              currentUserData().assignedSegments is list &&
+              ('karma' in currentUserData().assignedSegments || 'all' in currentUserData().assignedSegments)
+            )
+          )
+        )
       );
     }
 
@@ -357,19 +365,23 @@ service cloud.firestore {
         (!('showInHomeFeed' in data) || data.showInHomeFeed is bool);
     }
 
-    function isValidDirectoryPhotoPath(url) {
+    function isValidMatrimonialPhoto(url) {
       return url is string &&
-        url.size() <= 200 &&
-        !url.matches(".*\\.\\..*") &&
-        url.matches("^directory-photos/[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)$");
+        url.size() >= 8 &&
+        url.size() <= 450000 &&
+        (
+          (url.size() <= 2000 && (url.matches("^https://.*") || url.matches("^http://.*"))) ||
+          url.matches("^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$") ||
+          (url.size() <= 200 && !url.matches(".*\\.\\..*") && url.matches("^directory-photos/[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)$"))
+        );
     }
 
     function isValidMatrimonialGalleryUrls(urls) {
       return urls is list &&
         urls.size() <= 3 &&
-        (urls.size() < 1 || isValidMediaUrl(urls[0]) || isValidDirectoryPhotoPath(urls[0])) &&
-        (urls.size() < 2 || isValidMediaUrl(urls[1]) || isValidDirectoryPhotoPath(urls[1])) &&
-        (urls.size() < 3 || isValidMediaUrl(urls[2]) || isValidDirectoryPhotoPath(urls[2]));
+        (urls.size() < 1 || (urls[0] is string && urls[0].size() <= 450000)) &&
+        (urls.size() < 2 || (urls[1] is string && urls[1].size() <= 450000)) &&
+        (urls.size() < 3 || (urls[2] is string && urls[2].size() <= 450000));
     }
 
     function isValidMatrimonialDetails(m) {
@@ -387,30 +399,26 @@ service cloud.firestore {
       return m is map &&
         hasOnlyAllowedFields(m, allowed) &&
         hasRequiredFields(m, required) &&
-        isValidOptionalStringInMap(m, 'serialNo', 24) &&
+        m.get('serialNo', '') is string && m.get('serialNo', '').size() <= 24 &&
         m.submittedByRelation in ['self', 'father', 'mother', 'relative'] &&
         m.gender in ['groom', 'bride'] &&
-        isNonEmptyString(m.candidateName, 120) &&
-        isNonEmptyString(m.dobOrAge, 80) &&
-        isBoundedString(m.height, 0, 40) &&
-        isValidOptionalStringInMap(m, 'complexion', 60) &&
-        isNonEmptyString(m.education, 200) &&
-        isNonEmptyString(m.occupation, 200) &&
-        isNonEmptyString(m.gotraOrKul, 120) &&
-        isValidOptionalStringInMap(m, 'mamaGotra', 100) &&
-        isValidOptionalStringInMap(m, 'monthlyIncome', 80) &&
-        isNonEmptyString(m.fatherName, 120) &&
+        m.candidateName is string && m.candidateName.size() >= 1 && m.candidateName.size() <= 120 &&
+        m.dobOrAge is string && m.dobOrAge.size() <= 80 &&
+        m.height is string && m.height.size() <= 40 &&
+        m.get('complexion', '') is string && m.get('complexion', '').size() <= 60 &&
+        m.education is string && m.education.size() <= 200 &&
+        m.occupation is string && m.occupation.size() <= 200 &&
+        m.gotraOrKul is string && m.gotraOrKul.size() <= 120 &&
+        m.get('mamaGotra', '') is string && m.get('mamaGotra', '').size() <= 100 &&
+        m.get('monthlyIncome', '') is string && m.get('monthlyIncome', '').size() <= 80 &&
+        m.fatherName is string && m.fatherName.size() >= 1 && m.fatherName.size() <= 120 &&
         m.motherName is string && m.motherName.size() <= 100 &&
-        isNonEmptyString(m.cityState, 150) &&
-        isValidOptionalStringInMap(m, 'state', 80) &&
-        isValidOptionalStringInMap(m, 'district', 100) &&
-        isNonEmptyString(m.contactPhone, 60) &&
-        isValidOptionalStringInMap(m, 'about', 2000) &&
-        (
-          !('photoUrl' in m) ||
-          isValidMediaUrl(m.photoUrl) ||
-          isValidDirectoryPhotoPath(m.photoUrl)
-        ) &&
+        m.cityState is string && m.cityState.size() <= 150 &&
+        m.get('state', '') is string && m.get('state', '').size() <= 80 &&
+        m.get('district', '') is string && m.get('district', '').size() <= 100 &&
+        m.contactPhone is string && m.contactPhone.size() >= 1 && m.contactPhone.size() <= 60 &&
+        m.get('about', '') is string && m.get('about', '').size() <= 2000 &&
+        (!('photoUrl' in m) || isValidMatrimonialPhoto(m.photoUrl)) &&
         (!('galleryUrls' in m) || isValidMatrimonialGalleryUrls(m.galleryUrls));
     }
 
@@ -639,6 +647,33 @@ service cloud.firestore {
         isValidOptionalStringInMap(data, 'updatedByUid', 128);
     }
 
+    function isValidLinkPhotoList(urls) {
+      return urls is list &&
+        urls.size() <= 3 &&
+        (urls.size() < 1 || (urls[0] is string && urls[0].size() <= 450000)) &&
+        (urls.size() < 2 || (urls[1] is string && urls[1].size() <= 450000)) &&
+        (urls.size() < 3 || (urls[2] is string && urls[2].size() <= 450000));
+    }
+
+    function isValidLinkSnapshotMap(m) {
+      return m is map &&
+        m.keys().size() <= 24 &&
+        m.keys().hasOnly([
+          'serialNo', 'submittedByRelation', 'gender', 'candidateName', 'dobOrAge', 'height',
+          'complexion', 'education', 'occupation', 'gotraOrKul', 'mamaGotra', 'monthlyIncome',
+          'fatherName', 'motherName', 'cityState', 'state', 'district', 'contactPhone', 'about',
+          'photoUrl', 'galleryUrls'
+        ]) &&
+        m.keys().hasAll(['gender', 'candidateName', 'fatherName', 'contactPhone']) &&
+        m.gender in ['groom', 'bride'] &&
+        m.candidateName is string && m.candidateName.size() >= 1 && m.candidateName.size() <= 120 &&
+        m.fatherName is string && m.fatherName.size() <= 120 &&
+        m.contactPhone is string && m.contactPhone.size() <= 60 &&
+        m.get('about', '') is string && m.get('about', '').size() <= 2000 &&
+        (!('photoUrl' in m) || (m.photoUrl is string && m.photoUrl.size() <= 450000)) &&
+        (!('galleryUrls' in m) || (m.galleryUrls is list && m.galleryUrls.size() <= 3));
+    }
+
     function isValidKarmaProfileUpdateLink(data, tokenId) {
       let allowed = [
         'token', 'submissionId', 'refCode', 'maxOpens', 'openCount', 'status',
@@ -652,9 +687,6 @@ service cloud.firestore {
       ];
       return hasOnlyAllowedFields(data, allowed) &&
         hasRequiredFields(data, required) &&
-        isValidId(tokenId) &&
-        tokenId.size() >= 20 &&
-        tokenId.size() <= 64 &&
         data.token is string &&
         data.token == tokenId &&
         isNonEmptyString(data.submissionId, 128) &&
@@ -662,9 +694,9 @@ service cloud.firestore {
         data.maxOpens is int && data.maxOpens >= 1 && data.maxOpens <= 5 &&
         data.openCount is int && data.openCount >= 0 && data.openCount <= data.maxOpens &&
         data.status in ['active', 'submitted', 'approved', 'rejected', 'expired'] &&
-        isValidMatrimonialDetails(data.candidateSnapshot) &&
-        (!('updatedMatrimonial' in data) || isValidMatrimonialDetails(data.updatedMatrimonial)) &&
-        (!('submittedPhotoUrls' in data) || isValidMatrimonialGalleryUrls(data.submittedPhotoUrls)) &&
+        isValidLinkSnapshotMap(data.candidateSnapshot) &&
+        (!('updatedMatrimonial' in data) || isValidLinkSnapshotMap(data.updatedMatrimonial)) &&
+        (!('submittedPhotoUrls' in data) || isValidLinkPhotoList(data.submittedPhotoUrls)) &&
         (!('selectedPrimaryPhotoIndex' in data) || (data.selectedPrimaryPhotoIndex is int && data.selectedPrimaryPhotoIndex >= 0 && data.selectedPrimaryPhotoIndex <= 2)) &&
         (!('changeNote' in data) || (data.changeNote is string && data.changeNote.size() <= 2000)) &&
         isValidTimestamp(data.createdAt) &&
@@ -1020,10 +1052,10 @@ service cloud.firestore {
       allow update: if isValidId(tokenId) &&
         tokenId.size() >= 20 &&
         tokenId.size() <= 64 &&
+        isValidKarmaProfileUpdateLink(request.resource.data, tokenId) &&
         (
           (
             isKarmaAdmin() &&
-            isValidKarmaProfileUpdateLink(request.resource.data, tokenId) &&
             areImmutableFieldsUnchanged([
               'token', 'submissionId', 'refCode', 'maxOpens',
               'createdAt', 'createdByUid', 'createdByName', 'candidateSnapshot'
@@ -1039,8 +1071,7 @@ service cloud.firestore {
             resource.data.status == 'active' &&
             resource.data.openCount < resource.data.maxOpens &&
             request.resource.data.openCount == resource.data.openCount + 1 &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openCount', 'lastOpenedAt']) &&
-            isValidKarmaProfileUpdateLink(request.resource.data, tokenId)
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openCount', 'lastOpenedAt'])
           ) ||
           (
             areImmutableFieldsUnchanged([
@@ -1056,8 +1087,7 @@ service cloud.firestore {
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'status', 'updatedMatrimonial', 'submittedPhotoUrls',
               'selectedPrimaryPhotoIndex', 'changeNote', 'submittedAt'
-            ]) &&
-            isValidKarmaProfileUpdateLink(request.resource.data, tokenId)
+            ])
           )
         );
 

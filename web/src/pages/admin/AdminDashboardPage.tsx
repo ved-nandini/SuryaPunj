@@ -30,13 +30,13 @@ import {
 } from '../../lib/profileUpdateLinks';
 import {
   createKarmaFeedPost,
-  createProfileUpdateLink,
   deleteKarmaFeedPost,
   deleteKarmaSubmission,
   deleteKarmaVideo,
   deleteRoleAssignment,
   fileToUploadUrl,
   getKarmaConfig,
+  getOrCreateActiveProfileUpdateLink,
   listAllPaymentsForAdmin,
   listAllSubmissionsForAdmin,
   listKarmaFeed,
@@ -597,22 +597,32 @@ export function AdminDashboardPage() {
                             <button
                               type="button"
                               onClick={async () => {
-                                const token = generateUpdateToken(24);
-                                const shareUrl = buildProfileUpdateShareUrl(token);
-                                copyTextToClipboard(shareUrl);
-                                setBannerMsg(
-                                  lang === 'hi'
-                                    ? `${sub.matrimonial?.candidateName} की नई 2-ओपन अपडेट लिंक कॉपी हुई: ${shareUrl}`
-                                    : `Fresh 2-open link copied: ${shareUrl}`
-                                );
-                                await createProfileUpdateLink(
-                                  sub,
-                                  {
-                                    uid: user.uid,
-                                    displayName: user.displayName,
-                                  },
-                                  token
-                                );
+                                const preToken = generateUpdateToken(24);
+                                const preUrl = buildProfileUpdateShareUrl(preToken);
+                                copyTextToClipboard(preUrl);
+                                try {
+                                  const res = await getOrCreateActiveProfileUpdateLink(
+                                    sub,
+                                    {
+                                      uid: user.uid,
+                                      displayName: user.displayName,
+                                    },
+                                    preToken
+                                  );
+                                  const finalUrl = buildProfileUpdateShareUrl(res.link.token);
+                                  if (finalUrl !== preUrl) {
+                                    copyTextToClipboard(finalUrl);
+                                  }
+                                  setBannerMsg(
+                                    lang === 'hi'
+                                      ? `${sub.matrimonial?.candidateName} की सक्रिय 2-ओपन अपडेट लिंक कॉपी हुई: ${finalUrl}`
+                                      : `Active 2-open link copied: ${finalUrl}`
+                                  );
+                                } catch (err) {
+                                  setBannerMsg(
+                                    err instanceof Error ? err.message : 'Failed to create update link'
+                                  );
+                                }
                               }}
                               className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-400 bg-amber-50 px-3.5 py-2 text-xs font-extrabold text-[#0b2c5d] hover:bg-amber-100"
                             >

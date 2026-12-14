@@ -66,14 +66,16 @@ import {
   copyTextToClipboard,
   extractInitialProfilePhotos,
   generateUpdateToken,
+  isUpdateLinkExpired,
   resolveShareableHttpsOrigin,
 } from '../../lib/profileUpdateLinks';
 import {
-  createProfileUpdateLink,
   deleteKarmaSubmission,
   fileToUploadUrl,
   getKarmaConfig,
+  getOrCreateActiveProfileUpdateLink,
   getUserLikedProfileIds,
+  listActiveProfileUpdateLinks,
   listDirectorySubmissions,
   listPendingProfileUpdateLinks,
   listUserPayments,
@@ -154,6 +156,9 @@ export function KarmaDirectoryPage() {
   const [editingProfile, setEditingProfile] = useState<KarmaSubmission | null>(null);
   const [editingUpdateLink, setEditingUpdateLink] = useState<KarmaProfileUpdateLink | null>(null);
   const [pendingUpdateLinks, setPendingUpdateLinks] = useState<KarmaProfileUpdateLink[]>([]);
+  const [activeLinksMap, setActiveLinksMap] = useState<Map<string, KarmaProfileUpdateLink>>(
+    () => new Map()
+  );
   const [lastShareUrl, setLastShareUrl] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<KarmaSubmission | null>(null);
   const [bookletOpen, setBookletOpen] = useState(false);
@@ -184,13 +189,15 @@ export function KarmaDirectoryPage() {
       setConfig(cfg);
       setUserPayments(pays);
       if (user.karmaDirectoryPaid || canManageDirectory) {
-        const [dir, pendingLinks] = await Promise.all([
+        const [dir, pendingLinks, activeLinks] = await Promise.all([
           listDirectorySubmissions(canManageDirectory, forceRefresh),
           canManageDirectory ? listPendingProfileUpdateLinks() : Promise.resolve([]),
+          canManageDirectory ? listActiveProfileUpdateLinks() : Promise.resolve([]),
         ]);
         setProfiles(dir);
         if (canManageDirectory) {
           setPendingUpdateLinks(pendingLinks);
+          setActiveLinksMap(new Map(activeLinks.map((item) => [item.submissionId, item])));
           void syncDuplicateIndexForSubmissions(dir);
         }
         setShuffleRankMap((prev) =>
@@ -223,15 +230,17 @@ export function KarmaDirectoryPage() {
         setUserPayments(pays);
         setLikedIds(savedLikes);
         if (paidOrAdmin) {
-          const [dir, pendingLinks] = await Promise.all([
+          const [dir, pendingLinks, activeLinks] = await Promise.all([
             listDirectorySubmissions(canManageDirectory),
             canManageDirectory ? listPendingProfileUpdateLinks() : Promise.resolve([]),
+            canManageDirectory ? listActiveProfileUpdateLinks() : Promise.resolve([]),
           ]);
           if (active) {
             setProfiles(dir);
             applyShuffleSeed(dir);
             if (canManageDirectory) {
               setPendingUpdateLinks(pendingLinks);
+              setActiveLinksMap(new Map(activeLinks.map((item) => [item.submissionId, item])));
               void syncDuplicateIndexForSubmissions(dir);
             }
           }
@@ -328,30 +337,51 @@ export function KarmaDirectoryPage() {
     }
   };
 
-  const handleCopyUpdateLink = async (sub: KarmaSubmission) => {
-    if (!user || !canManageDirectory || !sub.matrimonial) return;
+  const handleCopyUpdateLink = async (sub: KarmaSubmission): Promise<boolean> => {
+    if (!user || !canManageDirectory || !sub.matrimonial) return false;
     setActionNotice(null);
-    const token = generateUpdateToken(24);
-    const shareUrl = buildProfileUpdateShareUrl(token);
-    copyTextToClipboard(shareUrl);
-    setLastShareUrl(shareUrl);
-    const name = formatCandidateDisplayName(sub.matrimonial.candidateName) || sub.refCode;
-    setActionNotice(
-      lang === 'hi'
-        ? `${name} की नई 2-ओपन अपडेट लिंक कॉपी हो गई! अब आप इसे आसानी से कहीं भी पेस्ट कर भेज सकते हैं।`
-        : `Fresh 2-open update link copied for ${name}!`
+    const existing = activeLinksMap.get(sub.id);
+    const hasExisting = Boolean(
+      existing && existing.status === 'active' && !isUpdateLinkExpired(existing)
     );
+    const preToken = hasExisting ? existing!.token : generateUpdateToken(24);
+    const preShareUrl = buildProfileUpdateShareUrl(preToken);
+    copyTextToClipboard(preShareUrl);
+
     try {
-      await createProfileUpdateLink(
+      const result = await getOrCreateActiveProfileUpdateLink(
         sub,
         {
           uid: user.uid,
           displayName: user.displayName,
         },
-        token
+        preToken
       );
+      const finalUrl = buildProfileUpdateShareUrl(result.link.token);
+      if (finalUrl !== preShareUrl) {
+        copyTextToClipboard(finalUrl);
+      }
+      setActiveLinksMap((prev) => {
+        const next = new Map(prev);
+        next.set(sub.id, result.link);
+        return next;
+      });
+      setLastShareUrl(finalUrl);
+      const name = formatCandidateDisplayName(sub.matrimonial.candidateName) || sub.refCode;
+      setActionNotice(
+        result.createdNew
+          ? lang === 'hi'
+            ? `${name} की नई 2-ओपन अपडेट लिंक बन गई व कॉपी हो गई! (जब तक यह 2 बार उपयोग न हो जाए, यही लिंक रहेगी)`
+            : `New 2-open update link created & copied for ${name}!`
+          : lang === 'hi'
+            ? `${name} की पहले से सक्रिय लिंक कॉपी हो गई (${result.link.openCount}/${result.link.maxOpens} बार खुली — यही लिंक मान्य है)।`
+            : `Existing active link copied for ${name} (${result.link.openCount}/${result.link.maxOpens} opens).`
+      );
+      return true;
     } catch (err) {
+      setLastShareUrl(null);
       setActionNotice(err instanceof Error ? err.message : 'Failed to create update link');
+      return false;
     }
   };
 
@@ -1999,11 +2029,21 @@ export function KarmaDirectoryPage() {
             editingUpdateLink ||
             (editingProfile ? pendingUpdateMap.get(editingProfile.id) || null : null)
           }
+          existingActiveLink={
+            editingProfile ? activeLinksMap.get(editingProfile.id) || null : null
+          }
           lang={lang}
           canDelete={canDeleteDirectory}
           onClose={() => {
             setEditingProfile(null);
             setEditingUpdateLink(null);
+          }}
+          onLinkUpdated={(lnk) => {
+            setActiveLinksMap((prev) => {
+              const next = new Map(prev);
+              next.set(lnk.submissionId, lnk);
+              return next;
+            });
           }}
           onSaved={(updatedSub) => {
             const resolvedLink =

@@ -71,7 +71,7 @@ export interface HeritageBiodataCardProps {
   hasPendingCandidateUpdate?: boolean;
   onToggleLike?: (submission: KarmaSubmission) => void;
   onToggleMarried?: (submission: KarmaSubmission, nextMarried: boolean) => void;
-  onCopyUpdateLink?: (submission: KarmaSubmission) => Promise<void> | void;
+  onCopyUpdateLink?: (submission: KarmaSubmission) => Promise<boolean | void> | boolean | void;
   onPreview?: (submission: KarmaSubmission) => void;
   onEditByMaster?: (submission: KarmaSubmission) => void;
   onApproveByAdmin?: (submission: KarmaSubmission) => void;
@@ -394,9 +394,13 @@ export function HeritageBiodataCard({
                   e.stopPropagation();
                   setLinkBusy(true);
                   try {
-                    await onCopyUpdateLink(submission);
-                    setLinkCopiedToast(true);
-                    setTimeout(() => setLinkCopiedToast(false), 2400);
+                    const ok = await onCopyUpdateLink(submission);
+                    if (ok !== false) {
+                      setLinkCopiedToast(true);
+                      setTimeout(() => setLinkCopiedToast(false), 2400);
+                    }
+                  } catch {
+                    // Notice displayed by parent handler
                   } finally {
                     setLinkBusy(false);
                   }
